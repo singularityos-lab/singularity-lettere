@@ -171,6 +171,46 @@ namespace Singularity.Apps.Lettere {
             js ("document.body.innerHTML = %s; var r = document.createRange (); r.setStart (document.body, 0); r.collapse (true); var s = window.getSelection (); s.removeAllRanges (); s.addRange (r);".printf (js_string (html)));
         }
 
+        public void apply_remote_html (string html) {
+            if (!ready) {
+                pending_html = html;
+                return;
+            }
+            body_html = html;
+            js ("""(function (html) {
+  var body = document.body;
+  if (body.innerHTML === html) return;
+  var sel = window.getSelection ();
+  var caret = -1;
+  var before = body.innerText;
+  if (sel.rangeCount > 0 && body.contains (sel.anchorNode)) {
+    var r = document.createRange ();
+    r.setStart (body, 0);
+    r.setEnd (sel.anchorNode, sel.anchorOffset);
+    caret = r.toString ().length;
+  }
+  body.innerHTML = html;
+  if (caret < 0) return;
+  var after = body.innerText;
+  var same = 0;
+  while (same < before.length && same < after.length && before[same] === after[same]) same++;
+  if (caret > same) caret = Math.max (same, caret + after.length - before.length);
+  var walker = document.createTreeWalker (body, NodeFilter.SHOW_TEXT);
+  var node, left = caret;
+  while ((node = walker.nextNode ())) {
+    if (left <= node.length) {
+      var place = document.createRange ();
+      place.setStart (node, left);
+      place.collapse (true);
+      sel.removeAllRanges ();
+      sel.addRange (place);
+      return;
+    }
+    left -= node.length;
+  }
+}) (%s);""".printf (js_string (html)));
+        }
+
         public async string get_html () {
             try {
                 var v = yield web.evaluate_javascript ("document.body.innerHTML", -1, null, null, null);

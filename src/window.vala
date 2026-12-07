@@ -2859,6 +2859,29 @@ namespace Singularity.Apps.Lettere {
             enter_compose ();
         }
 
+        private async bool make_room_to_compose () {
+            if (app.accounts.accounts.size == 0) {
+                add_account ();
+                return false;
+            }
+            if (composing && composer.dirty) yield save_draft (true);
+            composer.start_new (current_account ());
+            if (!composing) enter_compose ();
+            return true;
+        }
+
+        public async void join_shared_message (string session_id, string title, string snapshot, string from) {
+            if (!(yield make_room_to_compose ())) return;
+            composer.join_together (session_id, title, snapshot, from);
+            show_toast (_("You are writing %s with %s").printf (title, from));
+        }
+
+        public async void open_received_message (Json.Object payload, string from) {
+            if (!(yield make_room_to_compose ())) return;
+            composer.load_received (payload);
+            show_toast (_("Message received from %s").printf (from));
+        }
+
         public void compose_files (File[] files) {
             compose_new ();
             if (!composing) return;
@@ -2881,6 +2904,7 @@ namespace Singularity.Apps.Lettere {
 
         private void leave_compose () {
             if (!composing) return;
+            composer.stop_together ();
             composing = false;
             stack.visible_child_name = app.accounts.accounts.size > 0 || file_view ? "mail" : "welcome";
             set_sidebar_visible (app.accounts.accounts.size > 0);

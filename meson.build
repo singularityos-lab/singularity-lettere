@@ -74,6 +74,7 @@ executable('singularity-lettere',
     'src/reader.vala',
     'src/mail_print.vala',
     'src/composer.vala',
+    'src/collab.vala',
     'src/compose_fields.vala',
     'src/agent_intents.vala',
     'src/account_dialog.vala',
@@ -124,6 +125,7 @@ install_data('data/dev.sinty.lettere.json',
 )
 
 install_data('data/capabilities/dev.sinty.Lettere.Mail.ini',
+  'data/capabilities/dev.sinty.Collab.Mail1.ini',
   install_dir: get_option('datadir') / 'singularity' / 'capabilities'
 )
 

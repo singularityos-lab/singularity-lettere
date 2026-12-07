@@ -269,6 +269,9 @@ namespace Singularity.Apps.Lettere {
         private bool syncing_dictate;
         private Label status_label;
         private bool syncing_from;
+        private Singularity.Collab.Session? together = null;
+        private Singularity.Collab.TextBinding? body_binding = null;
+        private Singularity.Collab.UnitsBinding? fields_binding = null;
 
         public ComposerView (LettereApp app) {
             Object (orientation: Orientation.VERTICAL, spacing: 10);
@@ -304,7 +307,10 @@ namespace Singularity.Apps.Lettere {
             var to_box = new Box (Orientation.HORIZONTAL, 6);
             to = new AddressEntry (app, _("To"));
             to.hexpand = true;
-            to.edited.connect (() => mark_dirty ());
+            to.edited.connect (() => {
+                mark_dirty ();
+                fields_edited ();
+            });
             to_box.append (to);
             cc_toggle = new Button.with_label (_("Cc and Bcc"));
             cc_toggle.add_css_class ("flat");
@@ -318,7 +324,10 @@ namespace Singularity.Apps.Lettere {
 
             cc = new AddressEntry (app, _("Cc"));
             cc.hexpand = true;
-            cc.edited.connect (() => mark_dirty ());
+            cc.edited.connect (() => {
+                mark_dirty ();
+                fields_edited ();
+            });
             cc_row = new Box (Orientation.HORIZONTAL, 0);
             var cc_label = ComposeFields.label (_("Cc"));
             fields.attach (cc_label, 0, row);
@@ -340,7 +349,10 @@ namespace Singularity.Apps.Lettere {
             subject = new Entry ();
             subject.hexpand = true;
             subject.update_property (AccessibleProperty.LABEL, _("Subject"), -1);
-            subject.changed.connect (() => mark_dirty ());
+            subject.changed.connect (() => {
+                mark_dirty ();
+                fields_edited ();
+            });
             fields.attach (subject, 1, row++);
             append (fields);
 
@@ -350,6 +362,9 @@ namespace Singularity.Apps.Lettere {
             card.vexpand = true;
             editor = new HtmlEditor (app);
             editor.changed.connect (() => mark_dirty ());
+            editor.notify["body-html"].connect (() => {
+                if (body_binding != null) body_binding.local_changed ();
+            });
             editor.files_dropped.connect ((list) => {
                 foreach (var f in list) drop_file.begin (f);
             });
@@ -417,6 +432,9 @@ namespace Singularity.Apps.Lettere {
             ribbon = r;
             message.add_separator ();
             menu (message, "document-edit-symbolic", _("Signature"), _("Insert a signature"), (m) => fill_signatures (m));
+            if (Singularity.Collab.Client.installed ()) {
+                menu (message, "system-users-symbolic", _("Together"), _("Write this message with others"), (m) => fill_together (m));
+            }
             dictate_toggle = message.add_toggle ("audio-input-microphone-symbolic", _("Dictate"));
             dictate_toggle.toggled.connect (() => {
                 if (!syncing_dictate) toggle_dictation.begin ();
@@ -614,6 +632,10 @@ namespace Singularity.Apps.Lettere {
             if (sign) parts.add (_("Signed"));
             if (encrypt) parts.add (_("Encrypted"));
             if (plain_mode) parts.add (_("Plain text"));
+            if (together != null) {
+                if (together.people.size > 0) parts.add (_("Writing with %s").printf (string.joinv (", ", together.people.to_array ())));
+                else parts.add (_("Waiting for others to join"));
+            }
             status_label.label = string.joinv (" · ", parts.to_array ());
             status_label.visible = parts.size > 0;
             mark_dirty ();
@@ -691,6 +713,7 @@ namespace Singularity.Apps.Lettere {
         }
 
         private void reset (Account? a) {
+            stop_together ();
             Account? chosen = a;
             if (chosen == null || chosen.protocol == "local") {
                 foreach (var other in app.accounts.accounts) {
@@ -1358,6 +1381,156 @@ namespace Singularity.Apps.Lettere {
                     if (ribbon != null) ribbon.active_context = value;
                     break;
             }
+            mark_dirty ();
+        }
+
+        public bool writing_together {
+            get { return together != null; }
+        }
+
+        private void fill_together (ContextMenu m) {
+            m.add_item (_("Send to…"), "document-send-symbolic", () => send_copy ());
+            if (together != null) {
+                m.add_item (_("Invite More People…"), "system-users-symbolic", () => write_together ());
+                m.add_item (_("Stop Writing Together"), "process-stop-symbolic", () => stop_together ());
+                return;
+            }
+            m.add_item (_("Write Together…"), "system-users-symbolic", () => write_together ());
+        }
+
+        private static Singularity.Collab.Record new_record (string html) {
+            var r = new Singularity.Collab.Record ();
+            r.add ("body", new Singularity.Collab.Text (html));
+            r.add ("fields", new Singularity.Collab.Document ());
+            return r;
+        }
+
+        private Gee.Map<string, string> shared_fields () {
+            var map = new Gee.HashMap<string, string> ();
+            map["to"] = to.entry.text;
+            map["cc"] = cc.entry.text;
+            map["subject"] = subject.text;
+            return map;
+        }
+
+        private void apply_fields (Gee.Map<string, string?> changed) {
+            foreach (var e in changed.entries) {
+                string value = e.value ?? "";
+                switch (e.key) {
+                    case "to":
+                        if (to.entry.text != value) to.entry.text = value;
+                        break;
+                    case "cc":
+                        if (value != "") show_cc ();
+                        if (cc.entry.text != value) cc.entry.text = value;
+                        break;
+                    case "subject":
+                        if (subject.text != value) subject.text = value;
+                        break;
+                }
+            }
+        }
+
+        private void fields_edited () {
+            if (fields_binding != null) fields_binding.local_changed ();
+        }
+
+        private string shared_title () {
+            return subject.text.strip () != "" ? subject.text.strip () : _("New Message");
+        }
+
+        private void bind_together (Singularity.Collab.Record record, string title) {
+            var session = new Singularity.Collab.Session ("Mail", title, record);
+            together = session;
+            body_binding = new Singularity.Collab.TextBinding (record.text ("body"), () => editor.body_html, (html, who) => {
+                editor.apply_remote_html (html);
+                mark_dirty ();
+            });
+            fields_binding = new Singularity.Collab.UnitsBinding (record.document ("fields"), () => shared_fields (), (changed, who) => {
+                apply_fields (changed);
+                mark_dirty ();
+            });
+            session.person_joined.connect ((name) => {
+                app.toast (_("%s is writing with you").printf (name), null, null);
+                update_status ();
+            });
+            session.person_left.connect ((name) => {
+                app.toast (_("%s stopped writing").printf (name), null, null);
+                update_status ();
+            });
+            session.closed.connect (() => {
+                if (together != session) return;
+                unbind_together ();
+                app.toast (_("The message is no longer shared"), null, null);
+            });
+            if (plain_toggle != null) plain_toggle.button.sensitive = false;
+            update_status ();
+        }
+
+        private void unbind_together () {
+            together = null;
+            body_binding = null;
+            fields_binding = null;
+            if (plain_toggle != null) plain_toggle.button.sensitive = true;
+            update_status ();
+        }
+
+        public void write_together () {
+            if (plain_mode) {
+                app.toast (_("Turn off Plain Text to write together"), null, null);
+                return;
+            }
+            if (together == null) {
+                var record = new_record (editor.body_html);
+                record.document ("fields").load_values (shared_fields ());
+                bind_together (record, shared_title ());
+            }
+            together.pick_and_share (this, (person) => {
+                app.toast (_("Invitation sent to %s").printf (person.name), null, null);
+            });
+        }
+
+        public void stop_together () {
+            var session = together;
+            if (session == null) return;
+            unbind_together ();
+            session.stop.begin ();
+        }
+
+        public void join_together (string session_id, string title, string snapshot, string from) {
+            var record = new_record ("");
+            record.load (snapshot);
+            editor.apply_remote_html (record.text ("body").to_string ());
+            var fields = new Gee.HashMap<string, string?> ();
+            foreach (var e in record.document ("fields").values ().entries) fields[e.key] = e.value;
+            apply_fields (fields);
+            bind_together (record, title);
+            together.join (session_id, from);
+            update_status ();
+            editor.focus_start ();
+        }
+
+        public void send_copy () {
+            var payload = new Json.Object ();
+            payload.set_string_member ("to", to.entry.text);
+            payload.set_string_member ("cc", cc.entry.text);
+            payload.set_string_member ("subject", subject.text);
+            payload.set_string_member ("html", plain_mode ? Html.plain_body (plain.buffer.text) : editor.body_html);
+            Singularity.Collab.send_to (this, "Mail", shared_title (), Singularity.Collab.Shared.encode (payload), subject.text, (person) => {
+                app.toast (_("Sent to %s").printf (person.name), null, null);
+            });
+        }
+
+        public void load_received (Json.Object payload) {
+            to.entry.text = payload.get_string_member_with_default ("to", "");
+            string cc_text = payload.get_string_member_with_default ("cc", "");
+            if (cc_text != "") {
+                show_cc ();
+                cc.entry.text = cc_text;
+            }
+            subject.text = payload.get_string_member_with_default ("subject", "");
+            string html = payload.get_string_member_with_default ("html", "");
+            if (html != "") editor.set_html (html);
             mark_dirty ();
         }
 
