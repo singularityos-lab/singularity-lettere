@@ -7,7 +7,7 @@ i18n = import('i18n')
 add_project_arguments('-DGETTEXT_PACKAGE="singularity-lettere"', language: 'c')
 subdir('po')
 
-gtk_dep = dependency('gtk4', version: '>= 4.16')
+gtk_dep = dependency('sit-1', version: '>= 4.16')
 gee_dep = dependency('gee-0.8')
 json_dep = dependency('json-glib-1.0')
 soup_dep = dependency('libsoup-3.0')
@@ -15,7 +15,7 @@ secret_dep = dependency('libsecret-1')
 sqlite_dep = dependency('sqlite3')
 webkit_dep = dependency('webkitgtk-6.0')
 poppler_dep = dependency('poppler-glib')
-unix_print_dep = dependency('gtk4-unix-print')
+unix_print_dep = dependency('sit-1-unix-print')
 gst_dep = dependency('gstreamer-1.0')
 
 libsingularity_dep = dependency('singularity-1.0',

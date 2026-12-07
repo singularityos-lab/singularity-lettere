@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Lettere {
@@ -6,14 +6,14 @@ namespace Singularity.Apps.Lettere {
     public class WhenDialog : ConfirmDialog {
         public signal void chosen (int64 when);
 
-        private Gtk.Calendar date_picker;
+        private Sit.Calendar date_picker;
         private TimePicker time_picker;
 
         public WhenDialog (LettereApp app, string title, int64 initial, string action) {
             base (app, title, null, null, action, ConfirmDialog.ActionStyle.SUGGESTED);
             modal = true;
             var start = new DateTime.from_unix_local (initial > 0 ? initial : new DateTime.now_local ().to_unix ());
-            date_picker = new Gtk.Calendar ();
+            date_picker = new Sit.Calendar ();
             date_picker.year = start.get_year ();
             date_picker.month = start.get_month () - 1;
             date_picker.day = start.get_day_of_month ();

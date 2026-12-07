@@ -132,7 +132,7 @@ namespace Singularity.Apps.Lettere {
 
         private static string? sound_file () {
             string[] themes = { "freedesktop" };
-            var gtk = Gtk.Settings.get_default ();
+            var gtk = Sit.Settings.get_default ();
             if (gtk != null && gtk.gtk_sound_theme_name != null && gtk.gtk_sound_theme_name != "") {
                 themes = { gtk.gtk_sound_theme_name, "freedesktop" };
             }

@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 using Singularity.Calendar;
 
@@ -323,7 +323,7 @@ namespace Singularity.Apps.Lettere {
 
         private void propose () {
             var dlg = new ProposeTimeDialog (app, invite.evt);
-            dlg.transient_for = get_root () as Gtk.Window;
+            dlg.transient_for = get_root () as Sit.Window;
             dlg.chosen.connect ((start, end) => {
                 CalendarEvent e = with_status (invite.evt, "TENTATIVE");
                 e.start_time = start;
@@ -406,7 +406,7 @@ namespace Singularity.Apps.Lettere {
     public class ProposeTimeDialog : ConfirmDialog {
         public signal void chosen (DateTime start, DateTime end);
 
-        private Gtk.Calendar date_picker;
+        private Sit.Calendar date_picker;
         private TimePicker time_picker;
         private SpinButton length;
         private Label busy;
@@ -417,7 +417,7 @@ namespace Singularity.Apps.Lettere {
             this.evt = evt;
             modal = true;
             var start = evt.start_time != null ? evt.start_time.to_local () : new DateTime.now_local ();
-            date_picker = new Gtk.Calendar ();
+            date_picker = new Sit.Calendar ();
             date_picker.year = start.get_year ();
             date_picker.month = start.get_month () - 1;
             date_picker.day = start.get_day_of_month ();

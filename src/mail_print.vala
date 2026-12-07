@@ -192,7 +192,7 @@ namespace Singularity.Apps.Lettere {
                 }
                 return Source.REMOVE;
             });
-            Gtk.enumerate_printers ((p) => {
+            Sit.enumerate_printers ((p) => {
                 if (done) return true;
                 if (p.is_virtual && p.accepts_pdf) {
                     found = p.get_name ();
@@ -222,11 +222,11 @@ namespace Singularity.Apps.Lettere {
             var file = File.new_for_path (path);
             try {
                 yield MailPrintView.load (MailPrintView.print_document (html, parts, allow_remote, header_html, 0));
-                var settings = new Gtk.PrintSettings ();
+                var settings = new Sit.PrintSettings ();
                 settings.set_printer (printer);
-                settings.set (Gtk.PRINT_SETTINGS_OUTPUT_FILE_FORMAT, "pdf");
-                settings.set (Gtk.PRINT_SETTINGS_OUTPUT_URI, file.get_uri ());
-                settings.set_orientation (format.landscape ? Gtk.PageOrientation.LANDSCAPE : Gtk.PageOrientation.PORTRAIT);
+                settings.set (Sit.PRINT_SETTINGS_OUTPUT_FILE_FORMAT, "pdf");
+                settings.set (Sit.PRINT_SETTINGS_OUTPUT_URI, file.get_uri ());
+                settings.set_orientation (format.landscape ? Sit.PageOrientation.LANDSCAPE : Sit.PageOrientation.PORTRAIT);
                 var op = new WebKit.PrintOperation (view);
                 op.set_page_setup (format.to_page_setup ());
                 op.set_print_settings (settings);
