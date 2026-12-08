@@ -493,7 +493,7 @@ namespace Singularity.Apps.Lettere {
                 store.set_outbox_error (item.id, e.message, retry);
                 outbox_result (item.id, e.message);
                 if (e is MailError.OFFLINE || e is IOError) {
-                    toast (_("Could not reach the server. Lettere will send the message when you are back online."), null, null);
+                    toast (_("Can't reach the server. Lettere will send the message when you are back online."), null, null);
                 } else if (e is MailError.TLS) {
                     s.state = SyncState.TLS_ERROR;
                     s.error_text = e.message;
@@ -876,7 +876,7 @@ namespace Singularity.Apps.Lettere {
                     yield s.ensure ();
                     yield s.backend.upload_rules (rules);
                 } catch (Error e) {
-                    toast (_("Could not save the server rules for %s: %s").printf (s.account.email, e.message), null, null);
+                    toast (_("Can't save the server rules for %s: %s").printf (s.account.email, e.message), null, null);
                 }
             }
         }

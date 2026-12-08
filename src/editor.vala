@@ -292,7 +292,7 @@ namespace Singularity.Apps.Lettere {
                 string ct = ContentType.get_mime_type (info.get_content_type () ?? "image/png") ?? "image/png";
                 insert_image_data (data, ct, info.get_display_name ());
             } catch (Error e) {
-                app.toast (_("Could not insert the image: %s").printf (e.message), null, null);
+                app.toast (_("Can't insert the image: %s").printf (e.message), null, null);
             }
         }
 

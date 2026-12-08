@@ -566,11 +566,11 @@ namespace Singularity.Apps.Lettere {
                 try {
                     raw = yield s.load_body (l.info);
                 } catch (Error e) {
-                    l.error = _("It could not be downloaded because you are offline or the server did not answer. %s").printf (e.message);
+                    l.error = _("Download failed: offline or no reply from the server. %s").printf (e.message);
                     return;
                 }
                 if (raw == null) {
-                    l.error = _("The server no longer has this message.");
+                    l.error = _("Message deleted on the server.");
                     return;
                 }
             }
@@ -861,7 +861,7 @@ namespace Singularity.Apps.Lettere {
                 l.translation = text;
                 render_all ();
             } catch (Error e) {
-                toast (_("Could not translate: %s").printf (e.message));
+                toast (_("Can't translate: %s").printf (e.message));
             }
         }
 
@@ -893,7 +893,7 @@ namespace Singularity.Apps.Lettere {
                 f.replace_contents (a.data.get_data (), null, false, FileCreateFlags.PRIVATE | FileCreateFlags.REPLACE_DESTINATION, null);
                 return f;
             } catch (Error e) {
-                toast (_("Could not prepare %s: %s").printf (a.filename, e.message));
+                toast (_("Can't prepare %s: %s").printf (a.filename, e.message));
                 return null;
             }
         }
@@ -978,7 +978,7 @@ namespace Singularity.Apps.Lettere {
                     f.replace_contents (a.data.get_data (), null, false, FileCreateFlags.REPLACE_DESTINATION, null);
                     toast (_("Saved %s").printf (f.get_basename ()));
                 } catch (Error e) {
-                    if (!(e is IOError.CANCELLED) && !(e is DialogError)) toast (_("Could not save: %s").printf (e.message));
+                    if (!(e is IOError.CANCELLED) && !(e is DialogError)) toast (_("Can't save: %s").printf (e.message));
                 }
             });
         }
@@ -1005,7 +1005,7 @@ namespace Singularity.Apps.Lettere {
                     }
                     toast (ngettext ("Saved %d attachment", "Saved %d attachments", n).printf (n));
                 } catch (Error e) {
-                    if (!(e is IOError.CANCELLED) && !(e is DialogError)) toast (_("Could not save: %s").printf (e.message));
+                    if (!(e is IOError.CANCELLED) && !(e is DialogError)) toast (_("Can't save: %s").printf (e.message));
                 }
             });
         }

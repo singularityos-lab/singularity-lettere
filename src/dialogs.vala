@@ -901,7 +901,7 @@ namespace Singularity.Apps.Lettere {
             } catch (Error e) {
                 message.buffer.text = "";
                 primary_sensitive = true;
-                app.toast (_("Could not read the automatic replies: %s").printf (e.message), null, null);
+                app.toast (_("Can't read the automatic replies: %s").printf (e.message), null, null);
             }
         }
 
@@ -921,7 +921,7 @@ namespace Singularity.Apps.Lettere {
                 yield sync.backend.set_auto_reply (r);
                 app.toast (r.enabled ? _("Automatic replies are on") : _("Automatic replies are off"), null, null);
             } catch (Error e) {
-                app.toast (_("Could not save the automatic replies: %s").printf (e.message), null, null);
+                app.toast (_("Can't save the automatic replies: %s").printf (e.message), null, null);
             }
         }
     }

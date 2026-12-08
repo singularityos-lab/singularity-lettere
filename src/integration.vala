@@ -105,7 +105,7 @@ namespace Singularity.Apps.Lettere {
             }
             pipeline.get_by_name ("sink").set ("location", path);
             if (pipeline.set_state (Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE) {
-                problem = _("The microphone could not be opened");
+                problem = _("Couldn't open the microphone");
                 pipeline.set_state (Gst.State.NULL);
                 pipeline = null;
                 return false;
@@ -165,7 +165,7 @@ namespace Singularity.Apps.Lettere {
                     pic.vexpand = true;
                     view = pic;
                 } catch (Error e) {
-                    view = message (_("This image could not be shown."));
+                    view = message (_("Couldn't show this image."));
                 }
             } else if (ct == "application/pdf" || a.filename.down ().has_suffix (".pdf")) {
                 view = pdf_view (a);
@@ -247,7 +247,7 @@ namespace Singularity.Apps.Lettere {
                 sc.child = pages;
                 return sc;
             } catch (Error e) {
-                return message (_("This PDF could not be shown."));
+                return message (_("Couldn't show this PDF."));
             }
         }
 

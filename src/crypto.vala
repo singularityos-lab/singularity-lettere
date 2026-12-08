@@ -13,7 +13,7 @@ namespace Singularity.Apps.Lettere {
             string tech = kind == "smime" ? "S/MIME" : "OpenPGP";
             if (encrypted && is_signed && ok) return _("Encrypted and signed by %s (%s). The signature is valid.").printf (signer, tech);
             if (encrypted && !is_signed && ok) return _("This message was encrypted with %s.").printf (tech);
-            if (is_signed && ok) return _("Signed by %s (%s). The signature is valid and the message was not changed.").printf (signer, tech);
+            if (is_signed && ok) return _("Signed by %s (%s). Valid signature, message unaltered.").printf (signer, tech);
             if (encrypted && problem != "" && !is_signed) return _("This message is encrypted with %s and could not be decrypted: %s").printf (tech, problem);
             if (is_signed) return _("The %s signature could not be verified: %s").printf (tech, problem != "" ? problem : _("unknown signer"));
             return problem;
@@ -357,7 +357,7 @@ namespace Singularity.Apps.Lettere {
                 GpgRun r;
                 if (smime) r = yield run ("gpgsm", { "--detach-sign", "--base64", "-u", key, "--output", "-" }, body);
                 else r = yield run ("gpg", { "--detach-sign", "--armor", "--digest-algo", "SHA256", "-u", key, "--output", "-" }, body);
-                if (r.output.length == 0 || r.status != 0) throw new MailError.PROTOCOL (_("Could not sign the message: %s").printf (first_line (r.errors)));
+                if (r.output.length == 0 || r.status != 0) throw new MailError.PROTOCOL (_("Can't sign the message: %s").printf (first_line (r.errors)));
                 var sb = new StringBuilder ();
                 if (smime) sb.append ("Content-Type: multipart/signed; protocol=\"application/pkcs7-signature\"; micalg=sha-256; boundary=\"%s\"\r\n\r\n".printf (boundary));
                 else sb.append ("Content-Type: multipart/signed; protocol=\"application/pgp-signature\"; micalg=pgp-sha256; boundary=\"%s\"\r\n\r\n".printf (boundary));
@@ -390,7 +390,7 @@ namespace Singularity.Apps.Lettere {
                     args += smime ? r : "<" + r + ">";
                 }
                 var e = yield run (smime ? "gpgsm" : "gpg", args, body);
-                if (e.output.length == 0 || e.status != 0) throw new MailError.PROTOCOL (_("Could not encrypt the message: %s").printf (first_line (e.errors)));
+                if (e.output.length == 0 || e.status != 0) throw new MailError.PROTOCOL (_("Can't encrypt the message: %s").printf (first_line (e.errors)));
                 var sb = new StringBuilder ();
                 if (smime) {
                     sb.append ("Content-Type: application/pkcs7-mime; smime-type=enveloped-data; name=\"smime.p7m\"\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=\"smime.p7m\"\r\n\r\n");
