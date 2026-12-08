@@ -419,7 +419,7 @@ namespace Singularity.Apps.Lettere {
             try {
                 socket_conn = yield client.connect_to_host_async (host, port, cancel);
             } catch (Error e) {
-                throw new MailError.OFFLINE (_("Could not reach %s: %s").printf (host, e.message));
+                throw new MailError.OFFLINE (_("Can't reach %s: %s").printf (host, e.message));
             }
             socket_conn.socket.keepalive = true;
             stream = socket_conn;

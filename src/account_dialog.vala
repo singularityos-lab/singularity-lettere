@@ -376,7 +376,7 @@ namespace Singularity.Apps.Lettere {
                     Crypto.import_key.begin (data, (o2, r2) => {
                         try {
                             bool ok = Crypto.import_key.end (r2);
-                            show_hint (ok ? _("Imported %s").printf (f.get_basename ()) : _("%s could not be imported").printf (f.get_basename ()), false, !ok);
+                            show_hint (ok ? _("Imported %s").printf (f.get_basename ()) : _("Can't import %s").printf (f.get_basename ()), false, !ok);
                             load_keys.begin ();
                         } catch (Error e) {
                             show_hint (e.message, false, true);
@@ -413,7 +413,7 @@ namespace Singularity.Apps.Lettere {
         }
 
         private Widget build_managed () {
-            var group = new PreferencesGroup (_("Online Account"), _("Server settings and sign-in come from Settings. Here you can change only how the account looks in Lettere."));
+            var group = new PreferencesGroup (_("Online Account"), _("Server and sign-in are managed in Settings."));
             string provider = _("Online Account");
             string icon = "folder-remote-symbolic";
             var creds = existing.online as OnlineCredentials;
@@ -624,7 +624,7 @@ namespace Singularity.Apps.Lettere {
             } catch (Error e) {
                 busy = false;
                 validate ();
-                show_hint (_("Could not save the password in the keyring: %s").printf (e.message), false, true);
+                show_hint (_("Can't save the password in the keyring: %s").printf (e.message), false, true);
                 return;
             }
             busy = false;
@@ -719,14 +719,14 @@ namespace Singularity.Apps.Lettere {
                 if (kind == "imap") imap.expander.expanded = true;
                 else smtp.expander.expanded = true;
                 servers_touched = true;
-                return _("%s could not be reached. Check the server name and port, and that you are online.").printf (host);
+                return _("Can't reach %s. Check the server name, port and connection.").printf (host);
             }
             return _("The server answered with an error: %s").printf (e.message);
         }
 
         private void confirm_remove () {
             var dlg = new ConfirmDialog (app, _("Remove Account?"), "dev.sinty.lettere",
-                _("The messages of %s saved on this computer and its password will be removed. Nothing is deleted on the server.").printf (existing.email),
+                _("Removes the local messages and password of %s. The server stays unchanged.").printf (existing.email),
                 _("Remove"), ConfirmDialog.ActionStyle.DESTRUCTIVE);
             dlg.transient_for = this;
             dlg.modal = true;

@@ -121,7 +121,7 @@ namespace Singularity.Apps.Lettere {
                     reply = yield read_bounded (session, msg, 256 * 1024 * 1024, Priority.DEFAULT, null);
                 } catch (Error e) {
                     if (e is TlsError) throw new MailError.TLS (e.message);
-                    throw new MailError.OFFLINE (_("Could not reach %s: %s").printf (msg.uri.get_host () ?? next, e.message));
+                    throw new MailError.OFFLINE (_("Can't reach %s: %s").printf (msg.uri.get_host () ?? next, e.message));
                 }
                 uint status = msg.status_code;
                 if (!graph || status != 301 && status != 302 && status != 303 && status != 307 && status != 308) {

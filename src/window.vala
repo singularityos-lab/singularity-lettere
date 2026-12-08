@@ -167,7 +167,7 @@ namespace Singularity.Apps.Lettere {
             wp.title = "Lettere";
             wp.subtitle = _("Read and write email from all your accounts, even offline");
             wp.add_action ("network-server", _("Add Account"), _("IMAP, POP, Exchange or JMAP with your email address and password"), () => add_account ());
-            wp.add_action ("folder-remote", _("Use an Online Account…"), _("Google, Microsoft and others added in Settings appear here by themselves"), () => OnlineMail.open_settings ());
+            wp.add_action ("folder-remote", _("Use an Online Account…"), _("Accounts from Settings load automatically"), () => OnlineMail.open_settings ());
             wp.add_action ("document-open", _("Import Mail"), _("Bring in an Outlook data file (.pst), a mailbox (.mbox) or messages (.eml, .msg)"), () => import_mail ());
             wp.add_action ("text-x-generic", _("Open a Message File"), _("View a message saved as an .eml or .msg file"), () => open_file_dialog ());
             wp.close_requested.connect (() => close ());
@@ -1577,7 +1577,7 @@ namespace Singularity.Apps.Lettere {
                 var page = new StatusPage ();
                 page.icon_name = "dev.sinty.lettere";
                 page.title = _("Getting Your Mail");
-                page.description = _("New messages appear here as soon as they arrive.");
+                page.description = _("No messages.");
                 var spinner = new Spinner ();
                 spinner.set_size_request (24, 24);
                 spinner.spinning = true;
@@ -1590,13 +1590,13 @@ namespace Singularity.Apps.Lettere {
             wp.app_icon_name = "dev.sinty.lettere";
             if (f != null) {
                 wp.title = _("%s Is Empty").printf (f.display_name);
-                wp.subtitle = f.role == "inbox" ? _("New messages will appear here.") : _("There are no messages in this folder.");
+                wp.subtitle = "";
             } else if (source == "outbox") {
                 wp.title = _("Nothing to Send");
                 wp.subtitle = _("Messages you schedule for later wait here.");
             } else {
                 wp.title = _("No Messages");
-                wp.subtitle = _("New messages will appear here.");
+                wp.subtitle = "";
             }
             wp.add_action ("document-new", _("New Message"), _("Write to someone"), () => compose_new ());
             wp.add_action ("emblem-synchronizing", _("Sync Now"), _("Check every account for new mail"), () => sync_now ());
@@ -2400,7 +2400,7 @@ namespace Singularity.Apps.Lettere {
                     f.replace_contents (as_msg ? MsgWriter.from_mime (raw) : raw, null, false, FileCreateFlags.REPLACE_DESTINATION, null);
                     show_toast (_("Saved %s").printf (f.get_basename ()));
                 } catch (Error e) {
-                    if (!(e is IOError.CANCELLED) && !(e is DialogError)) show_toast (_("Could not save: %s").printf (e.message));
+                    if (!(e is IOError.CANCELLED) && !(e is DialogError)) show_toast (_("Can't save: %s").printf (e.message));
                 }
             });
         }
@@ -2422,7 +2422,7 @@ namespace Singularity.Apps.Lettere {
                 app.contacts.invalidate ();
                 show_toast (_("%s was added to Contacts").printf (m.sender_display));
             } catch (Error e) {
-                show_toast (_("Could not add the contact: %s").printf (e.message));
+                show_toast (_("Can't add the contact: %s").printf (e.message));
             }
         }
 
@@ -2469,7 +2469,7 @@ namespace Singularity.Apps.Lettere {
                 });
                 show_toast (_("Reading the message aloud"), _("Stop"), () => stop_reading ());
             } catch (Error e) {
-                show_toast (_("Could not read aloud: %s").printf (e.message));
+                show_toast (_("Can't read aloud: %s").printf (e.message));
             }
         }
 
@@ -2510,7 +2510,7 @@ namespace Singularity.Apps.Lettere {
                         s.create_folder.end (r);
                         show_toast (_("Folder %s created").printf (name));
                     } catch (Error e) {
-                        show_toast (_("Could not create the folder: %s").printf (e.message));
+                        show_toast (_("Can't create the folder: %s").printf (e.message));
                     }
                 });
             });
@@ -2524,7 +2524,7 @@ namespace Singularity.Apps.Lettere {
                     try {
                         s.rename_folder.end (r);
                     } catch (Error e) {
-                        show_toast (_("Could not rename the folder: %s").printf (e.message));
+                        show_toast (_("Can't rename the folder: %s").printf (e.message));
                     }
                 });
             });
@@ -2543,7 +2543,7 @@ namespace Singularity.Apps.Lettere {
                     try {
                         s.delete_folder.end (res);
                     } catch (Error e) {
-                        show_toast (_("Could not delete the folder: %s").printf (e.message));
+                        show_toast (_("Can't delete the folder: %s").printf (e.message));
                     }
                 });
             });
@@ -2627,7 +2627,7 @@ namespace Singularity.Apps.Lettere {
                 show_toast (ngettext ("Opened %d folder of %s", "Opened %d folders of %s", list.size).printf (list.size, name));
                 s.sync_all.begin ();
             } catch (Error e) {
-                show_toast (_("Could not open %s: %s").printf (name, e.message));
+                show_toast (_("Can't open %s: %s").printf (name, e.message));
             }
         }
 
@@ -2686,7 +2686,7 @@ namespace Singularity.Apps.Lettere {
                 try {
                     total += yield Importer.import_file (app, s, f);
                 } catch (Error e) {
-                    show_toast (_("Could not import %s: %s").printf (f.get_basename (), e.message));
+                    show_toast (_("Can't import %s: %s").printf (f.get_basename (), e.message));
                     return;
                 }
             }
@@ -2728,7 +2728,7 @@ namespace Singularity.Apps.Lettere {
                                 int n = Importer.export_pst.end (r3);
                                 show_toast (ngettext ("Exported %d message to an Outlook data file", "Exported %d messages to an Outlook data file", n).printf (n));
                             } catch (Error e) {
-                                show_toast (_("Could not export: %s").printf (e.message));
+                                show_toast (_("Can't export: %s").printf (e.message));
                             }
                         });
                         return;
@@ -2738,7 +2738,7 @@ namespace Singularity.Apps.Lettere {
                             int n = Importer.export_mbox.end (r2);
                             show_toast (ngettext ("Exported %d message", "Exported %d messages", n).printf (n));
                         } catch (Error e) {
-                            show_toast (_("Could not export: %s").printf (e.message));
+                            show_toast (_("Can't export: %s").printf (e.message));
                         }
                     });
                 } catch (Error e) {
@@ -2762,7 +2762,7 @@ namespace Singularity.Apps.Lettere {
                             int n = Importer.export_pst.end (r2);
                             show_toast (ngettext ("Exported %d message to an Outlook data file", "Exported %d messages to an Outlook data file", n).printf (n));
                         } catch (Error e) {
-                            show_toast (_("Could not export: %s").printf (e.message));
+                            show_toast (_("Can't export: %s").printf (e.message));
                         }
                     });
                 } catch (Error e) {
@@ -2830,7 +2830,7 @@ namespace Singularity.Apps.Lettere {
                 reader.show_file (new MimeMessage (data), f.get_basename ());
                 sync_actions ();
             } catch (Error e) {
-                show_toast (_("Could not open %s: %s").printf (f.get_basename (), e.message));
+                show_toast (_("Can't open %s: %s").printf (f.get_basename (), e.message));
             }
         }
 
@@ -3010,7 +3010,7 @@ namespace Singularity.Apps.Lettere {
             composer.mark_clean ();
             leave_compose ();
             if (at > 0) {
-                show_toast (_("The message will be sent %s. It waits in the Outbox.").printf (format_full (at)), _("Outbox"), () => select_source ("outbox"));
+                show_toast (_("Sends %s from the Outbox.").printf (format_full (at)), _("Outbox"), () => select_source ("outbox"));
                 rebuild_sidebar ();
                 return;
             }
@@ -3075,7 +3075,7 @@ namespace Singularity.Apps.Lettere {
                 if (!quiet) show_toast (_("Draft saved in %s").printf (folder.display_name));
                 return true;
             } catch (Error e) {
-                if (!quiet) show_toast (_("Could not save the draft: %s").printf (e.message));
+                if (!quiet) show_toast (_("Can't save the draft: %s").printf (e.message));
                 return false;
             } finally {
                 saving_draft = false;
@@ -3087,7 +3087,7 @@ namespace Singularity.Apps.Lettere {
                 leave_compose ();
                 return;
             }
-            var dlg = new ConfirmDialog (app, _("Discard Message?"), null, _("What you wrote will be lost."), _("Discard"), ConfirmDialog.ActionStyle.DESTRUCTIVE);
+            var dlg = new ConfirmDialog (app, _("Discard Message?"), null, _("Discards the draft."), _("Discard"), ConfirmDialog.ActionStyle.DESTRUCTIVE);
             dlg.transient_for = this;
             dlg.modal = true;
             dlg.set_secondary (_("Save Draft"), ConfirmDialog.ActionStyle.DEFAULT);

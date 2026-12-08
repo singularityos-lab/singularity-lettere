@@ -1125,7 +1125,7 @@ namespace Singularity.Apps.Lettere {
                 var link = yield sharing.create_link (cf.entry, Singularity.Accounts.LinkAccess.VIEW, null, null);
                 editor.insert_html ("<p><a href=\"%s\">%s</a> (%s)</p>".printf (Html.attr (link.url), Html.escape (cf.entry.name), Html.escape (_("shared from %s").printf (acc.display_name))));
             } catch (Error e) {
-                app.toast (_("Could not share %s: %s").printf (cf.entry.name, e.message), null, null);
+                app.toast (_("Can't share %s: %s").printf (cf.entry.name, e.message), null, null);
             }
         }
 
@@ -1197,7 +1197,7 @@ namespace Singularity.Apps.Lettere {
                 add_attachment (new OutgoingAttachment (info.get_display_name (), ctype, new Bytes (data)));
                 mark_dirty ();
             } catch (Error e) {
-                app.toast (_("Could not attach the file: %s").printf (e.message), null, null);
+                app.toast (_("Can't attach the file: %s").printf (e.message), null, null);
             }
         }
 
@@ -1461,7 +1461,7 @@ namespace Singularity.Apps.Lettere {
             session.closed.connect (() => {
                 if (together != session) return;
                 unbind_together ();
-                app.toast (_("The message is no longer shared"), null, null);
+                app.toast (_("Message no longer shared"), null, null);
             });
             if (plain_toggle != null) plain_toggle.button.sensitive = false;
             update_status ();

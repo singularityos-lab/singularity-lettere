@@ -171,7 +171,7 @@ namespace Singularity.Apps.Lettere {
                         new Variant ("(ssx)", event.calendar_id, event.id, event.start_time.to_unix ()), null, DBusCallFlags.NONE, 5000, null);
                 }
             } catch (Error e) {
-                app.toast (_("Could not open this item: %s").printf (e.message), null, null);
+                app.toast (_("Can't open this item: %s").printf (e.message), null, null);
             }
         }
 
@@ -181,7 +181,7 @@ namespace Singularity.Apps.Lettere {
                 yield bus.call ("dev.sinty.calendar", "/dev/sinty/calendar/Calendar", "dev.sinty.Calendar1", "ShowDay",
                     new Variant ("(x)", day.to_unix ()), null, DBusCallFlags.NONE, 5000, null);
             } catch (Error e) {
-                app.toast (_("Could not open Calendar: %s").printf (e.message), null, null);
+                app.toast (_("Can't open Calendar: %s").printf (e.message), null, null);
             }
         }
     }
