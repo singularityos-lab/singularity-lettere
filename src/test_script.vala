@@ -48,8 +48,8 @@ namespace Singularity.Apps.Lettere {
             unref ();
         }
 
-        private Gtk.Window? top () {
-            unowned List<Gtk.Window> list = app.get_windows ();
+        private Sit.Window? top () {
+            unowned List<Sit.Window> list = app.get_windows ();
             return list.length () > 0 ? list.nth_data (0) : null;
         }
 
@@ -87,7 +87,7 @@ namespace Singularity.Apps.Lettere {
                     if (t != null) t.activate_action (arg, null);
                     return 1200;
                 case "respond": {
-                    var open = new Gee.ArrayList<Gtk.Window> ();
+                    var open = new Gee.ArrayList<Sit.Window> ();
                     foreach (var win in app.get_windows ()) open.add (win);
                     foreach (var win in open) {
                         var d = win as Singularity.Widgets.ConfirmDialog;

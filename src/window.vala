@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Lettere {
@@ -1447,7 +1447,7 @@ namespace Singularity.Apps.Lettere {
             var arr = new Object[items.size];
             for (int i = 0; i < items.size; i++) arr[i] = items[i];
             model.splice (0, model.get_n_items (), arr);
-            var sel = new Gtk.Bitset.empty ();
+            var sel = new Sit.Bitset.empty ();
             int lead_pos = -1;
             for (int i = 0; i < items.size; i++) {
                 bool match = keep_ids.contains (items[i].id) || (keep_ids.size <= 1 && keep_thread != "" && threaded () && query == "" && items[i].thread == keep_thread && items[i].account == keep_account);
@@ -1456,7 +1456,7 @@ namespace Singularity.Apps.Lettere {
                     if (lead != null && (items[i].id == lead.id || items[i].thread == keep_thread)) lead_pos = i;
                 }
             }
-            selection.set_selection (sel, new Gtk.Bitset.range (0, model.get_n_items ()));
+            selection.set_selection (sel, new Sit.Bitset.range (0, model.get_n_items ()));
             if (lead_pos >= 0) lead = items[lead_pos];
             rebuilding = false;
             if (sel.get_size () == 0 && lead != null && !file_view) {
@@ -3150,12 +3150,12 @@ namespace Singularity.Apps.Lettere {
                 var wanted = new Gee.HashSet<int64?> ((v) => int64_hash (v), (a, b) => a == b);
                 var selected = d.lookup_value ("selected", new VariantType ("ax"));
                 if (selected != null) foreach (var id in selected) wanted.add (id.get_int64 ());
-                var sel = new Gtk.Bitset.empty ();
+                var sel = new Sit.Bitset.empty ();
                 for (uint i = 0; i < model.get_n_items (); i++) {
                     var m = (MessageInfo) model.get_item (i);
                     if (m.id in wanted) sel.add (i);
                 }
-                selection.set_selection (sel, new Gtk.Bitset.range (0, model.get_n_items ()));
+                selection.set_selection (sel, new Sit.Bitset.range (0, model.get_n_items ()));
                 int64 lead_id = (d.lookup_value ("lead", VariantType.INT64) ?? new Variant.int64 (0)).get_int64 ();
                 for (uint i = 0; i < model.get_n_items () && sel.get_size () > 1; i++) {
                     var m = (MessageInfo) model.get_item (i);
@@ -3287,12 +3287,12 @@ namespace Singularity.Apps.Lettere {
                     popdown_menus (compose_ribbon);
                     break;
                 case "close-dialogs":
-                    var open = new Gee.ArrayList<Gtk.Window> ();
+                    var open = new Gee.ArrayList<Sit.Window> ();
                     foreach (var w in app.get_windows ().copy ()) if (w != this) open.add (w);
                     foreach (var w in open) w.close ();
                     break;
                 case "dark":
-                    Gtk.Settings.get_default ().gtk_application_prefer_dark_theme = arg == "on";
+                    Sit.Settings.get_default ().gtk_application_prefer_dark_theme = arg == "on";
                     break;
             }
         }

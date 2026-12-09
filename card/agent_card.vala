@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 
 namespace Singularity.Apps.Lettere {
 
@@ -22,7 +22,7 @@ namespace Singularity.Apps.Lettere {
             if (!styled) {
                 var css = new CssProvider ();
                 css.load_from_string (ComposeFields.STYLE);
-                Gtk.StyleContext.add_provider_for_display (Gdk.Display.get_default (), css, STYLE_PROVIDER_PRIORITY_USER + 1);
+                Sit.StyleContext.add_provider_for_display (Gdk.Display.get_default (), css, STYLE_PROVIDER_PRIORITY_USER + 1);
                 styled = true;
             }
             token = text (o.get_object_member ("private"), "token");

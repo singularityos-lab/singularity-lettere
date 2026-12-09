@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Lettere {
@@ -534,7 +534,7 @@ namespace Singularity.Apps.Lettere {
                 menu.add_item (_("Other Color…"), null, () => {
                     var d = new ColorDialog ();
                     d.with_alpha = false;
-                    d.choose_rgba.begin (get_root () as Gtk.Window, highlight ? highlight_color : text_color, null, (o, res) => {
+                    d.choose_rgba.begin (get_root () as Sit.Window, highlight ? highlight_color : text_color, null, (o, res) => {
                         try {
                             apply_color (rgb (d.choose_rgba.end (res)), highlight, face);
                         } catch (Error e) {
@@ -967,7 +967,7 @@ namespace Singularity.Apps.Lettere {
 
         public void insert_link () {
             var dlg = new ConfirmDialog (app, _("Insert Link"), null, null, _("Insert"), ConfirmDialog.ActionStyle.SUGGESTED);
-            dlg.transient_for = get_root () as Gtk.Window;
+            dlg.transient_for = get_root () as Sit.Window;
             dlg.modal = true;
             var group = new PreferencesGroup ();
             var text_row = new EntryRow (_("Text"));
@@ -1011,7 +1011,7 @@ namespace Singularity.Apps.Lettere {
             var filters = new GLib.ListStore (typeof (FileFilter));
             filters.append (filter);
             dialog.filters = filters;
-            dialog.open.begin (get_root () as Gtk.Window, null, (o, res) => {
+            dialog.open.begin (get_root () as Sit.Window, null, (o, res) => {
                 try {
                     var f = dialog.open.end (res);
                     if (f != null) editor.insert_image.begin (f);
@@ -1022,7 +1022,7 @@ namespace Singularity.Apps.Lettere {
 
         private void insert_table () {
             var dlg = new ConfirmDialog (app, _("Insert Table"), null, null, _("Insert"), ConfirmDialog.ActionStyle.SUGGESTED);
-            dlg.transient_for = get_root () as Gtk.Window;
+            dlg.transient_for = get_root () as Sit.Window;
             dlg.modal = true;
             var group = new PreferencesGroup ();
             var rows = new SpinRow (_("Rows"), null, 1, 50, 1, 3);
@@ -1098,7 +1098,7 @@ namespace Singularity.Apps.Lettere {
 
         private void ask_name (string title, string initial, owned NameCallback cb) {
             var dlg = new ConfirmDialog (app, title, null, null, _("Save"), ConfirmDialog.ActionStyle.SUGGESTED);
-            dlg.transient_for = get_root () as Gtk.Window;
+            dlg.transient_for = get_root () as Sit.Window;
             dlg.modal = true;
             var group = new PreferencesGroup ();
             var name = new EntryRow (_("Name"));
@@ -1112,7 +1112,7 @@ namespace Singularity.Apps.Lettere {
         }
 
         private async void attach_cloud () {
-            var w = get_root () as Gtk.Window;
+            var w = get_root () as Sit.Window;
             var cf = yield Singularity.Accounts.CloudFileDialog.open (w, null);
             if (cf == null) return;
             var acc = Singularity.Accounts.Manager.get_default ().get_account (cf.account_id);
@@ -1161,7 +1161,7 @@ namespace Singularity.Apps.Lettere {
         public void pick_files () {
             var dialog = new FileDialog ();
             dialog.title = _("Attach Files");
-            dialog.open_multiple.begin (get_root () as Gtk.Window, null, (o, res) => {
+            dialog.open_multiple.begin (get_root () as Sit.Window, null, (o, res) => {
                 try {
                     var list = dialog.open_multiple.end (res);
                     for (uint i = 0; i < list.get_n_items (); i++) add_file.begin ((File) list.get_item (i));

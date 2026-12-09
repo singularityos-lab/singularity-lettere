@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 using Singularity.Calendar;
 
@@ -64,7 +64,7 @@ namespace Singularity.Apps.Lettere {
             notify["is-active"].connect (() => {
                 if (is_active) queue_refresh ();
             });
-            ((Gtk.Widget) this).unrealize.connect (() => {
+            ((Sit.Widget) this).unrealize.connect (() => {
                 closed = true;
                 if (refresh_timer != 0) Source.remove (refresh_timer);
                 app.store.disconnect (mail_handler);

@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 
 namespace Singularity.Apps.Lettere {
 
@@ -73,7 +73,7 @@ namespace Singularity.Apps.Lettere {
             junk = new JunkFilter (store);
             ContactsBridge.attach_online (contacts);
             rules.changed.connect (() => upload_server_rules.begin ());
-            Gtk.Settings.get_default ().notify["gtk-application-prefer-dark-theme"].connect (() => style_changed ());
+            Sit.Settings.get_default ().notify["gtk-application-prefer-dark-theme"].connect (() => style_changed ());
             settings.changed["dark-messages"].connect (() => style_changed ());
             online = new OnlineMail (this);
             foreach (var a in accounts.accounts) start_sync (a);
@@ -239,7 +239,7 @@ namespace Singularity.Apps.Lettere {
 
             var quit = new SimpleAction ("quit", null);
             quit.activate.connect (() => {
-                var windows = new Gee.ArrayList<Gtk.Window> ();
+                var windows = new Gee.ArrayList<Sit.Window> ();
                 foreach (var w in get_windows ().copy ()) windows.add (w);
                 foreach (var w in windows) w.close ();
             });
@@ -566,7 +566,7 @@ namespace Singularity.Apps.Lettere {
         private void show_daily_summary (bool sound) {
             if (summary == null) {
                 summary = new DailySummary (this);
-                ((Gtk.Widget) summary).unrealize.connect (() => summary = null);
+                ((Sit.Widget) summary).unrealize.connect (() => summary = null);
             }
             summary.present ();
             if (sound) notifications.play_summary_sound ();
@@ -600,7 +600,7 @@ namespace Singularity.Apps.Lettere {
 
         public bool dark_reading () {
             if (!settings.get_boolean ("dark-messages")) return false;
-            var gs = Gtk.Settings.get_default ();
+            var gs = Sit.Settings.get_default ();
             return gs != null && gs.gtk_application_prefer_dark_theme;
         }
 
@@ -921,7 +921,7 @@ namespace Singularity.Apps.Lettere {
             s.set_flag.begin (one, MessageFlags.MDN_SENT, true);
         }
 
-        public async void unsubscribe (MessageInfo m, Gtk.Window? parent) {
+        public async void unsubscribe (MessageInfo m, Sit.Window? parent) {
             var target = Special.unsubscribe_of (m.list_unsubscribe);
             var a = accounts.find (m.account);
             if (target.url != "" && target.one_click) {
@@ -976,13 +976,13 @@ namespace Singularity.Apps.Lettere {
         public async void restore_model (Variant model) throws Error {
         }
 
-        public string window_kind (Gtk.Window w) {
+        public string window_kind (Sit.Window w) {
             if (w is LettereWindow) return "mail";
             if (w is MessageWindow) return "message";
             return "";
         }
 
-        public Variant save_window (Gtk.Window w) {
+        public Variant save_window (Sit.Window w) {
             if (w is MessageWindow) return new Variant.int64 (((MessageWindow) w).message_id);
             return ((LettereWindow) w).save_migration ();
         }
@@ -996,7 +996,7 @@ namespace Singularity.Apps.Lettere {
             return all;
         }
 
-        public async Gtk.Window? rebuild_window (string kind, Variant data) throws Error {
+        public async Sit.Window? rebuild_window (string kind, Variant data) throws Error {
             if (kind == "message") {
                 var m = store.message (data.get_int64 ());
                 if (m == null) return null;

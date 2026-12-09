@@ -148,9 +148,9 @@ namespace Singularity.Apps.Lettere {
                 warning ("lettere: hub: %s", e.message);
                 return;
             }
-            new Gtk.FileLauncher (f).launch.begin (null, null, (o, res) => {
+            new Sit.FileLauncher (f).launch.begin (null, null, (o, res) => {
                 try {
-                    new Gtk.FileLauncher (f).launch.end (res);
+                    new Sit.FileLauncher (f).launch.end (res);
                 } catch (Error e) {
                     warning ("lettere: hub: %s", e.message);
                 }

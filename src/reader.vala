@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 
 namespace Singularity.Apps.Lettere {
@@ -943,7 +943,7 @@ namespace Singularity.Apps.Lettere {
 
         private void preview_attachment (Attachment a) {
             var dlg = new AttachmentPreview (app, a, () => write_temp (a));
-            dlg.transient_for = get_root () as Gtk.Window;
+            dlg.transient_for = get_root () as Sit.Window;
             dlg.open_requested.connect (() => open_attachment (a));
             dlg.save_requested.connect (() => save_attachment (a));
             dlg.open_dialog ();
@@ -952,7 +952,7 @@ namespace Singularity.Apps.Lettere {
         private void open_attachment (Attachment a) {
             var f = write_temp (a);
             if (f == null) return;
-            new FileLauncher (f).launch.begin (get_root () as Gtk.Window, null, (o, res) => {
+            new FileLauncher (f).launch.begin (get_root () as Sit.Window, null, (o, res) => {
                 try {
                     new FileLauncher (f).launch.end (res);
                 } catch (Error e) {
@@ -964,14 +964,14 @@ namespace Singularity.Apps.Lettere {
         private void share_attachment (Attachment a) {
             var f = write_temp (a);
             if (f == null) return;
-            Singularity.Share.files (get_root () as Gtk.Window, { f });
+            Singularity.Share.files (get_root () as Sit.Window, { f });
         }
 
         public void save_attachment (Attachment a) {
             var dialog = new FileDialog ();
             dialog.title = _("Save Attachment");
             dialog.initial_name = a.filename;
-            dialog.save.begin (get_root () as Gtk.Window, null, (o, res) => {
+            dialog.save.begin (get_root () as Sit.Window, null, (o, res) => {
                 try {
                     var f = dialog.save.end (res);
                     if (f == null) return;
@@ -986,7 +986,7 @@ namespace Singularity.Apps.Lettere {
         public void save_all () {
             var dialog = new FileDialog ();
             dialog.title = _("Save All Attachments");
-            dialog.select_folder.begin (get_root () as Gtk.Window, null, (o, res) => {
+            dialog.select_folder.begin (get_root () as Sit.Window, null, (o, res) => {
                 try {
                     var dir = dialog.select_folder.end (res);
                     if (dir == null) return;
@@ -1015,7 +1015,7 @@ namespace Singularity.Apps.Lettere {
             return null;
         }
 
-        public void print (Gtk.Window parent) {
+        public void print (Sit.Window parent) {
             if (mime == null) return;
             string from = current != null ? (current.sender_name + " " + current.sender_email).strip () : (mime.from.size > 0 ? mime.from[0].to_string () : "");
             string to = mime.to.size > 0 ? _("To: %s").printf (Mime.display_addresses (mime.to)) : "";
@@ -1027,7 +1027,7 @@ namespace Singularity.Apps.Lettere {
             Singularity.Print.run_source.begin (parent, source);
         }
 
-        public void print_conversation (Gtk.Window parent) {
+        public void print_conversation (Sit.Window parent) {
             if (loaded.size == 0) return;
             var sb = new StringBuilder ();
             foreach (var l in loaded) {
