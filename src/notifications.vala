@@ -133,8 +133,8 @@ namespace Singularity.Apps.Lettere {
         private static string? sound_file () {
             string[] themes = { "freedesktop" };
             var gtk = Sit.Settings.get_default ();
-            if (gtk != null && gtk.gtk_sound_theme_name != null && gtk.gtk_sound_theme_name != "") {
-                themes = { gtk.gtk_sound_theme_name, "freedesktop" };
+            if (gtk != null && gtk.sit_sound_theme_name != null && gtk.sit_sound_theme_name != "") {
+                themes = { gtk.sit_sound_theme_name, "freedesktop" };
             }
             string[] dirs = { Environment.get_user_data_dir () };
             foreach (string dir in Environment.get_system_data_dirs ()) dirs += dir;

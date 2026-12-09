@@ -304,13 +304,13 @@ namespace Singularity.Apps.Lettere {
             view.set_transparent (true);
         }
 
-        private Gdk.RGBA theme_color (string name, string fallback) {
-            var c = Gdk.RGBA ();
+        private Sit.RGBA theme_color (string name, string fallback) {
+            var c = Sit.RGBA ();
             if (!get_style_context ().lookup_color (name, out c)) c.parse (fallback);
             return c;
         }
 
-        private static string css (Gdk.RGBA c, double alpha = 1) {
+        private static string css (Sit.RGBA c, double alpha = 1) {
             uint a = (uint) Math.round (c.alpha * alpha * 1000);
             return "rgba(%u,%u,%u,%u.%03u)".printf ((uint) Math.round (c.red * 255), (uint) Math.round (c.green * 255), (uint) Math.round (c.blue * 255), a / 1000, a % 1000);
         }
@@ -887,11 +887,11 @@ namespace Singularity.Apps.Lettere {
         }
 
         private File? write_temp (Attachment a) {
-            string dir = Path.build_filename (Environment.get_user_cache_dir (), "singularity-lettere", "attachments", "%u".printf (serial));
+            string dir = GLib.Path.build_filename (Environment.get_user_cache_dir (), "singularity-lettere", "attachments", "%u".printf (serial));
             DirUtils.create_with_parents (dir, 0700);
             string name = a.filename.replace ("/", "_");
             if (name == "" || name == "." || name == "..") name = "attachment";
-            var f = File.new_for_path (Path.build_filename (dir, name));
+            var f = File.new_for_path (GLib.Path.build_filename (dir, name));
             try {
                 f.replace_contents (a.data.get_data (), null, false, FileCreateFlags.PRIVATE | FileCreateFlags.REPLACE_DESTINATION, null);
                 return f;

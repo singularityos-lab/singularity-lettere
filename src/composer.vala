@@ -50,22 +50,22 @@ namespace Singularity.Apps.Lettere {
                 if (!popover.visible) return false;
                 var sel = list.get_selected_row ();
                 switch (keyval) {
-                    case Gdk.Key.Down:
+                    case Sit.Key.Down:
                         var next = sel == null ? list.get_row_at_index (0) : list.get_row_at_index (sel.get_index () + 1);
                         if (next != null) list.select_row (next);
                         return true;
-                    case Gdk.Key.Up:
+                    case Sit.Key.Up:
                         if (sel != null && sel.get_index () > 0) list.select_row (list.get_row_at_index (sel.get_index () - 1));
                         return true;
-                    case Gdk.Key.Return:
-                    case Gdk.Key.KP_Enter:
-                    case Gdk.Key.Tab:
+                    case Sit.Key.Return:
+                    case Sit.Key.KP_Enter:
+                    case Sit.Key.Tab:
                         if (sel != null) {
                             accept (sel);
                             return true;
                         }
                         return false;
-                    case Gdk.Key.Escape:
+                    case Sit.Key.Escape:
                         popover.popdown ();
                         return true;
                 }
@@ -258,8 +258,8 @@ namespace Singularity.Apps.Lettere {
         private Singularity.Widgets.RibbonSelector size_selector;
         private Singularity.Widgets.RibbonSelector importance_selector;
         private Singularity.Widgets.RibbonToggle plain_toggle;
-        private Gdk.RGBA text_color = { 0.1f, 0.1f, 0.12f, 1 };
-        private Gdk.RGBA highlight_color = { 1, 0.95f, 0.4f, 1 };
+        private Sit.RGBA text_color = { 0.1f, 0.1f, 0.12f, 1 };
+        private Sit.RGBA highlight_color = { 1, 0.95f, 0.4f, 1 };
         private FlowBox attach_box;
         private Gee.ArrayList<OutgoingAttachment> files = new Gee.ArrayList<OutgoingAttachment> ();
         private string in_reply_to = "";
@@ -400,9 +400,9 @@ namespace Singularity.Apps.Lettere {
             attach_box.visible = false;
             append (attach_box);
 
-            var drop = new DropTarget (typeof (Gdk.FileList), Gdk.DragAction.COPY);
+            var drop = new DropTarget (typeof (Sit.FileList), Sit.DragAction.COPY);
             drop.drop.connect ((v, x, y) => {
-                var list = (Gdk.FileList) v.get_boxed ();
+                var list = (Sit.FileList) v.get_boxed ();
                 foreach (var f in list.get_files ()) add_file.begin (f);
                 return true;
             });
@@ -545,7 +545,7 @@ namespace Singularity.Apps.Lettere {
         }
 
         private void apply_color (string hex, bool highlight, Widget face) {
-            var col = Gdk.RGBA ();
+            var col = Sit.RGBA ();
             col.parse (hex);
             if (highlight) highlight_color = col;
             else text_color = col;
@@ -562,7 +562,7 @@ namespace Singularity.Apps.Lettere {
             sw.set_size_request (16, 16);
             sw.valign = Align.CENTER;
             sw.set_draw_func ((a, cr, w, h) => {
-                var col = Gdk.RGBA ();
+                var col = Sit.RGBA ();
                 col.parse (hex);
                 cr.arc (w / 2.0, h / 2.0, 7, 0, 2 * Math.PI);
                 cr.set_source_rgba (col.red, col.green, col.blue, 1);
@@ -620,7 +620,7 @@ namespace Singularity.Apps.Lettere {
             t.button.bind_property ("active", this, prop, BindingFlags.BIDIRECTIONAL | BindingFlags.SYNC_CREATE);
         }
 
-        private static string rgb (Gdk.RGBA c) {
+        private static string rgb (Sit.RGBA c) {
             return "#%02x%02x%02x".printf ((int) (c.red * 255), (int) (c.green * 255), (int) (c.blue * 255));
         }
 

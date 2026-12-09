@@ -49,7 +49,7 @@ namespace Singularity.Apps.Lettere {
         }
 
         public static string data_dir () {
-            return Path.build_filename (Environment.get_user_data_dir (), "singularity-lettere");
+            return GLib.Path.build_filename (Environment.get_user_data_dir (), "singularity-lettere");
         }
 
         protected override void startup () {
@@ -59,7 +59,7 @@ namespace Singularity.Apps.Lettere {
             notifications = new MailNotifications (this, settings);
             Singularity.FocusStatus.get_default ();
             try {
-                store = new Store (Path.build_filename (data_dir (), "cache.db"));
+                store = new Store (GLib.Path.build_filename (data_dir (), "cache.db"));
             } catch (Error e) {
                 critical ("lettere: %s", e.message);
             }
@@ -73,7 +73,7 @@ namespace Singularity.Apps.Lettere {
             junk = new JunkFilter (store);
             ContactsBridge.attach_online (contacts);
             rules.changed.connect (() => upload_server_rules.begin ());
-            Sit.Settings.get_default ().notify["gtk-application-prefer-dark-theme"].connect (() => style_changed ());
+            Sit.Settings.get_default ().notify["sit-application-prefer-dark-theme"].connect (() => style_changed ());
             settings.changed["dark-messages"].connect (() => style_changed ());
             online = new OnlineMail (this);
             foreach (var a in accounts.accounts) start_sync (a);
@@ -601,7 +601,7 @@ namespace Singularity.Apps.Lettere {
         public bool dark_reading () {
             if (!settings.get_boolean ("dark-messages")) return false;
             var gs = Sit.Settings.get_default ();
-            return gs != null && gs.gtk_application_prefer_dark_theme;
+            return gs != null && gs.sit_application_prefer_dark_theme;
         }
 
         public bool is_blocked (string email) {
@@ -1180,7 +1180,7 @@ namespace Singularity.Apps.Lettere {
         string locale_dir = "/usr/share/locale";
         try {
             string exe = FileUtils.read_link ("/proc/self/exe");
-            locale_dir = Path.build_filename (Path.get_dirname (Path.get_dirname (exe)), "share", "locale");
+            locale_dir = GLib.Path.build_filename (GLib.Path.get_dirname (GLib.Path.get_dirname (exe)), "share", "locale");
         } catch (Error e) {
         }
         Intl.bindtextdomain ("singularity-lettere", locale_dir);

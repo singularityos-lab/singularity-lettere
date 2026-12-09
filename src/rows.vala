@@ -223,14 +223,14 @@ namespace Singularity.Apps.Lettere {
             save.clicked.connect (() => save_requested ());
             append (save);
             var drag = new DragSource ();
-            drag.actions = Gdk.DragAction.COPY;
+            drag.actions = Sit.DragAction.COPY;
             drag.prepare.connect ((x, y) => {
                 var file = provider ();
                 if (file == null) return null;
-                var list = new Gdk.FileList.from_array ({ file });
-                var v = Value (typeof (Gdk.FileList));
+                var list = new Sit.FileList.from_array ({ file });
+                var v = Value (typeof (Sit.FileList));
                 v.set_boxed (list);
-                return new Gdk.ContentProvider.for_value (v);
+                return new Sit.ContentProvider.for_value (v);
             });
             drag.drag_begin.connect ((d) => {
                 var paintable = new WidgetPaintable (icon);
@@ -243,7 +243,7 @@ namespace Singularity.Apps.Lettere {
                 if (n == 1) open_requested ();
             });
             add_controller (click);
-            cursor = new Gdk.Cursor.from_name ("pointer", null);
+            cursor = new Sit.Cursor.from_name ("pointer", null);
         }
 
         public delegate File? DragFile ();

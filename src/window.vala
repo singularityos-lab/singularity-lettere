@@ -188,7 +188,7 @@ namespace Singularity.Apps.Lettere {
                 var row = new MessageRow (app);
                 item.child = row;
                 var drag = new DragSource ();
-                drag.actions = Gdk.DragAction.MOVE | Gdk.DragAction.COPY;
+                drag.actions = Sit.DragAction.MOVE | Sit.DragAction.COPY;
                 drag.prepare.connect ((x, y) => {
                     var m = item.item as MessageInfo;
                     if (m == null) return null;
@@ -198,7 +198,7 @@ namespace Singularity.Apps.Lettere {
                         rebuilding = false;
                         on_selection ();
                     }
-                    return new Gdk.ContentProvider.for_value ("lettere-ids:" + ids_string (selected_targets ()));
+                    return new Sit.ContentProvider.for_value ("lettere-ids:" + ids_string (selected_targets ()));
                 });
                 drag.drag_begin.connect ((d) => drag.set_icon (new WidgetPaintable (row), 20, 20));
                 row.add_controller (drag);
@@ -220,8 +220,8 @@ namespace Singularity.Apps.Lettere {
                     var m = item.item as MessageInfo;
                     if (m == null || n != 1) return;
                     var state = dbl.get_current_event_state ();
-                    bool ctrl = (state & Gdk.ModifierType.CONTROL_MASK) != 0;
-                    if ((state & Gdk.ModifierType.SHIFT_MASK) != 0) {
+                    bool ctrl = (state & Sit.ModifierType.CONTROL_MASK) != 0;
+                    if ((state & Sit.ModifierType.SHIFT_MASK) != 0) {
                         uint anchor = item.position;
                         for (uint i = 0; i < model.get_n_items (); i++) {
                             if (((MessageInfo) model.get_item (i)).id == selection_anchor) {
@@ -532,7 +532,7 @@ namespace Singularity.Apps.Lettere {
             var m = new ContextMenu (list);
             m.add_css_class ("context-ribbon-menu");
             build (m);
-            Gdk.Rectangle r = { list.get_width () / 2, 8, 1, 1 };
+            Sit.Rectangle r = { list.get_width () / 2, 8, 1, 1 };
             m.set_pointing_to (r);
             m.closed.connect (() => Idle.add (() => {
                 if (m.get_parent () != null) m.unparent ();
@@ -768,17 +768,17 @@ namespace Singularity.Apps.Lettere {
 
             var keys = new EventControllerKey ();
             keys.key_pressed.connect ((keyval, code, state) => {
-                if ((state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SUPER_MASK)) != 0) return false;
+                if ((state & (Sit.ModifierType.CONTROL_MASK | Sit.ModifierType.ALT_MASK | Sit.ModifierType.SUPER_MASK)) != 0) return false;
                 var focus = get_focus ();
                 bool in_web = false;
                 for (Widget? w = focus; w != null; w = w.get_parent ()) if (w is WebKit.WebView && w.is_ancestor (composer)) in_web = true;
                 if (focus is Editable || focus is TextView || in_web) {
-                    if (keyval == Gdk.Key.Escape && focus.is_ancestor (search) && search.text != "") {
+                    if (keyval == Sit.Key.Escape && focus.is_ancestor (search) && search.text != "") {
                         search.clear ();
                         list.grab_focus ();
                         return true;
                     }
-                    if (keyval == Gdk.Key.Down && focus.is_ancestor (search)) {
+                    if (keyval == Sit.Key.Down && focus.is_ancestor (search)) {
                         list.grab_focus ();
                         return true;
                     }
@@ -786,32 +786,32 @@ namespace Singularity.Apps.Lettere {
                 }
                 if (composing || stack.visible_child_name != "mail") return false;
                 switch (keyval) {
-                    case Gdk.Key.Delete:
-                    case Gdk.Key.KP_Delete:
+                    case Sit.Key.Delete:
+                    case Sit.Key.KP_Delete:
                         delete_selected ();
                         return true;
-                    case Gdk.Key.j:
+                    case Sit.Key.j:
                         move_selection (1);
                         return true;
-                    case Gdk.Key.k:
+                    case Sit.Key.k:
                         move_selection (-1);
                         return true;
-                    case Gdk.Key.s:
+                    case Sit.Key.s:
                         toggle_star ();
                         return true;
-                    case Gdk.Key.m:
+                    case Sit.Key.m:
                         toggle_read ();
                         return true;
-                    case Gdk.Key.p:
+                    case Sit.Key.p:
                         run_action ("pin");
                         return true;
-                    case Gdk.Key.b:
+                    case Sit.Key.b:
                         snooze_choice (1);
                         return true;
-                    case Gdk.Key.Insert:
+                    case Sit.Key.Insert:
                         toggle_star ();
                         return true;
-                    case Gdk.Key.slash:
+                    case Sit.Key.slash:
                         search.grab_focus_entry ();
                         return true;
                 }
@@ -1096,10 +1096,10 @@ namespace Singularity.Apps.Lettere {
             badges[id] = badge;
             if (folder != null) {
                 int64 fid = folder.id;
-                var drop = new DropTarget (typeof (string), Gdk.DragAction.MOVE | Gdk.DragAction.COPY);
+                var drop = new DropTarget (typeof (string), Sit.DragAction.MOVE | Sit.DragAction.COPY);
                 drop.enter.connect ((x, y) => {
                     row.add_css_class ("lettere-drop");
-                    return Gdk.DragAction.MOVE;
+                    return Sit.DragAction.MOVE;
                 });
                 drop.leave.connect (() => row.remove_css_class ("lettere-drop"));
                 drop.drop.connect ((v, x, y) => {
@@ -1118,7 +1118,7 @@ namespace Singularity.Apps.Lettere {
                         return false;
                     }
                     var mods = drop.get_current_event_state ();
-                    if ((mods & Gdk.ModifierType.CONTROL_MASK) != 0) {
+                    if ((mods & Sit.ModifierType.CONTROL_MASK) != 0) {
                         var s2 = app.syncs[f.account];
                         if (s2 != null) s2.copy.begin (msgs, f);
                         show_toast (ngettext ("Copied %d message to %s", "Copied %d messages to %s", msgs.size).printf (msgs.size, f.display_name));
@@ -3292,7 +3292,7 @@ namespace Singularity.Apps.Lettere {
                     foreach (var w in open) w.close ();
                     break;
                 case "dark":
-                    Sit.Settings.get_default ().gtk_application_prefer_dark_theme = arg == "on";
+                    Sit.Settings.get_default ().sit_application_prefer_dark_theme = arg == "on";
                     break;
             }
         }

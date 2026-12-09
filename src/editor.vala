@@ -96,9 +96,9 @@ namespace Singularity.Apps.Lettere {
             keys.propagation_phase = PropagationPhase.CAPTURE;
             keys.key_pressed.connect (on_key);
             view.add_controller (keys);
-            var drop = new DropTarget (typeof (Gdk.FileList), Gdk.DragAction.COPY);
+            var drop = new DropTarget (typeof (Sit.FileList), Sit.DragAction.COPY);
             drop.drop.connect ((v, x, y) => {
-                var list = (Gdk.FileList) v.get_boxed ();
+                var list = (Sit.FileList) v.get_boxed ();
                 var files = new File[0];
                 foreach (var f in list.get_files ()) files += f;
                 files_dropped (files);
@@ -313,43 +313,43 @@ namespace Singularity.Apps.Lettere {
             insert_html (sb.str);
         }
 
-        private bool on_key (uint keyval, uint code, Gdk.ModifierType state) {
-            bool ctrl = (state & Gdk.ModifierType.CONTROL_MASK) != 0;
+        private bool on_key (uint keyval, uint code, Sit.ModifierType state) {
+            bool ctrl = (state & Sit.ModifierType.CONTROL_MASK) != 0;
             if (mention_popover.visible) {
                 var sel = mention_list.get_selected_row ();
                 switch (keyval) {
-                    case Gdk.Key.Down:
+                    case Sit.Key.Down:
                         var next = sel == null ? mention_list.get_row_at_index (0) : mention_list.get_row_at_index (sel.get_index () + 1);
                         if (next != null) mention_list.select_row (next);
                         return true;
-                    case Gdk.Key.Up:
+                    case Sit.Key.Up:
                         if (sel != null && sel.get_index () > 0) mention_list.select_row (mention_list.get_row_at_index (sel.get_index () - 1));
                         return true;
-                    case Gdk.Key.Return:
-                    case Gdk.Key.KP_Enter:
-                    case Gdk.Key.Tab:
+                    case Sit.Key.Return:
+                    case Sit.Key.KP_Enter:
+                    case Sit.Key.Tab:
                         if (sel != null) {
                             accept_mention (sel);
                             return true;
                         }
                         break;
-                    case Gdk.Key.Escape:
+                    case Sit.Key.Escape:
                         end_mention ();
                         return true;
                 }
             }
-            if (ctrl && keyval == Gdk.Key.v) {
+            if (ctrl && keyval == Sit.Key.v) {
                 paste.begin ();
                 return true;
             }
             if (ctrl) {
                 switch (keyval) {
-                    case Gdk.Key.b: command ("Bold"); return true;
-                    case Gdk.Key.i: command ("Italic"); return true;
-                    case Gdk.Key.u: command ("Underline"); return true;
+                    case Sit.Key.b: command ("Bold"); return true;
+                    case Sit.Key.i: command ("Italic"); return true;
+                    case Sit.Key.u: command ("Underline"); return true;
                 }
             }
-            unichar ch = Gdk.keyval_to_unicode (keyval);
+            unichar ch = Sit.keyval_to_unicode (keyval);
             if (ch == '@' && !ctrl) {
                 mentioning = true;
                 mention_query = "";
@@ -357,18 +357,18 @@ namespace Singularity.Apps.Lettere {
                 return false;
             }
             if (mentioning) {
-                if (keyval == Gdk.Key.BackSpace) {
+                if (keyval == Sit.Key.BackSpace) {
                     if (mention_query.length == 0) end_mention ();
                     else mention_query = mention_query.substring (0, mention_query.length - 1);
                     refresh_mentions.begin ();
                 } else if (ch != 0 && (ch.isalnum () || ch == '.' || ch == '-' || ch == '_')) {
                     mention_query += ch.to_string ();
                     refresh_mentions.begin ();
-                } else if (ch != 0 || keyval == Gdk.Key.Escape) {
+                } else if (ch != 0 || keyval == Sit.Key.Escape) {
                     end_mention ();
                 }
             }
-            if (ch != 0 || keyval == Gdk.Key.BackSpace || keyval == Gdk.Key.Delete || keyval == Gdk.Key.Return) changed ();
+            if (ch != 0 || keyval == Sit.Key.BackSpace || keyval == Sit.Key.Delete || keyval == Sit.Key.Return) changed ();
             return false;
         }
 
@@ -429,7 +429,7 @@ namespace Singularity.Apps.Lettere {
         private async void paste () {
             var cb = get_clipboard ();
             var formats = cb.get_formats ();
-            if (formats.contain_gtype (typeof (Gdk.Texture)) && !formats.contain_mime_type ("text/html")) {
+            if (formats.contain_gtype (typeof (Sit.Texture)) && !formats.contain_mime_type ("text/html")) {
                 try {
                     var tex = yield cb.read_texture_async (null);
                     if (tex != null) {
@@ -440,10 +440,10 @@ namespace Singularity.Apps.Lettere {
                 } catch (Error e) {
                 }
             }
-            if (formats.contain_gtype (typeof (Gdk.FileList))) {
+            if (formats.contain_gtype (typeof (Sit.FileList))) {
                 try {
-                    var v = yield cb.read_value_async (typeof (Gdk.FileList), Priority.DEFAULT, null);
-                    var list = (Gdk.FileList) v.get_boxed ();
+                    var v = yield cb.read_value_async (typeof (Sit.FileList), Priority.DEFAULT, null);
+                    var list = (Sit.FileList) v.get_boxed ();
                     var files = new File[0];
                     foreach (var f in list.get_files ()) files += f;
                     if (files.length > 0) {

@@ -100,8 +100,8 @@ namespace Singularity.Apps.Lettere {
             }
         }
 
-        private static Gdk.RGBA parse (string hex) {
-            var c = Gdk.RGBA ();
+        private static Sit.RGBA parse (string hex) {
+            var c = Sit.RGBA ();
             if (!c.parse (hex)) c.parse ("#3584e4");
             return c;
         }

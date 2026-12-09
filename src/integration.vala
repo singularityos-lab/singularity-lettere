@@ -19,7 +19,7 @@ namespace Singularity.Apps.Lettere {
 
     namespace ContactsBridge {
         public string directory () {
-            return Path.build_filename (Environment.get_user_data_dir (), "singularity", "contacts");
+            return GLib.Path.build_filename (Environment.get_user_data_dir (), "singularity", "contacts");
         }
 
         private string escape_value (string v) {
@@ -45,13 +45,13 @@ namespace Singularity.Apps.Lettere {
             sb.append ("N:%s;%s;;;\r\n".printf (escape_value (family), escape_value (given)));
             sb.append ("EMAIL;TYPE=INTERNET:%s\r\n".printf (a.email));
             sb.append ("END:VCARD\r\n");
-            string path = Path.build_filename (dir, uid + ".vcf");
+            string path = GLib.Path.build_filename (dir, uid + ".vcf");
             FileUtils.set_contents (path, sb.str);
             return path;
         }
 
         public void attach_online (ContactBook book) {
-            book.extra_dirs.add (Path.build_filename (Environment.get_user_data_dir (), "singularity", "accounts"));
+            book.extra_dirs.add (GLib.Path.build_filename (Environment.get_user_data_dir (), "singularity", "accounts"));
         }
     }
 
@@ -94,8 +94,8 @@ namespace Singularity.Apps.Lettere {
             unowned string[]? args = null;
             Gst.init (ref args);
             string src = Gst.ElementFactory.find ("pipewiresrc") != null ? "pipewiresrc" : (Gst.ElementFactory.find ("pulsesrc") != null ? "pulsesrc" : "autoaudiosrc");
-            path = Path.build_filename (Environment.get_user_cache_dir (), "singularity-lettere", "dictation-%s.wav".printf (Uuid.string_random ()));
-            DirUtils.create_with_parents (Path.get_dirname (path), 0700);
+            path = GLib.Path.build_filename (Environment.get_user_cache_dir (), "singularity-lettere", "dictation-%s.wav".printf (Uuid.string_random ()));
+            DirUtils.create_with_parents (GLib.Path.get_dirname (path), 0700);
             try {
                 pipeline = (Gst.Pipeline) Gst.parse_launch ("%s ! queue ! audioconvert ! audioresample ! audio/x-raw,format=S16LE,rate=16000,channels=1 ! wavenc ! filesink name=sink".printf (src));
             } catch (Error e) {
@@ -159,7 +159,7 @@ namespace Singularity.Apps.Lettere {
             Widget view;
             if (ct.has_prefix ("image/")) {
                 try {
-                    var tex = Gdk.Texture.from_bytes (a.data);
+                    var tex = Sit.Texture.from_bytes (a.data);
                     var pic = new Picture.for_paintable (tex);
                     pic.content_fit = ContentFit.CONTAIN;
                     pic.vexpand = true;
@@ -251,9 +251,9 @@ namespace Singularity.Apps.Lettere {
             }
         }
 
-        private static Gdk.Texture texture_of (Cairo.ImageSurface s) {
+        private static Sit.Texture texture_of (Cairo.ImageSurface s) {
             var bytes = new Bytes (s.get_data ()[0:s.get_stride () * s.get_height ()]);
-            return new Gdk.MemoryTexture (s.get_width (), s.get_height (), Gdk.MemoryFormat.B8G8R8A8_PREMULTIPLIED, bytes, s.get_stride ());
+            return new Sit.MemoryTexture (s.get_width (), s.get_height (), Sit.MemoryFormat.B8G8R8A8_PREMULTIPLIED, bytes, s.get_stride ());
         }
     }
 }

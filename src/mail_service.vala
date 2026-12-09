@@ -170,7 +170,7 @@ namespace Singularity.Apps.Lettere {
                     "GetConnectionUnixProcessID", new Variant ("(s)", sender), new VariantType ("(u)"), DBusCallFlags.NONE, 5000, null);
                 uint32 pid;
                 reply.get ("(u)", out pid);
-                return Path.get_basename (FileUtils.read_link ("/proc/%u/exe".printf (pid))) == "singularity-desktop";
+                return GLib.Path.get_basename (FileUtils.read_link ("/proc/%u/exe".printf (pid))) == "singularity-desktop";
             } catch (Error e) {
                 return false;
             }
