@@ -9,6 +9,7 @@ namespace Singularity.Apps.Lettere {
         public signal void mention_chosen (Address a);
 
         public WebKit.WebView web;
+        public Sit.WebView view;
         private LettereApp app;
         private bool ready;
         public string body_html { get; private set; default = ""; }
@@ -43,11 +44,12 @@ namespace Singularity.Apps.Lettere {
             content.register_script_message_handler ("body", null);
             content.script_message_received["body"].connect ((v) => body_html = v.to_string ());
             content.add_script (new WebKit.UserScript ("new MutationObserver (function () { window.webkit.messageHandlers.body.postMessage (document.body.innerHTML); }).observe (document.body, { childList: true, subtree: true, characterData: true, attributes: true });", WebKit.UserContentInjectedFrames.TOP_FRAME, WebKit.UserScriptInjectionTime.END, null, null));
-            web = (WebKit.WebView) Object.new (typeof (WebKit.WebView), "network-session", new WebKit.NetworkSession.ephemeral (), "settings", ws, "user-content-manager", content);
+            web = (WebKit.WebView) Object.new (typeof (WebKit.WebView), "display", Sit.WebView.get_display (), "network-session", new WebKit.NetworkSession.ephemeral (), "settings", ws, "user-content-manager", content);
             web.editable = true;
-            web.vexpand = true;
-            web.hexpand = true;
-            web.update_property (AccessibleProperty.LABEL, _("Message"), -1);
+            view = (Sit.WebView) new Sit.WebView.with_web_view (web);
+            view.vexpand = true;
+            view.hexpand = true;
+            view.update_property (AccessibleProperty.LABEL, _("Message"), -1);
             var ctx = web.get_context ();
             ctx.set_spell_checking_enabled (app.settings.get_boolean ("spell-check"));
             var langs = new string[0];
@@ -93,7 +95,7 @@ namespace Singularity.Apps.Lettere {
             var keys = new EventControllerKey ();
             keys.propagation_phase = PropagationPhase.CAPTURE;
             keys.key_pressed.connect (on_key);
-            web.add_controller (keys);
+            view.add_controller (keys);
             var drop = new DropTarget (typeof (Gdk.FileList), Gdk.DragAction.COPY);
             drop.drop.connect ((v, x, y) => {
                 var list = (Gdk.FileList) v.get_boxed ();
@@ -102,8 +104,8 @@ namespace Singularity.Apps.Lettere {
                 files_dropped (files);
                 return true;
             });
-            web.add_controller (drop);
-            append (web);
+            view.add_controller (drop);
+            append (view);
             mention_list = new ListBox ();
             mention_list.selection_mode = SelectionMode.BROWSE;
             mention_list.add_css_class ("navigation-sidebar");
@@ -113,10 +115,10 @@ namespace Singularity.Apps.Lettere {
             mention_popover.autohide = false;
             mention_popover.can_focus = false;
             mention_popover.child = mention_list;
-            mention_popover.set_parent (web);
+            mention_popover.set_parent (view);
             ulong on_map = 0;
-            on_map = web.map.connect (() => {
-                web.disconnect (on_map);
+            on_map = view.map.connect (() => {
+                view.disconnect (on_map);
                 load_empty ();
             });
         }
@@ -262,13 +264,13 @@ namespace Singularity.Apps.Lettere {
         }
 
         public void insert_html (string html) {
-            web.grab_focus ();
+            view.grab_focus ();
             web.execute_editing_command_with_argument ("InsertHTML", html);
             changed ();
         }
 
         public void insert_text (string text) {
-            web.grab_focus ();
+            view.grab_focus ();
             web.execute_editing_command_with_argument ("InsertText", text);
             changed ();
         }
@@ -279,7 +281,7 @@ namespace Singularity.Apps.Lettere {
         }
 
         public void focus_start () {
-            web.grab_focus ();
+            view.grab_focus ();
             js ("var r = document.createRange (); r.setStart (document.body, 0); r.collapse (true); var s = window.getSelection (); s.removeAllRanges (); s.addRange (r);");
         }
 

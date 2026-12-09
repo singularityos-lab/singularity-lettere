@@ -13,7 +13,7 @@ json_dep = dependency('json-glib-1.0')
 soup_dep = dependency('libsoup-3.0')
 secret_dep = dependency('libsecret-1')
 sqlite_dep = dependency('sqlite3')
-webkit_dep = dependency('webkitgtk-6.0')
+webview_dep = dependency('sit-web-view')
 poppler_dep = dependency('poppler-glib')
 unix_print_dep = dependency('sit-1-unix-print')
 gst_dep = dependency('gstreamer-1.0')
@@ -88,7 +88,7 @@ executable('singularity-lettere',
     'src/summary.vala',
     'src/app.vala',
   ),
-  dependencies: core_deps + [gtk_dep, webkit_dep, poppler_dep, unix_print_dep, gst_dep, libsingularity_dep],
+  dependencies: core_deps + [gtk_dep, webview_dep, poppler_dep, unix_print_dep, gst_dep, libsingularity_dep],
   install: true
 )
 

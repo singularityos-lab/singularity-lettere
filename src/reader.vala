@@ -39,6 +39,7 @@ namespace Singularity.Apps.Lettere {
         private Box unsubscribe_box;
         private Box invite_slot;
         private WebKit.WebView web;
+        private Sit.WebView view;
         private WebKit.UserContentManager content;
         private Box paper;
         private Stack body_stack;
@@ -189,12 +190,12 @@ namespace Singularity.Apps.Lettere {
             ws.auto_load_images = true;
             ws.allow_modal_dialogs = false;
             ws.javascript_can_open_windows_automatically = false;
-            ws.enable_back_forward_navigation_gestures = false;
             ws.enable_smooth_scrolling = true;
             ws.default_charset = "utf-8";
-            web = (WebKit.WebView) Object.new (typeof (WebKit.WebView), "network-session", new WebKit.NetworkSession.ephemeral (), "settings", ws, "user-content-manager", content);
-            web.vexpand = true;
-            web.hexpand = true;
+            web = (WebKit.WebView) Object.new (typeof (WebKit.WebView), "display", Sit.WebView.get_display (), "network-session", new WebKit.NetworkSession.ephemeral (), "settings", ws, "user-content-manager", content);
+            view = (Sit.WebView) new Sit.WebView.with_web_view (web);
+            view.vexpand = true;
+            view.hexpand = true;
             web.decide_policy.connect (on_policy);
             web.load_changed.connect ((ev) => {
                 if (ev != WebKit.LoadEvent.FINISHED) return;
@@ -213,7 +214,9 @@ namespace Singularity.Apps.Lettere {
                     menu.append (copy);
                 }
                 if (hit.context_is_selection ()) menu.append (new WebKit.ContextMenuItem.from_stock_action (WebKit.ContextMenuAction.COPY));
-                menu.append (new WebKit.ContextMenuItem.from_stock_action (WebKit.ContextMenuAction.SELECT_ALL));
+                var select_all = new WebKit.ContextMenuItem.from_gaction (new SimpleAction ("x-select-all", null), _("Select All"), null);
+                ((SimpleAction) select_all.get_gaction ()).activate.connect (() => web.execute_editing_command (WebKit.EDITING_COMMAND_SELECT_ALL));
+                menu.append (select_all);
                 return false;
             });
             app.style_changed.connect (restyle);
@@ -223,7 +226,7 @@ namespace Singularity.Apps.Lettere {
             paper = new Box (Orientation.VERTICAL, 0);
             paper.add_css_class ("lettere-paper");
             paper.overflow = Overflow.HIDDEN;
-            paper.append (web);
+            paper.append (view);
             sync_paper ();
 
             var loading = new StatusPage ();
@@ -298,7 +301,7 @@ namespace Singularity.Apps.Lettere {
         }
 
         private void sync_paper () {
-            web.set_background_color ({ 0, 0, 0, 0 });
+            view.set_transparent (true);
         }
 
         private Gdk.RGBA theme_color (string name, string fallback) {
@@ -473,7 +476,7 @@ namespace Singularity.Apps.Lettere {
             web.evaluate_javascript.begin ("document.body ? document.body.innerText.length + ' ' + document.querySelectorAll ('iframe').length : 'nobody'", -1, null, null, null, (o, r) => {
                 try {
                     var v = web.evaluate_javascript.end (r);
-                    printerr ("reader: text %s size %dx%d\n", v.to_string (), web.get_width (), web.get_height ());
+                    printerr ("reader: text %s size %dx%d\n", v.to_string (), view.get_width (), view.get_height ());
                 } catch (Error e) {
                     printerr ("reader: probe %s\n", e.message);
                 }

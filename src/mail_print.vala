@@ -2,6 +2,7 @@ namespace Singularity.Apps.Lettere {
 
     public class MailPrintView : Object {
         private static WebKit.WebView? shared_view;
+        private static Sit.WebView? shared_widget;
         private static bool expect_load;
         private static bool busy;
 
@@ -22,8 +23,9 @@ namespace Singularity.Apps.Lettere {
             ws.javascript_can_open_windows_automatically = false;
             ws.print_backgrounds = true;
             ws.default_charset = "utf-8";
-            shared_view = (WebKit.WebView) Object.new (typeof (WebKit.WebView), "network-session", new WebKit.NetworkSession.ephemeral (), "settings", ws);
-            shared_view.set_background_color ({ 1, 1, 1, 1 });
+            shared_view = (WebKit.WebView) Object.new (typeof (WebKit.WebView), "display", Sit.WebView.get_display (), "network-session", new WebKit.NetworkSession.ephemeral (), "settings", ws);
+            shared_widget = (Sit.WebView) new Sit.WebView.with_web_view (shared_view);
+            shared_widget.set_transparent (false);
             shared_view.decide_policy.connect ((decision, type) => {
                 if (type == WebKit.PolicyDecisionType.RESPONSE) return false;
                 if (type == WebKit.PolicyDecisionType.NAVIGATION_ACTION && expect_load) {
@@ -46,6 +48,11 @@ namespace Singularity.Apps.Lettere {
             }
             busy = true;
             return shared_view;
+        }
+
+        public static Sit.WebView widget () {
+            prepare ();
+            return shared_widget;
         }
 
         public static void release () {
@@ -210,7 +217,7 @@ namespace Singularity.Apps.Lettere {
         }
 
         private async Poppler.Document print_to_pdf (string printer, Singularity.Print.PageFormat format) throws Error {
-            var view = yield MailPrintView.acquire ();
+            yield MailPrintView.acquire ();
             string path;
             try {
                 int fd = FileUtils.open_tmp ("lettere-print-XXXXXX.pdf", out path);
@@ -227,19 +234,8 @@ namespace Singularity.Apps.Lettere {
                 settings.set (Sit.PRINT_SETTINGS_OUTPUT_FILE_FORMAT, "pdf");
                 settings.set (Sit.PRINT_SETTINGS_OUTPUT_URI, file.get_uri ());
                 settings.set_orientation (format.landscape ? Sit.PageOrientation.LANDSCAPE : Sit.PageOrientation.PORTRAIT);
-                var op = new WebKit.PrintOperation (view);
-                op.set_page_setup (format.to_page_setup ());
-                op.set_print_settings (settings);
                 bool done = false;
                 bool failed = false;
-                op.finished.connect (() => {
-                    if (done) return;
-                    done = true;
-                    Idle.add (print_to_pdf.callback);
-                });
-                op.failed.connect (() => {
-                    failed = true;
-                });
                 uint timer = 0;
                 timer = Timeout.add_seconds (60, () => {
                     timer = 0;
@@ -250,7 +246,12 @@ namespace Singularity.Apps.Lettere {
                     }
                     return Source.REMOVE;
                 });
-                op.print ();
+                MailPrintView.widget ().print (null, settings, format.to_page_setup (), false, (printed) => {
+                    if (done) return;
+                    done = true;
+                    failed = !printed;
+                    Idle.add (print_to_pdf.callback);
+                });
                 yield;
                 if (timer != 0) Source.remove (timer);
                 if (failed) throw new IOError.FAILED (_("The mail could not be laid out for printing"));
@@ -282,8 +283,8 @@ namespace Singularity.Apps.Lettere {
             try {
                 view.zoom_level = resolution;
                 yield MailPrintView.load (MailPrintView.print_document (html, parts, allow_remote, header_html, css_width));
-                var texture = yield view.get_snapshot (WebKit.SnapshotRegion.FULL_DOCUMENT, WebKit.SnapshotOptions.NONE, null);
-                return Singularity.Print.SnapshotSource.surface_from_texture (texture);
+                var image = yield view.get_snapshot (WebKit.SnapshotRegion.FULL_DOCUMENT, WebKit.SnapshotOptions.NONE, null);
+                return Singularity.Print.SnapshotSource.surface_from_texture (Sit.WebView.texture_from_image (image));
             } finally {
                 view.zoom_level = 1;
                 MailPrintView.release ();
