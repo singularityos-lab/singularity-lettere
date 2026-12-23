@@ -1,0 +1,1254 @@
+package main
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import lettere
+import sinty.numeric
+import sinty.streams
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct serverRowsData {
+    expander Option<sinty.ExpanderRow>
+    host Option<sinty.EntryRow>
+    port Option<sinty.EntryRow>
+    user Option<sinty.EntryRow>
+    security Option<sinty.SelectionRow>
+    labels cells.List<String>
+}
+
+struct ServerRows implements cells.Handle<ServerRows> {
+    cell cells.Cell<serverRowsData>
+
+    fn Clone(self) ServerRows { ServerRows { cell = self.cell.Clone() } }
+
+    fn Same(self, other ServerRows) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Expander(self) sinty.ExpanderRow { cells.Read(self.cell, fn(data serverRowsData) sinty.ExpanderRow { values.Must(data.expander) }) }
+
+    fn SetExpander(self, value sinty.ExpanderRow) void { self.cell.Edit(fn(&data serverRowsData) void capture(value) { data.expander = .Some(value) }) }
+
+    fn Host(self) sinty.EntryRow { cells.Read(self.cell, fn(data serverRowsData) sinty.EntryRow { values.Must(data.host) }) }
+
+    fn SetHost(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data serverRowsData) void capture(value) { data.host = .Some(value) }) }
+
+    fn Port(self) sinty.EntryRow { cells.Read(self.cell, fn(data serverRowsData) sinty.EntryRow { values.Must(data.port) }) }
+
+    fn SetPort(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data serverRowsData) void capture(value) { data.port = .Some(value) }) }
+
+    fn User(self) sinty.EntryRow { cells.Read(self.cell, fn(data serverRowsData) sinty.EntryRow { values.Must(data.user) }) }
+
+    fn SetUser(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data serverRowsData) void capture(value) { data.user = .Some(value) }) }
+
+    fn Security(self) sinty.SelectionRow { cells.Read(self.cell, fn(data serverRowsData) sinty.SelectionRow { values.Must(data.security) }) }
+
+    fn SetSecurity(self, value sinty.SelectionRow) void { self.cell.Edit(fn(&data serverRowsData) void capture(value) { data.security = .Some(value) }) }
+
+    fn Labels(self) cells.List<String> { cells.Read(self.cell, fn(data serverRowsData) cells.List<String> { data.labels.Clone() }) }
+
+    fn SetLabels(self, value cells.List<String>) void { self.cell.Edit(fn(&data serverRowsData) void capture(value) { data.labels = value.Clone() }) }
+
+    fn UpdateSubtitle(self) void {
+        if cells.Strip(self.Host().Entry.GetText()) == "" {
+            self.Expander().Action.SetSubtitle(i18n.TrIn("singularity-lettere", "Found automatically when you sign in"))
+            return
+        }
+        self.Expander().Action.SetSubtitle(cells.Strip(self.Host().Entry.GetText()) + ":" + cells.Strip(self.Port().Entry.GetText()) + ", " + self.Security().CurrentValue())
+    }
+
+    fn GetSecurity(self) lettere.Security {
+        if self.Security().CurrentValue() == self.Labels().At(1) return lettere.Security.Starttls
+        if self.Security().CurrentValue() == self.Labels().At(2) return lettere.Security.None
+        return lettere.Security.Tls
+    }
+
+    fn SetValues(self, h String, p u16, s lettere.Security, u String) void {
+        self.Host().Entry.SetText(strings.Copy(h))
+        self.Port().Entry.SetText(format.U16(p) if i32.From(p) > 0 else "")
+        self.Security().SetCurrentValue(self.Labels().At(s.Value()))
+        self.User().Entry.SetText(strings.Copy(u))
+        self.UpdateSubtitle()
+    }
+
+    fn Filled(self) bool {
+        return cells.Strip(self.Host().Entry.GetText()) != "" && cells.Strip(self.Port().Entry.GetText()) != ""
+    }
+
+    fn PortNumber(self) u16 {
+        var v u64 = 0
+        if !values.TryUlong(cells.Strip(self.Port().Entry.GetText()), &v) || v == 0 || v > 65535 return 0
+        return values.UshortOfU64(v)
+    }
+}
+
+fn NoServerRows() ServerRows { ServerRows { cell = cells.NullCell<serverRowsData>() } }
+
+fn serverRowsFields() serverRowsData {
+
+    serverRowsData {
+        expander = .None
+        host = .None
+        port = .None
+        user = .None
+        security = .None
+        labels = cells.NullList<String>()
+    }
+}
+
+fn freshServerRows() ServerRows {
+
+    ServerRows { cell = cells.NewCell(serverRowsFields()) }
+}
+
+fn NewServerRows(title String) ServerRows {
+    const made = freshServerRows()
+    made.SetLabels(cells.TextsOf([i18n.TrIn("singularity-lettere", "SSL/TLS"), i18n.TrIn("singularity-lettere", "STARTTLS"), i18n.TrIn("singularity-lettere", "None")]))
+    made.SetExpander(sinty.NewExpanderRow(title, i18n.TrIn("singularity-lettere", "Found automatically when you sign in"), ""))
+    made.SetHost(sinty.NewEntryRow(i18n.TrIn("singularity-lettere", "Server"), ""))
+    made.SetPort(sinty.NewEntryRow(i18n.TrIn("singularity-lettere", "Port"), ""))
+    made.SetUser(sinty.NewEntryRow(i18n.TrIn("singularity-lettere", "User Name"), ""))
+    made.SetSecurity(sinty.NewSelectionRow(i18n.TrIn("singularity-lettere", "Security"), values.PlainTexts(made.Labels()), made.Labels().At(0)))
+    const owner = made.Clone()
+    discard made.Security().OnSelected(fn(v String) void capture($owner) {
+        owner.Security().SetCurrentValue(v)
+        owner.Security().Expander.SetExpanded(false)
+        owner.UpdateSubtitle()
+    })
+    const owner2 = made.Clone()
+    discard made.Host().OnChanged(fn() void capture($owner2) { discard owner2.UpdateSubtitle() })
+    const owner3 = made.Clone()
+    discard made.Port().OnChanged(fn() void capture($owner3) { discard owner3.UpdateSubtitle() })
+    made.Expander().AddRow(made.Host().AsWidget())
+    made.Expander().AddRow(made.Port().AsWidget())
+    made.Expander().AddRow(made.Security().AsWidget())
+    made.Expander().AddRow(made.User().AsWidget())
+    made
+}
+
+struct accountDialogData {
+    app LettereApp
+    existing lettere.Account
+    nameRow Option<sinty.EntryRow>
+    emailRow Option<sinty.EmailRow>
+    passwordRow Option<sinty.EntryRow>
+    labelRow Option<sinty.EntryRow>
+    imap ServerRows
+    smtp ServerRows
+    signature Option<sit.TextView>
+    hint Option<sit.Label>
+    spinner Option<sit.Spinner>
+    kindRow Option<sinty.SelectionRow>
+    fixedProtocol String
+    apiRow Option<sinty.EntryRow>
+    ntlmRow Option<sinty.SwitchRow>
+    keepRow Option<sinty.SwitchRow>
+    serversGroup Option<sinty.PreferencesGroup>
+    identitiesRow Option<sinty.EntryRow>
+    sharedRow Option<sinty.EntryRow>
+    sieveRow Option<sinty.EntryRow>
+    sigNewRow Option<sinty.SelectionRow>
+    sigReplyRow Option<sinty.SelectionRow>
+    smimeRow Option<sinty.SelectionRow>
+    pgpRow Option<sinty.SelectionRow>
+    signRow Option<sinty.SwitchRow>
+    encryptRow Option<sinty.SwitchRow>
+    kinds cells.List<String>
+    keyIds cells.Map<String, String>
+    trustButton Option<sit.Button>
+    pendingTrust lettere.CertificateTrust
+    pendingKind String
+    trustedImap String
+    trustedSmtp String
+    hold bool
+    busy bool
+    serversTouched bool
+    autoFilling bool
+    cancel streams.Cancellable
+    savedEvent cells.Signal<lettere.Account>
+    removedEvent cells.Signal<lettere.Account>
+}
+
+struct AccountDialog implements cells.Handle<AccountDialog> {
+    native Option<sinty.ConfirmDialog>
+    cell cells.Cell<accountDialogData>
+
+    fn Clone(self) AccountDialog { AccountDialog { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other AccountDialog) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.ConfirmDialog { values.Must(self.native) }
+
+    fn App(self) LettereApp { cells.Read(self.cell, fn(data accountDialogData) LettereApp { data.app.Clone() }) }
+
+    fn SetApp(self, value LettereApp) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.app = value.Clone() }) }
+
+    fn Existing(self) lettere.Account { cells.Read(self.cell, fn(data accountDialogData) lettere.Account { data.existing.Clone() }) }
+
+    fn SetExisting(self, value lettere.Account) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.existing = value.Clone() }) }
+
+    fn NameRow(self) sinty.EntryRow { cells.Read(self.cell, fn(data accountDialogData) sinty.EntryRow { values.Must(data.nameRow) }) }
+
+    fn SetNameRow(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.nameRow = .Some(value) }) }
+
+    fn EmailRow(self) sinty.EmailRow { cells.Read(self.cell, fn(data accountDialogData) sinty.EmailRow { values.Must(data.emailRow) }) }
+
+    fn SetEmailRow(self, value sinty.EmailRow) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.emailRow = .Some(value) }) }
+
+    fn PasswordRow(self) sinty.EntryRow { cells.Read(self.cell, fn(data accountDialogData) sinty.EntryRow { values.Must(data.passwordRow) }) }
+
+    fn SetPasswordRow(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.passwordRow = .Some(value) }) }
+
+    fn LabelRow(self) sinty.EntryRow { cells.Read(self.cell, fn(data accountDialogData) sinty.EntryRow { values.Must(data.labelRow) }) }
+
+    fn SetLabelRow(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.labelRow = .Some(value) }) }
+
+    fn Imap(self) ServerRows { cells.Read(self.cell, fn(data accountDialogData) ServerRows { data.imap.Clone() }) }
+
+    fn SetImap(self, value ServerRows) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.imap = value.Clone() }) }
+
+    fn Smtp(self) ServerRows { cells.Read(self.cell, fn(data accountDialogData) ServerRows { data.smtp.Clone() }) }
+
+    fn SetSmtp(self, value ServerRows) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.smtp = value.Clone() }) }
+
+    fn Signature(self) sit.TextView { cells.Read(self.cell, fn(data accountDialogData) sit.TextView { values.Must(data.signature) }) }
+
+    fn SetSignature(self, value sit.TextView) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.signature = .Some(value) }) }
+
+    fn Hint(self) sit.Label { cells.Read(self.cell, fn(data accountDialogData) sit.Label { values.Must(data.hint) }) }
+
+    fn SetHint(self, value sit.Label) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.hint = .Some(value) }) }
+
+    fn Spinner(self) sit.Spinner { cells.Read(self.cell, fn(data accountDialogData) sit.Spinner { values.Must(data.spinner) }) }
+
+    fn SetSpinner(self, value sit.Spinner) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.spinner = .Some(value) }) }
+
+    fn KindRow(self) sinty.SelectionRow { cells.Read(self.cell, fn(data accountDialogData) sinty.SelectionRow { values.Must(data.kindRow) }) }
+
+    fn SetKindRow(self, value sinty.SelectionRow) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.kindRow = .Some(value) }) }
+
+    fn FixedProtocol(self) String { cells.Read(self.cell, fn(data accountDialogData) String { strings.Copy(data.fixedProtocol) }) }
+
+    fn SetFixedProtocol(self, value String) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.fixedProtocol = strings.Copy(value) }) }
+
+    fn ApiRow(self) sinty.EntryRow { cells.Read(self.cell, fn(data accountDialogData) sinty.EntryRow { values.Must(data.apiRow) }) }
+
+    fn SetApiRow(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.apiRow = .Some(value) }) }
+
+    fn NtlmRow(self) sinty.SwitchRow { cells.Read(self.cell, fn(data accountDialogData) sinty.SwitchRow { values.Must(data.ntlmRow) }) }
+
+    fn SetNtlmRow(self, value sinty.SwitchRow) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.ntlmRow = .Some(value) }) }
+
+    fn KeepRow(self) sinty.SwitchRow { cells.Read(self.cell, fn(data accountDialogData) sinty.SwitchRow { values.Must(data.keepRow) }) }
+
+    fn SetKeepRow(self, value sinty.SwitchRow) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.keepRow = .Some(value) }) }
+
+    fn ServersGroup(self) sinty.PreferencesGroup { cells.Read(self.cell, fn(data accountDialogData) sinty.PreferencesGroup { values.Must(data.serversGroup) }) }
+
+    fn SetServersGroup(self, value sinty.PreferencesGroup) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.serversGroup = .Some(value) }) }
+
+    fn IdentitiesRow(self) sinty.EntryRow { cells.Read(self.cell, fn(data accountDialogData) sinty.EntryRow { values.Must(data.identitiesRow) }) }
+
+    fn SetIdentitiesRow(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.identitiesRow = .Some(value) }) }
+
+    fn SharedRow(self) sinty.EntryRow { cells.Read(self.cell, fn(data accountDialogData) sinty.EntryRow { values.Must(data.sharedRow) }) }
+
+    fn SetSharedRow(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.sharedRow = .Some(value) }) }
+
+    fn SieveRow(self) sinty.EntryRow { cells.Read(self.cell, fn(data accountDialogData) sinty.EntryRow { values.Must(data.sieveRow) }) }
+
+    fn SetSieveRow(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.sieveRow = .Some(value) }) }
+
+    fn SigNewRow(self) sinty.SelectionRow { cells.Read(self.cell, fn(data accountDialogData) sinty.SelectionRow { values.Must(data.sigNewRow) }) }
+
+    fn SetSigNewRow(self, value sinty.SelectionRow) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.sigNewRow = .Some(value) }) }
+
+    fn SigReplyRow(self) sinty.SelectionRow { cells.Read(self.cell, fn(data accountDialogData) sinty.SelectionRow { values.Must(data.sigReplyRow) }) }
+
+    fn SetSigReplyRow(self, value sinty.SelectionRow) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.sigReplyRow = .Some(value) }) }
+
+    fn SmimeRow(self) sinty.SelectionRow { cells.Read(self.cell, fn(data accountDialogData) sinty.SelectionRow { values.Must(data.smimeRow) }) }
+
+    fn SetSmimeRow(self, value sinty.SelectionRow) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.smimeRow = .Some(value) }) }
+
+    fn PgpRow(self) sinty.SelectionRow { cells.Read(self.cell, fn(data accountDialogData) sinty.SelectionRow { values.Must(data.pgpRow) }) }
+
+    fn SetPgpRow(self, value sinty.SelectionRow) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.pgpRow = .Some(value) }) }
+
+    fn SignRow(self) sinty.SwitchRow { cells.Read(self.cell, fn(data accountDialogData) sinty.SwitchRow { values.Must(data.signRow) }) }
+
+    fn SetSignRow(self, value sinty.SwitchRow) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.signRow = .Some(value) }) }
+
+    fn EncryptRow(self) sinty.SwitchRow { cells.Read(self.cell, fn(data accountDialogData) sinty.SwitchRow { values.Must(data.encryptRow) }) }
+
+    fn SetEncryptRow(self, value sinty.SwitchRow) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.encryptRow = .Some(value) }) }
+
+    fn Kinds(self) cells.List<String> { cells.Read(self.cell, fn(data accountDialogData) cells.List<String> { data.kinds.Clone() }) }
+
+    fn SetKinds(self, value cells.List<String>) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.kinds = value.Clone() }) }
+
+    fn KeyIds(self) cells.Map<String, String> { cells.Read(self.cell, fn(data accountDialogData) cells.Map<String, String> { data.keyIds.Clone() }) }
+
+    fn SetKeyIds(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.keyIds = value.Clone() }) }
+
+    fn TrustButton(self) sit.Button { cells.Read(self.cell, fn(data accountDialogData) sit.Button { values.Must(data.trustButton) }) }
+
+    fn SetTrustButton(self, value sit.Button) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.trustButton = .Some(value) }) }
+
+    fn PendingTrust(self) lettere.CertificateTrust { cells.Read(self.cell, fn(data accountDialogData) lettere.CertificateTrust { data.pendingTrust.Clone() }) }
+
+    fn SetPendingTrust(self, value lettere.CertificateTrust) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.pendingTrust = value.Clone() }) }
+
+    fn PendingKind(self) String { cells.Read(self.cell, fn(data accountDialogData) String { strings.Copy(data.pendingKind) }) }
+
+    fn SetPendingKind(self, value String) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.pendingKind = strings.Copy(value) }) }
+
+    fn TrustedImap(self) String { cells.Read(self.cell, fn(data accountDialogData) String { strings.Copy(data.trustedImap) }) }
+
+    fn SetTrustedImap(self, value String) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.trustedImap = strings.Copy(value) }) }
+
+    fn TrustedSmtp(self) String { cells.Read(self.cell, fn(data accountDialogData) String { strings.Copy(data.trustedSmtp) }) }
+
+    fn SetTrustedSmtp(self, value String) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.trustedSmtp = strings.Copy(value) }) }
+
+    fn Hold(self) bool { cells.Read(self.cell, fn(data accountDialogData) bool { data.hold }) }
+
+    fn SetHold(self, value bool) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.hold = value }) }
+
+    fn Busy(self) bool { cells.Read(self.cell, fn(data accountDialogData) bool { data.busy }) }
+
+    fn SetBusy(self, value bool) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.busy = value }) }
+
+    fn ServersTouched(self) bool { cells.Read(self.cell, fn(data accountDialogData) bool { data.serversTouched }) }
+
+    fn SetServersTouched(self, value bool) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.serversTouched = value }) }
+
+    fn AutoFilling(self) bool { cells.Read(self.cell, fn(data accountDialogData) bool { data.autoFilling }) }
+
+    fn SetAutoFilling(self, value bool) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.autoFilling = value }) }
+
+    fn Cancel(self) streams.Cancellable { cells.Read(self.cell, fn(data accountDialogData) streams.Cancellable { data.cancel.Clone() }) }
+
+    fn SetCancel(self, value streams.Cancellable) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.cancel = value.Clone() }) }
+
+    fn OnSaved(self, $handler fn(lettere.Account) void) u64 { cells.Read(self.cell, fn(data accountDialogData) cells.Signal<lettere.Account> { data.savedEvent.Clone() }).Connect($handler) }
+
+    fn EmitSaved(self, account lettere.Account) void { cells.Read(self.cell, fn(data accountDialogData) cells.Signal<lettere.Account> { data.savedEvent.Clone() }).Emit(account) }
+
+    fn ForgetSaved(self, id u64) void { cells.Read(self.cell, fn(data accountDialogData) cells.Signal<lettere.Account> { data.savedEvent.Clone() }).Disconnect(id) }
+
+    fn OnRemoved(self, $handler fn(lettere.Account) void) u64 { cells.Read(self.cell, fn(data accountDialogData) cells.Signal<lettere.Account> { data.removedEvent.Clone() }).Connect($handler) }
+
+    fn EmitRemoved(self, account lettere.Account) void { cells.Read(self.cell, fn(data accountDialogData) cells.Signal<lettere.Account> { data.removedEvent.Clone() }).Emit(account) }
+
+    fn ForgetRemoved(self, id u64) void { cells.Read(self.cell, fn(data accountDialogData) cells.Signal<lettere.Account> { data.removedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data accountDialogData) cells.Signal<lettere.Account> { data.savedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data accountDialogData) cells.Signal<lettere.Account> { data.removedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn KindLabel(self, protocol String) String {
+        if protocol == "pop3" return self.Kinds().At(1)
+        if protocol == "ews" return self.Kinds().At(2)
+        if protocol == "jmap" return self.Kinds().At(3)
+        return self.Kinds().At(0)
+    }
+
+    fn Protocol(self) String {
+        if self.FixedProtocol() != "" return self.FixedProtocol()
+        if self.KindRow().CurrentValue() == self.Kinds().At(1) return "pop3"
+        if self.KindRow().CurrentValue() == self.Kinds().At(2) return "ews"
+        if self.KindRow().CurrentValue() == self.Kinds().At(3) return "jmap"
+        return "imap"
+    }
+
+    fn UpdateKind(self) void {
+        const p = self.Protocol()
+        const api = p == "ews" || p == "jmap" || self.FixedProtocol() != ""
+        self.ApiRow().Row.SetVisible(api)
+        self.NtlmRow().Action.Row.SetVisible(p == "ews")
+        self.KeepRow().Action.Row.SetVisible(p == "pop3")
+        self.ServersGroup().Root.SetVisible(!api && !(!self.Existing().IsNull() && self.Existing().Managed()))
+        self.Imap().Expander().Action.SetTitle(i18n.TrIn("singularity-lettere", "Incoming Mail (POP)") if p == "pop3" else i18n.TrIn("singularity-lettere", "Incoming Mail (IMAP)"))
+        if p == "pop3" && cells.Strip(self.Imap().Port().Entry.GetText()) == "993" {
+            self.Imap().Port().Entry.SetText("995")
+        }
+        if p == "imap" && cells.Strip(self.Imap().Port().Entry.GetText()) == "995" {
+            self.Imap().Port().Entry.SetText("993")
+        }
+    }
+
+    fn LoadKeys(self) void {
+        const keys = lettere.SecretKeys()
+        var smime = cells.TextsOf([i18n.TrIn("singularity-lettere", "None")])
+        var pgp = cells.TextsOf([i18n.TrIn("singularity-lettere", "None")])
+        var smimeCur = i18n.TrIn("singularity-lettere", "None")
+        var pgpCur = i18n.TrIn("singularity-lettere", "None")
+        for k in keys.Items() {
+            const label = k.Label() + " (" + (cells.Substring(k.IdValue(), cells.Length(k.IdValue()) - 8, -1) if cells.Length(k.IdValue()) > 8 else k.IdValue()) + ")"
+            self.KeyIds().Set(strings.Copy(label), k.IdValue())
+            if k.Smime() {
+                smime.Add(strings.Copy(label))
+                if self.Existing().SmimeCert() == k.IdValue() {
+                    smimeCur = strings.Copy(label)
+                }
+            } else {
+                pgp.Add(strings.Copy(label))
+                if self.Existing().PgpKey() == k.IdValue() {
+                    pgpCur = strings.Copy(label)
+                }
+            }
+        }
+        self.SmimeRow().SetItems(values.PlainTexts(smime))
+        self.SmimeRow().SetCurrentValue(smimeCur)
+        self.PgpRow().SetItems(values.PlainTexts(pgp))
+        self.PgpRow().SetCurrentValue(pgpCur)
+    }
+
+    fn ImportKey(self) void {
+        const fd = sit.NewFileDialog()
+        fd.SetTitle(i18n.TrIn("singularity-lettere", "Import a Certificate or Key"))
+        const owner3 = self.Clone()
+        fibers.Start(fn() void capture(fd, $owner3) {
+            var failure Option<values.Fault> = .None
+            while true {
+                const f = appcore.ChooseOpen(.Some(owner3.base().Dialog.Window), fd) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                if f.IsNull() return
+                const data = values.NewVar<values.Octets>(values.NoOctets(), fn(value values.Octets) values.Octets { value.Clone() })
+                var etag Option<String> = .None
+                const got = f.LoadContents() else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                data.Set(got)
+                const data2 = data.Clone()
+                const owner2 = owner3.Clone()
+                const f2 = f.Clone()
+                fibers.Start(fn() void capture($data2, $owner2, $f2) {
+                    const outcome2 = lettere.ImportKey(data2.Get())
+                    var failure2 Option<values.Fault> = .None
+                    while true {
+                        const got2 = outcome2 else fault {
+                            failure2 = .Some(fault)
+                            break
+                        }
+                        const ok = got2
+                        owner2.ShowHint(i18n.Fill1(i18n.TrIn("singularity-lettere", "Imported %s"), cells.OrEmpty(f2.GetBasename())) if ok else i18n.Fill1(i18n.TrIn("singularity-lettere", "Can't import %s"), cells.OrEmpty(f2.GetBasename())), false, !ok)
+                        const owner = owner2.Clone()
+                        fibers.Start(fn() void capture($owner) {
+                            owner.LoadKeys()
+                        })
+                        break
+                    }
+                    match failure2 {
+                        Some(e): {
+                            owner2.ShowHint(e.Message, false, true)
+                        }
+                        None: {}
+                    }
+                })
+                break
+            }
+        })
+    }
+
+    fn SaveAdvanced(self, a lettere.Account) void {
+        if !self.SigNewRow().IsNull() {
+            a.SetSigNew("" if self.SigNewRow().CurrentValue() == i18n.TrIn("singularity-lettere", "Account Signature") else self.SigNewRow().CurrentValue())
+        }
+        if !self.SigReplyRow().IsNull() {
+            a.SetSigReply("" if self.SigReplyRow().CurrentValue() == i18n.TrIn("singularity-lettere", "Account Signature") else self.SigReplyRow().CurrentValue())
+        }
+        if !self.IdentitiesRow().IsNull() {
+            const parts = cells.Texts()
+            for ad in lettere.ParseAddresses(self.IdentitiesRow().Entry.GetText()).Items() {
+                parts.Add(ad.ToString())
+            }
+            a.SetIdentities(cells.Join("\n", parts.Copy()))
+        }
+        if !self.SharedRow().IsNull() {
+            const parts = cells.Texts()
+            for x in cells.Split(self.SharedRow().Entry.GetText(), ",", 0).Items() {
+                if cells.Strip(x) != "" {
+                    parts.Add(cells.Strip(x))
+                }
+            }
+            a.SetShared(cells.Join("\n", parts.Copy()))
+        }
+        if !self.SieveRow().IsNull() {
+            const v = cells.Strip(self.SieveRow().Entry.GetText())
+            const colon = values.LastIndexOfChar(v, 58, 0)
+            a.SetSieveHost(cells.Substring(v, 0, colon) if colon > 0 else strings.Copy(v))
+            a.SetSievePort(numeric.ParseInt(cells.Substring(v, colon + 1, -1)) if colon > 0 else 0)
+        }
+        if !self.SmimeRow().IsNull() {
+            a.SetSmimeCert(cells.Or(self.KeyIds().Get(self.SmimeRow().CurrentValue()), ""))
+        }
+        if !self.PgpRow().IsNull() {
+            a.SetPgpKey(cells.Or(self.KeyIds().Get(self.PgpRow().CurrentValue()), ""))
+        }
+        if !self.SignRow().IsNull() {
+            a.SetSignDefault(self.SignRow().GetActive())
+        }
+        if !self.EncryptRow().IsNull() {
+            a.SetEncryptDefault(self.EncryptRow().GetActive())
+        }
+    }
+
+    fn BuildManaged(self) sit.WidgetRef {
+        const group = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-lettere", "Online Account"), i18n.TrIn("singularity-lettere", "Server and sign-in are managed in Settings."))
+        var provider = i18n.TrIn("singularity-lettere", "Online Account")
+        var icon = "folder-remote-symbolic"
+        const creds = self.Existing().Online().AsOnlineCredentials()
+        if !creds.IsNull() {
+            provider = creds.Origin().ProviderName()
+            icon = creds.Origin().SymbolicIconName()
+        }
+        const row = sinty.NewActionRow(provider, i18n.TrIn("singularity-lettere", "Managed in Settings, Online Accounts"))
+        row.SetIconName(icon)
+        const row2 = row
+        row2.AddSuffix(sit.NewImageFromIconName("go-next-symbolic"))
+        discard row2.OnActivated(fn() void {
+            OnlineMailOpenSettings()
+        })
+        group.AddRow(row2.AsWidget())
+        return group.AsWidget()
+    }
+
+    fn SaveManaged(self) void {
+        if !self.LabelRow().IsNull() {
+            self.Existing().SetLabel(cells.Strip(self.LabelRow().Entry.GetText()))
+        }
+        if !self.Signature().IsNull() {
+            self.Existing().SetSignature(cells.Strip(sit.TextBufferText(self.Signature().GetBuffer())))
+        }
+        self.SaveAdvanced(self.Existing())
+        self.App().Accounts().Save()
+        self.SetBusy(false)
+        self.EmitSaved(self.Existing())
+        self.SetHold(false)
+        self.base().CloseDialog()
+    }
+
+    fn CloseDialog(self) void {
+        if self.Hold() {
+            self.SetHold(false)
+            return
+        }
+        if !self.Cancel().IsNull() {
+            self.Cancel().Cancel()
+        }
+        self.base().CloseDialog()
+    }
+
+    fn Prefill(self, a lettere.Account, password String) void {
+        self.NameRow().Entry.SetText(a.FullName())
+        self.EmailRow().SetText(a.Email())
+        self.PasswordRow().Entry.SetText(strings.Copy(password))
+        self.SetAutoFilling(true)
+        self.Imap().SetValues(a.ImapHost(), a.ImapPort(), a.ImapSecurity(), a.ImapUser())
+        self.Smtp().SetValues(a.SmtpHost(), a.SmtpPort(), a.SmtpSecurity(), a.SmtpUser())
+        self.SetAutoFilling(false)
+        self.SetServersTouched(true)
+        self.SetTrustedImap(a.TrustedImap())
+        self.SetTrustedSmtp(a.TrustedSmtp())
+        self.Validate()
+    }
+
+    fn UpdateHint(self) void {
+        const email = cells.Strip(self.EmailRow().Text())
+        if lettere.NeedsAppPassword(email) {
+            self.ShowHint(i18n.TrIn("singularity-lettere", "This provider needs an app password: create one in your account's security settings and use it here, or add the account in Settings, Online Accounts."), false, false)
+        } else {
+            if !self.Busy() {
+                self.ShowHint("", false, false)
+            }
+        }
+    }
+
+    fn ValidEmail(self) bool {
+        const e = cells.Strip(self.EmailRow().Text())
+        const at = cells.IndexOfChar(e, 64, 0)
+        return at > 0 && at < cells.Length(e) - 1 && !strings.Contains(e, " ")
+    }
+
+    fn Validate(self) void {
+        var ok = self.ValidEmail() && !self.Busy()
+        if self.Existing().IsNull() {
+            ok = ok && self.PasswordRow().Entry.GetText() != ""
+        }
+        const api = !self.KindRow().IsNull() && (self.Protocol() == "ews" || self.Protocol() == "jmap" || self.FixedProtocol() != "")
+        if self.ServersTouched() && !api {
+            ok = ok && self.Imap().Filled() && (self.Protocol() == "pop3" || self.Smtp().Filled())
+        }
+        self.base().SetPrimarySensitive(ok)
+    }
+
+    fn ShowHint(self, text String, working bool, error bool) void {
+        self.Hint().SetLabel(text)
+        self.Spinner().SetVisible(working)
+        self.Spinner().SetSpinning(working)
+        if error {
+            self.Hint().AddCssClass("error")
+        } else {
+            self.Hint().RemoveCssClass("error")
+        }
+    }
+
+    fn Fill(self, cfg lettere.MailConfig) void {
+        self.SetAutoFilling(true)
+        self.Imap().SetValues(cfg.Imap().Host(), cfg.Imap().Port(), cfg.Imap().Security(), cfg.Imap().Username())
+        self.Smtp().SetValues(cfg.Smtp().Host(), cfg.Smtp().Port(), cfg.Smtp().Security(), cfg.Smtp().Username())
+        self.SetAutoFilling(false)
+    }
+
+    fn Collect(self) lettere.Account {
+        const a = lettere.NewAccount()
+        if !self.Existing().IsNull() {
+            a.SetIdValue(self.Existing().IdValue())
+            a.SetSource(self.Existing().Source())
+            a.SetSignature(self.Existing().Signature())
+            a.SetLabel(self.Existing().Label())
+        }
+        a.SetFullName(cells.Strip(self.NameRow().Entry.GetText()))
+        a.SetEmail(cells.Strip(self.EmailRow().Text()))
+        a.SetImapHost(cells.Strip(self.Imap().Host().Entry.GetText()))
+        a.SetImapPort(self.Imap().PortNumber())
+        a.SetImapSecurity(self.Imap().GetSecurity())
+        a.SetImapUser(cells.Strip(self.Imap().User().Entry.GetText()) if cells.Strip(self.Imap().User().Entry.GetText()) != "" else a.Email())
+        a.SetSmtpHost(cells.Strip(self.Smtp().Host().Entry.GetText()))
+        a.SetSmtpPort(self.Smtp().PortNumber())
+        a.SetSmtpSecurity(self.Smtp().GetSecurity())
+        a.SetSmtpUser(cells.Strip(self.Smtp().User().Entry.GetText()) if cells.Strip(self.Smtp().User().Entry.GetText()) != "" else a.ImapUser())
+        a.SetTrustedImap(self.TrustedImap())
+        a.SetTrustedSmtp(self.TrustedSmtp())
+        a.SetProtocol(self.Protocol())
+        a.SetApiUrl(cells.Strip(self.ApiRow().Entry.GetText()))
+        a.SetAuthMechanism("ntlm" if self.NtlmRow().GetActive() else "")
+        a.SetPopKeep(self.KeepRow().GetActive())
+        if !self.Signature().IsNull() {
+            a.SetSignature(cells.Strip(sit.TextBufferText(self.Signature().GetBuffer())))
+        }
+        if !self.LabelRow().IsNull() {
+            a.SetLabel(cells.Strip(self.LabelRow().Entry.GetText()))
+        }
+        return a
+    }
+
+    fn ServersChanged(self, a lettere.Account) bool {
+        if self.Existing().IsNull() return true
+        return a.ImapHost() != self.Existing().ImapHost() || i32.From(a.ImapPort()) != i32.From(self.Existing().ImapPort()) || a.ImapSecurity() != self.Existing().ImapSecurity() || a.ImapUser() != self.Existing().ImapUser() || a.SmtpHost() != self.Existing().SmtpHost() || i32.From(a.SmtpPort()) != i32.From(self.Existing().SmtpPort()) || a.SmtpSecurity() != self.Existing().SmtpSecurity() || a.SmtpUser() != self.Existing().SmtpUser() || a.Email() != self.Existing().Email()
+    }
+
+    fn Start(self) void {
+        if self.Busy() return
+        self.SetBusy(true)
+        self.Validate()
+        if !self.Existing().IsNull() && self.Existing().Managed() {
+            self.SaveManaged()
+            return
+        }
+        self.SetCancel(streams.NewCancellable())
+        const email = cells.Strip(self.EmailRow().Text())
+        const api = self.Protocol() == "ews" || self.Protocol() == "jmap"
+        if !self.ServersTouched() && !api {
+            self.ShowHint(i18n.Fill1(i18n.TrIn("singularity-lettere", "Looking up the settings for %s…"), lettere.DomainOf(email)), true, false)
+            const cfg = lettere.AutoconfigLookup(email, self.Cancel())
+            if self.Cancel().IsCancelled() return
+            if !cfg.IsNull() && cfg.OauthOnly() {
+                self.SetBusy(false)
+                self.Validate()
+                self.ShowHint(i18n.TrIn("singularity-lettere", "This provider only allows signing in through the browser. Add the account in Settings, Online Accounts, and it appears in Lettere by itself."), false, true)
+                self.Imap().Expander().SetExpanded(true)
+                self.SetServersTouched(true)
+                return
+            }
+            const found = cfg.Clone()
+            self.Fill(found.Clone() if !found.IsNull() else lettere.Guess(email))
+        }
+        var a = self.Collect()
+        if !api && (i32.From(a.ImapPort()) == 0 || i32.From(a.SmtpPort()) == 0) {
+            self.SetBusy(false)
+            self.Validate()
+            self.ShowHint(i18n.TrIn("singularity-lettere", "The ports must be numbers between 1 and 65535."), false, true)
+            return
+        }
+        var password = self.PasswordRow().Entry.GetText()
+        const needTest = self.ServersChanged(a) || password != "" || a.TrustedImap() != (self.Existing().TrustedImap() if !self.Existing().IsNull() else "") || a.TrustedSmtp() != (self.Existing().TrustedSmtp() if !self.Existing().IsNull() else "")
+        if needTest {
+            if password == "" && !self.Existing().IsNull() {
+                var failure Option<values.Fault> = .None
+                while true {
+                    const got = lettere.SecretsLookup(self.Existing(), "imap") else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    password = cells.Or(got, "")
+                    break
+                }
+                match failure {
+                    Some(e): {
+                        password = ""
+                    }
+                    None: {}
+                }
+            }
+            const problem = self.Test(a, password)
+            if self.Cancel().IsCancelled() return
+            if !problem.IsNone() {
+                self.SetBusy(false)
+                self.Validate()
+                self.ShowHint(cells.OrEmpty(problem), false, true)
+                return
+            }
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            if self.Existing().IsNull() {
+                self.App().Accounts().Add(a)
+            } else {
+                self.Existing().SetFullName(a.FullName())
+                self.Existing().SetEmail(a.Email())
+                self.Existing().SetLabel(a.Label())
+                self.Existing().SetSignature(a.Signature())
+                self.Existing().SetImapHost(a.ImapHost())
+                self.Existing().SetImapPort(a.ImapPort())
+                self.Existing().SetImapSecurity(a.ImapSecurity())
+                self.Existing().SetImapUser(a.ImapUser())
+                self.Existing().SetSmtpHost(a.SmtpHost())
+                self.Existing().SetSmtpPort(a.SmtpPort())
+                self.Existing().SetSmtpSecurity(a.SmtpSecurity())
+                self.Existing().SetSmtpUser(a.SmtpUser())
+                self.Existing().SetTrustedImap(a.TrustedImap())
+                self.Existing().SetTrustedSmtp(a.TrustedSmtp())
+                self.Existing().SetProtocol(a.Protocol())
+                self.Existing().SetApiUrl(a.ApiUrl())
+                self.Existing().SetAuthMechanism(a.AuthMechanism())
+                self.Existing().SetPopKeep(a.PopKeep())
+                self.SaveAdvanced(self.Existing())
+                a = self.Existing()
+            }
+            if self.PasswordRow().Entry.GetText() != "" {
+                const done = lettere.Store(a, "imap", self.PasswordRow().Entry.GetText()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                const done2 = lettere.Store(a, "smtp", self.PasswordRow().Entry.GetText()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done2
+            }
+            self.App().Accounts().Save()
+            if !self.Existing().IsNull() {
+                const s = values.ValueOr<lettere.AccountSync>(self.App().Syncs().Get(a.IdValue()), lettere.NoAccountSync())
+                if !s.IsNull() && needTest {
+                    s.CredentialsUpdated()
+                }
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                self.SetBusy(false)
+                self.Validate()
+                self.ShowHint(i18n.Fill1(i18n.TrIn("singularity-lettere", "Can't save the password in the keyring: %s"), e.Message), false, true)
+                return
+            }
+            None: {}
+        }
+        self.SetBusy(false)
+        self.EmitSaved(a)
+        self.SetHold(false)
+        self.base().CloseDialog()
+    }
+
+    fn Test(self, a lettere.Account, password String) Option<String> {
+        if a.Protocol() == "ews" || a.Protocol() == "jmap" {
+            const probe = lettere.NewAccount()
+            probe.SetIdValue("probe")
+            probe.SetEmail(a.Email())
+            probe.SetProtocol(a.Protocol())
+            probe.SetApiUrl(a.ApiUrl())
+            probe.SetAuthMechanism(a.AuthMechanism())
+            probe.SetSource("online:probe")
+            probe.SetImapUser(a.ImapUser())
+            probe.SetOnline(lettere.NewStaticCredentials(a.ImapUser() if a.ImapUser() != "" else a.Email(), password, false).base.Clone())
+            self.ShowHint(i18n.Fill1(i18n.TrIn("singularity-lettere", "Connecting to %s…"), (a.ApiUrl() if a.ApiUrl() != "" else lettere.DomainOf(a.Email()))), true, false)
+            var failure Option<values.Fault> = .None
+            while true {
+                const store = self.App().Store()
+                const sync = lettere.NewAccountSync(probe, store)
+                const done = sync.Backend().Connect() else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                break
+            }
+            match failure {
+                Some(e): {
+                    return .Some(self.Explain(e, lettere.NoCertificateTrust(), "imap", a.ApiUrl() if a.ApiUrl() != "" else lettere.DomainOf(a.Email())))
+                }
+                None: {}
+            }
+            self.ShowHint("", false, false)
+            return .None
+        }
+        if a.Protocol() == "pop3" {
+            self.ShowHint(i18n.Fill1(i18n.TrIn("singularity-lettere", "Connecting to %s…"), a.ImapHost()), true, false)
+            const p = lettere.NewPop3Client()
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = p.Open(a.ImapHost(), a.ImapPort(), a.ImapSecurity(), a.TrustedImap()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                const done2 = p.Login(a.ImapUser(), password) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done2
+                p.Quit()
+                break
+            }
+            match failure {
+                Some(e): {
+                    return .Some(self.Explain(e, p.TlsFailure(), "imap", a.ImapHost()))
+                }
+                None: {}
+            }
+        } else {
+            const problem = self.TestImap(a, password)
+            if !problem.IsNone() return problem
+        }
+        return self.TestSmtp(a, password)
+    }
+
+    fn TestImap(self, a lettere.Account, password String) Option<String> {
+        self.ShowHint(i18n.Fill1(i18n.TrIn("singularity-lettere", "Connecting to %s…"), a.ImapHost()), true, false)
+        const c = lettere.NewImapClient()
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = c.Open(a.ImapHost(), a.ImapPort(), a.ImapSecurity(), a.TrustedImap(), 20) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            const done2 = c.Login(a.ImapUser(), password) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done2
+            c.Logout()
+            break
+        }
+        match failure {
+            Some(e): {
+                c.Close()
+                return .Some(self.Explain(e, c.TlsFailure(), "imap", a.ImapHost()))
+            }
+            None: {}
+        }
+        return .None
+    }
+
+    fn TestSmtp(self, a lettere.Account, password String) Option<String> {
+        self.ShowHint(i18n.Fill1(i18n.TrIn("singularity-lettere", "Connecting to %s…"), a.SmtpHost()), true, false)
+        const s = lettere.NewSmtpClient()
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = s.Open(a.SmtpHost(), a.SmtpPort(), a.SmtpSecurity(), a.TrustedSmtp()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            const done2 = s.Login(a.SmtpUser(), password) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done2
+            s.Quit()
+            break
+        }
+        match failure {
+            Some(e): {
+                return .Some(self.Explain(e, s.TlsFailure(), "smtp", a.SmtpHost()))
+            }
+            None: {}
+        }
+        self.ShowHint("", false, false)
+        return .None
+    }
+
+    fn Explain(self, e values.Fault, trust lettere.CertificateTrust, kind String, host String) String {
+        if e.Matches("Singularity.Apps.Lettere.MailError") {
+            if lettere.NeedsAppPassword(self.EmailRow().Text()) return i18n.TrIn("singularity-lettere", "The server refused the password. This provider needs an app password instead of your usual password.")
+            return i18n.Fill1(i18n.TrIn("singularity-lettere", "The server refused the user name or password (%s)."), e.Message)
+        }
+        if e.Matches("Singularity.Apps.Lettere.MailError") {
+            if !trust.IsNull() {
+                self.SetPendingTrust(trust.Clone())
+                self.SetPendingKind(strings.Copy(kind))
+                self.TrustButton().SetVisible(true)
+                const which = i18n.Fill1(i18n.TrIn("singularity-lettere", "the outgoing server %s"), host) if kind == "smtp" else i18n.Fill1(i18n.TrIn("singularity-lettere", "the incoming server %s"), host)
+                return i18n.Fill3(i18n.TrIn("singularity-lettere", "The certificate of %s is not trusted because %s. Trust it only if you know this server, for example your own. Fingerprint: %s"), which, trust.Problem(), cells.Substring(trust.Fingerprint(), 0, 32))
+            }
+            return strings.Copy(e.Message)
+        }
+        if e.Matches("Singularity.Apps.Lettere.MailError") {
+            if kind == "imap" {
+                self.Imap().Expander().SetExpanded(true)
+            } else {
+                self.Smtp().Expander().SetExpanded(true)
+            }
+            self.SetServersTouched(true)
+            return i18n.Fill1(i18n.TrIn("singularity-lettere", "Can't reach %s. Check the server name, port and connection."), host)
+        }
+        return i18n.Fill1(i18n.TrIn("singularity-lettere", "The server answered with an error: %s"), e.Message)
+    }
+
+    fn ConfirmRemove(self) void {
+        const dlg = sinty.NewConfirmDialog(self.App(), i18n.TrIn("singularity-lettere", "Remove Account?"), "dev.sinty.lettere", i18n.Fill1(i18n.TrIn("singularity-lettere", "Removes the local messages and password of %s. The server stays unchanged."), self.Existing().Email()), i18n.TrIn("singularity-lettere", "Remove"), sinty.ConfirmActionStyle.Destructive)
+        dlg.Dialog.Window.SetTransientFor(self.Clone())
+        dlg.Dialog.Window.SetModal(true)
+        const owner2 = self.Clone()
+        discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($owner2) {
+            if !r.Same(sinty.ConfirmResponse.Primary) return
+            const owner = owner2.Clone()
+            fibers.Start(fn() void capture($owner) {
+                lettere.Clear(owner.Existing())
+            })
+            owner2.EmitRemoved(owner2.Existing())
+            owner2.App().Accounts().Remove(owner2.Existing())
+            owner2.SetHold(false)
+            owner2.base().CloseDialog()
+        })
+        dlg.Dialog.OpenDialog()
+    }
+}
+
+fn NoAccountDialog() AccountDialog { AccountDialog { native = .None cell = cells.NullCell<accountDialogData>() } }
+
+fn accountDialogFields() accountDialogData {
+
+    accountDialogData {
+        app = NoLettereApp()
+        existing = lettere.NoAccount()
+        nameRow = .None
+        emailRow = .None
+        passwordRow = .None
+        labelRow = .None
+        imap = NoServerRows()
+        smtp = NoServerRows()
+        signature = .None
+        hint = .None
+        spinner = .None
+        kindRow = .None
+        fixedProtocol = ""
+        apiRow = .None
+        ntlmRow = .None
+        keepRow = .None
+        serversGroup = .None
+        identitiesRow = .None
+        sharedRow = .None
+        sieveRow = .None
+        sigNewRow = .None
+        sigReplyRow = .None
+        smimeRow = .None
+        pgpRow = .None
+        signRow = .None
+        encryptRow = .None
+        kinds = cells.NullList<String>()
+        keyIds = cells.TextTable()
+        trustButton = .None
+        pendingTrust = lettere.NoCertificateTrust()
+        pendingKind = ""
+        trustedImap = ""
+        trustedSmtp = ""
+        hold = false
+        busy = false
+        serversTouched = false
+        autoFilling = false
+        cancel = streams.NoCancellable()
+        savedEvent = cells.NewSignal<lettere.Account>()
+        removedEvent = cells.NewSignal<lettere.Account>()
+    }
+}
+
+fn freshAccountDialog(app LettereApp, adding bool) AccountDialog {
+    const base = sinty.NewApplicationConfirmDialog(app.base().Native, i18n.TrIn("singularity-lettere", "Add Account") if adding else i18n.TrIn("singularity-lettere", "Account Settings"),
+        "dev.sinty.lettere" if adding else "", i18n.TrIn("singularity-lettere", "Sign in with your email address and password. Lettere looks up the server settings for you.") if adding else "",
+        i18n.TrIn("singularity-lettere", "Sign In") if adding else i18n.TrIn("singularity-lettere", "Save"), sinty.ConfirmActionStyle.Suggested)
+    AccountDialog { native = .Some(base) cell = cells.NewCell(accountDialogFields()) }
+}
+
+fn NewAccountDialog(app LettereApp, existing lettere.Account) AccountDialog {
+    const made = freshAccountDialog(app, existing.IsNull())
+    made.SetApp(app.Clone())
+    made.SetExisting(existing.Clone())
+    const managed = !existing.IsNull() && existing.Managed()
+    made.base().Dialog.Window.SetDefaultSize(460, -1)
+    const form = sit.NewBox(sit.Orientation.Vertical, 12)
+    const formScroll = sit.NewScrolledWindow()
+    const policy = formScroll.GetPolicy()
+    formScroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    formScroll.SetPropagateNaturalHeight(true)
+    formScroll.SetMaxContentHeight(430)
+    formScroll.SetChild(form)
+    made.base().CustomArea().Append(formScroll)
+    if managed {
+        form.Append(made.BuildManaged())
+    }
+    const mainValue = sinty.NewPreferencesGroup(cells.OrEmpty(.None if existing.IsNull() else .Some(existing.Email())))
+    made.SetKinds(cells.TextsOf([i18n.TrIn("singularity-lettere", "IMAP"), i18n.TrIn("singularity-lettere", "POP"), i18n.TrIn("singularity-lettere", "Exchange"), i18n.TrIn("singularity-lettere", "JMAP")]))
+    var currentKind = made.Kinds().At(0)
+    if !existing.IsNull() {
+        currentKind = made.KindLabel(existing.Protocol())
+    }
+    made.SetKindRow(sinty.NewSelectionRow(i18n.TrIn("singularity-lettere", "Account Type"), values.PlainTexts(made.Kinds()), currentKind))
+    const owner = made.Clone()
+    discard made.KindRow().OnSelected(fn(v String) void capture($owner) {
+        owner.KindRow().SetCurrentValue(v)
+        owner.KindRow().Expander.SetExpanded(false)
+        owner.UpdateKind()
+        owner.Validate()
+    })
+    made.SetApiRow(sinty.NewEntryRow(i18n.TrIn("singularity-lettere", "Server Address (optional)"), ""))
+    made.ApiRow().Entry.SetText(existing.ApiUrl() if !existing.IsNull() else "")
+    made.SetNtlmRow(sinty.NewSwitchRow(i18n.TrIn("singularity-lettere", "Windows Sign-In (NTLM)"), i18n.TrIn("singularity-lettere", "For Exchange servers that do not accept plain passwords"), !existing.IsNull() && existing.AuthMechanism() == "ntlm"))
+    made.SetKeepRow(sinty.NewSwitchRow(i18n.TrIn("singularity-lettere", "Leave Messages on the Server"), "", existing.IsNull() || existing.PopKeep()))
+    if !existing.IsNull() && (existing.Protocol() == "gmail" || existing.Protocol() == "graph") {
+        made.SetFixedProtocol(existing.Protocol())
+    }
+    if !managed && made.FixedProtocol() == "" {
+        mainValue.AddRow(made.KindRow().AsWidget())
+    }
+    made.SetNameRow(sinty.NewEntryRow(i18n.TrIn("singularity-lettere", "Your Name"), ""))
+    const real = values.RealName()
+    made.NameRow().Entry.SetText(strings.Copy(real) if real != "Unknown" else "")
+    made.SetEmailRow(sinty.NewEmailRow(i18n.TrIn("singularity-lettere", "Email Address")))
+    made.SetPasswordRow(sinty.NewPasswordRow(i18n.TrIn("singularity-lettere", "Password") if existing.IsNull() else i18n.TrIn("singularity-lettere", "New Password (optional)"), ""))
+    if !managed {
+        mainValue.AddRow(made.NameRow().AsWidget())
+        mainValue.AddRow(made.EmailRow().Row.AsWidget())
+        mainValue.AddRow(made.PasswordRow().AsWidget())
+        mainValue.AddRow(made.ApiRow().AsWidget())
+        mainValue.AddRow(made.NtlmRow().AsWidget())
+        mainValue.AddRow(made.KeepRow().AsWidget())
+    }
+    if !existing.IsNull() {
+        made.SetLabelRow(sinty.NewEntryRow(i18n.TrIn("singularity-lettere", "Account Name in the Sidebar"), ""))
+        made.LabelRow().Entry.SetText(existing.Label())
+        mainValue.AddRow(made.LabelRow().AsWidget())
+    }
+    form.Append(mainValue.AsWidget())
+    const servers = sinty.NewPreferencesGroup(i18n.TrIn("singularity-lettere", "Servers"))
+    made.SetServersGroup(servers)
+    made.SetImap(NewServerRows(i18n.TrIn("singularity-lettere", "Incoming Mail")))
+    made.SetSmtp(NewServerRows(i18n.TrIn("singularity-lettere", "Outgoing Mail (SMTP)")))
+    servers.AddRow(made.Imap().Expander().AsWidget())
+    servers.AddRow(made.Smtp().Expander().AsWidget())
+    if !managed {
+        form.Append(servers.AsWidget())
+    }
+    if !existing.IsNull() {
+        const sigGroup = sinty.NewPreferencesGroup(i18n.TrIn("singularity-lettere", "Signature"))
+        made.SetSignature(sit.NewTextView())
+        made.Signature().SetWrapMode(sit.WrapMode.WordChar)
+        made.Signature().SetTopMargin(10)
+        made.Signature().SetBottomMargin(10)
+        made.Signature().SetLeftMargin(12)
+        made.Signature().SetRightMargin(12)
+        made.Signature().SetSizeRequest(-1, 90)
+        made.Signature().GetBuffer().SetText(existing.Signature(), -1)
+        made.Signature().UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.TrIn("singularity-lettere", "Signature")))
+        const frame = sit.NewListBoxRow()
+        frame.SetActivatable(false)
+        frame.SetChild(made.Signature())
+        sigGroup.AddRow(frame)
+        var sigs = cells.TextsOf([i18n.TrIn("singularity-lettere", "Account Signature")])
+        for it in app.Signatures().Items().Items() {
+            sigs.Add(it.Name())
+        }
+        made.SetSigNewRow(sinty.NewSelectionRow(i18n.TrIn("singularity-lettere", "For New Messages"), values.PlainTexts(sigs), existing.SigNew() if existing.SigNew() != "" else sigs.At(0)))
+        const owner2 = made.Clone()
+        discard made.SigNewRow().OnSelected(fn(v String) void capture($owner2) {
+            owner2.SigNewRow().SetCurrentValue(v)
+            owner2.SigNewRow().Expander.SetExpanded(false)
+        })
+        sigGroup.AddRow(made.SigNewRow().AsWidget())
+        made.SetSigReplyRow(sinty.NewSelectionRow(i18n.TrIn("singularity-lettere", "For Replies and Forwards"), values.PlainTexts(sigs), existing.SigReply() if existing.SigReply() != "" else sigs.At(0)))
+        const owner3 = made.Clone()
+        discard made.SigReplyRow().OnSelected(fn(v String) void capture($owner3) {
+            owner3.SigReplyRow().SetCurrentValue(v)
+            owner3.SigReplyRow().Expander.SetExpanded(false)
+        })
+        sigGroup.AddRow(made.SigReplyRow().AsWidget())
+        form.Append(sigGroup.AsWidget())
+        const more = sinty.NewPreferencesGroup(i18n.TrIn("singularity-lettere", "Addresses and Mailboxes"))
+        made.SetIdentitiesRow(sinty.NewEntryRow(i18n.TrIn("singularity-lettere", "Other Addresses You Send From"), ""))
+        made.IdentitiesRow().Entry.SetText(values.Replaced(existing.Identities(), "\n", ", "))
+        more.AddRow(made.IdentitiesRow().AsWidget())
+        made.SetSharedRow(sinty.NewEntryRow(i18n.TrIn("singularity-lettere", "Shared Mailboxes"), ""))
+        made.SharedRow().Entry.SetText(cells.Join(", ", existing.SharedMailboxes()))
+        more.AddRow(made.SharedRow().AsWidget())
+        if existing.Protocol() == "imap" {
+            made.SetSieveRow(sinty.NewEntryRow(i18n.TrIn("singularity-lettere", "Rules Server (ManageSieve)"), ""))
+            made.SieveRow().Entry.SetText(existing.SieveHost() + ":" + format.I32(existing.SievePort() if existing.SievePort() > 0 else 4190) if existing.SieveHost() != "" else "")
+            more.AddRow(made.SieveRow().AsWidget())
+        }
+        form.Append(more.AsWidget())
+        const sec = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-lettere", "Signing and Encryption"), i18n.TrIn("singularity-lettere", "S/MIME certificates and OpenPGP keys come from the keyrings of GnuPG."))
+        made.SetSmimeRow(sinty.NewSelectionRow(i18n.TrIn("singularity-lettere", "S/MIME Certificate"), values.PlainTexts(cells.TextsOf([i18n.TrIn("singularity-lettere", "None")])), i18n.TrIn("singularity-lettere", "None")))
+        const owner4 = made.Clone()
+        discard made.SmimeRow().OnSelected(fn(v String) void capture($owner4) {
+            owner4.SmimeRow().SetCurrentValue(v)
+            owner4.SmimeRow().Expander.SetExpanded(false)
+        })
+        sec.AddRow(made.SmimeRow().AsWidget())
+        made.SetPgpRow(sinty.NewSelectionRow(i18n.TrIn("singularity-lettere", "OpenPGP Key"), values.PlainTexts(cells.TextsOf([i18n.TrIn("singularity-lettere", "None")])), i18n.TrIn("singularity-lettere", "None")))
+        const owner5 = made.Clone()
+        discard made.PgpRow().OnSelected(fn(v String) void capture($owner5) {
+            owner5.PgpRow().SetCurrentValue(v)
+            owner5.PgpRow().Expander.SetExpanded(false)
+        })
+        sec.AddRow(made.PgpRow().AsWidget())
+        made.SetSignRow(sinty.NewSwitchRow(i18n.TrIn("singularity-lettere", "Sign Every Message"), "", existing.SignDefault()))
+        sec.AddRow(made.SignRow().AsWidget())
+        made.SetEncryptRow(sinty.NewSwitchRow(i18n.TrIn("singularity-lettere", "Encrypt When Possible"), "", existing.EncryptDefault()))
+        sec.AddRow(made.EncryptRow().AsWidget())
+        const row = sinty.NewActionRow(i18n.TrIn("singularity-lettere", "Import a Certificate or Key…"), i18n.TrIn("singularity-lettere", "A .p12, .pem, .crt or .asc file"))
+        row.SetIconName("document-open-symbolic")
+        const importRow = row
+        importRow.Row.SetActivatable(true)
+        const owner6 = made.Clone()
+        discard importRow.OnActivated(fn() void capture($owner6) {
+            owner6.ImportKey()
+        })
+        sec.AddRow(importRow.AsWidget())
+        form.Append(sec.AsWidget())
+        const owner7 = made.Clone()
+        fibers.Start(fn() void capture($owner7) {
+            owner7.LoadKeys()
+        })
+        if !managed {
+            made.base().SetSecondary(i18n.TrIn("singularity-lettere", "Remove Account"), sinty.ConfirmActionStyle.Destructive)
+        }
+    }
+    const status = sit.NewBox(sit.Orientation.Vertical, 8)
+    status.SetHalign(sit.Align.Center)
+    const line = sit.NewBox(sit.Orientation.Horizontal, 8)
+    line.SetHalign(sit.Align.Center)
+    made.SetSpinner(sit.NewSpinner())
+    made.Spinner().SetVisible(false)
+    line.Append(made.Spinner())
+    made.SetHint(sit.NewLabel(""))
+    made.Hint().SetWrap(true)
+    made.Hint().SetMaxWidthChars(50)
+    made.Hint().SetJustify(sit.Justification.Center)
+    made.Hint().AddCssClass("caption")
+    line.Append(made.Hint())
+    status.Append(line)
+    made.SetTrustButton(sit.NewButtonWithLabel(i18n.TrIn("singularity-lettere", "Trust This Certificate")))
+    made.TrustButton().AddCssClass("pill")
+    made.TrustButton().SetHalign(sit.Align.Center)
+    made.TrustButton().SetVisible(false)
+    const owner3 = made.Clone()
+    discard made.TrustButton().OnClicked(fn() void capture($owner3) {
+        if owner3.PendingTrust().IsNull() return
+        if owner3.PendingKind() == "smtp" {
+            owner3.SetTrustedSmtp(owner3.PendingTrust().Fingerprint())
+        } else {
+            owner3.SetTrustedImap(owner3.PendingTrust().Fingerprint())
+        }
+        owner3.SetPendingTrust(lettere.NoCertificateTrust())
+        owner3.TrustButton().SetVisible(false)
+        const owner2 = owner3.Clone()
+        fibers.Start(fn() void capture($owner2) {
+            owner2.Start()
+        })
+    })
+    status.Append(made.TrustButton())
+    made.base().CustomArea().Append(status)
+    if !existing.IsNull() {
+        made.NameRow().Entry.SetText(existing.FullName())
+        made.EmailRow().SetText(existing.Email())
+        made.Imap().SetValues(existing.ImapHost(), existing.ImapPort(), existing.ImapSecurity(), existing.ImapUser())
+        made.Smtp().SetValues(existing.SmtpHost(), existing.SmtpPort(), existing.SmtpSecurity(), existing.SmtpUser())
+        made.SetTrustedImap(existing.TrustedImap())
+        made.SetTrustedSmtp(existing.TrustedSmtp())
+        made.SetServersTouched(true)
+    }
+    const owner8 = made.Clone()
+    discard made.EmailRow().OnChanged(fn() void capture($owner8) {
+        owner8.UpdateHint()
+        owner8.Validate()
+    })
+    const owner4 = made.Clone()
+    discard made.PasswordRow().OnChanged(fn() void capture($owner4) { discard owner4.Validate() })
+    const items = cells.NewList<sinty.EntryRow>(fn(value sinty.EntryRow) sinty.EntryRow { value }, fn(left sinty.EntryRow, right sinty.EntryRow) bool { false })
+    items.Add(made.Imap().Host())
+    items.Add(made.Imap().Port())
+    items.Add(made.Imap().User())
+    items.Add(made.Smtp().Host())
+    items.Add(made.Smtp().Port())
+    items.Add(made.Smtp().User())
+    for r in items.Items() {
+        const owner5 = made.Clone()
+        discard r.OnChanged(fn() void capture($owner5) {
+            if !owner5.AutoFilling() {
+                owner5.SetServersTouched(true)
+            }
+            owner5.Validate()
+        })
+    }
+    const owner5 = made.Clone()
+    discard made.PasswordRow().Entry.OnActivate(fn() void capture($owner5) {
+        if owner5.base().PrimarySensitive() {
+            sinty.AnswerConfirmDialog(owner5.base().Dialog.Window, sinty.ConfirmResponse.Primary)
+            owner5.base().CloseDialog()
+        }
+    })
+    const owner7 = made.Clone()
+    const existing2 = existing.Clone()
+    discard made.base().OnResponse(fn(r2 sinty.ConfirmResponse) void capture($owner7, $existing2) {
+        if r2.Same(sinty.ConfirmResponse.Primary) {
+            owner7.SetHold(true)
+            const owner6 = owner7.Clone()
+            fibers.Start(fn() void capture($owner6) {
+                owner6.Start()
+            })
+        } else {
+            if r2.Same(sinty.ConfirmResponse.Secondary) && !existing2.IsNull() {
+                owner7.SetHold(true)
+                owner7.ConfirmRemove()
+            } else {
+                if !owner7.Cancel().IsNull() {
+                    owner7.Cancel().Cancel()
+                }
+            }
+        }
+    })
+    made.UpdateKind()
+    made.Validate()
+    made
+}

@@ -1,0 +1,799 @@
+package lettere
+
+import sinty.cells
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit.gio as gio
+import std.text as strings
+
+struct mapiValueData {
+    typeValue u16
+    data values.Octets
+}
+
+struct MapiValue implements cells.Handle<MapiValue> {
+    cell cells.Cell<mapiValueData>
+
+    fn Clone(self) MapiValue { MapiValue { cell = self.cell.Clone() } }
+
+    fn Same(self, other MapiValue) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Type(self) u16 { cells.Read(self.cell, fn(data mapiValueData) u16 { data.typeValue }) }
+
+    fn SetType(self, value u16) void { self.cell.Edit(fn(&data mapiValueData) void capture(value) { data.typeValue = value }) }
+
+    fn Data(self) values.Octets { cells.Read(self.cell, fn(data mapiValueData) values.Octets { data.data.Clone() }) }
+
+    fn SetData(self, value values.Octets) void { self.cell.Edit(fn(&data mapiValueData) void capture(value) { data.data = value.Clone() }) }
+
+    fn Text(self) String {
+        if i32.From(self.Type()) == 0x001F return MapiUtf16(self.Data())
+        if i32.From(self.Type()) == 0x001E return values.ValidText(Ansi(self.Data()))
+        if i32.From(self.Type()) == 0x0102 return values.ValidText(BytesToString(self.Data()))
+        return ""
+    }
+
+    fn Integer(self) i64 {
+        if self.Data().Size() >= 8 && (i32.From(self.Type()) == 0x0014 || i32.From(self.Type()) == 0x0040) return values.LongOfU64(U64(self.Data(), 0))
+        if self.Data().Size() >= 4 return i64.From(U32(self.Data(), 0))
+        if self.Data().Size() >= 2 return i64.From(U16(self.Data(), 0))
+        if self.Data().Size() >= 1 return i64.From(self.Data().At(0))
+        return 0
+    }
+
+    fn UnixTime(self) i64 {
+        if i32.From(self.Type()) != 0x0040 || self.Data().Size() < 8 return 0
+        const ft = U64(self.Data(), 0)
+        if ft < 116444736000000000 return 0
+        return values.LongOfU64(values.SubU64(ft, 116444736000000000) / 10000000)
+    }
+}
+
+fn NoMapiValue() MapiValue { MapiValue { cell = cells.NullCell<mapiValueData>() } }
+
+fn mapiValueFields() mapiValueData {
+
+    mapiValueData {
+        typeValue = 0
+        data = values.NoOctets()
+    }
+}
+
+fn freshMapiValue() MapiValue {
+
+    MapiValue { cell = cells.NewCell(mapiValueFields()) }
+}
+
+fn NewMapiValue(typeValue u16, data values.Octets) MapiValue {
+    const made = freshMapiValue()
+    made.SetType(typeValue)
+    made.SetData(data.Copy())
+    made
+}
+
+struct mapiBagData {
+    made bool
+}
+
+enum mapiBagSort {
+    Plain
+    MsgBag(cells.Cell<msgBagData>)
+    PstBag(cells.Cell<pstBagData>)
+    PstRow(cells.Cell<pstRowData>)
+}
+
+methods mapiBagSort {
+    fn Clone(self) mapiBagSort {
+        match self {
+            Plain: .Plain
+            MsgBag(held): .MsgBag(held.Clone())
+            PstBag(held): .PstBag(held.Clone())
+            PstRow(held): .PstRow(held.Clone())
+        }
+    }
+
+    fn asMsgBag(self, node MapiBag) MsgBag {
+        match self {
+            MsgBag(held): MsgBag { base = node.Clone() cell = held.Clone() }
+            _: NoMsgBag()
+        }
+    }
+
+    fn isMsgBag(self) bool {
+        match self {
+            MsgBag(_held): true
+            _: false
+        }
+    }
+
+    fn asPstBag(self, node MapiBag) PstBag {
+        match self {
+            PstBag(held): PstBag { base = node.Clone() cell = held.Clone() }
+            _: NoPstBag()
+        }
+    }
+
+    fn isPstBag(self) bool {
+        match self {
+            PstBag(_held): true
+            _: false
+        }
+    }
+
+    fn asPstRow(self, node MapiBag) PstRow {
+        match self {
+            PstRow(held): PstRow { base = node.Clone() cell = held.Clone() }
+            _: NoPstRow()
+        }
+    }
+
+    fn isPstRow(self) bool {
+        match self {
+            PstRow(_held): true
+            _: false
+        }
+    }
+}
+
+struct MapiBag implements cells.Handle<MapiBag> {
+    cell cells.Cell<mapiBagData>
+    sort mapiBagSort
+
+    fn Clone(self) MapiBag { MapiBag { cell = self.cell.Clone() sort = self.sort.Clone() } }
+
+    fn Same(self, other MapiBag) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn GetProp(self, id u16) MapiValue {
+        if self.IsPstRow() return self.AsPstRow().GetProp(id)
+        if self.IsPstBag() return self.AsPstBag().GetProp(id)
+        if self.IsMsgBag() return self.AsMsgBag().GetProp(id)
+        panic("abstract")
+    }
+
+    fn Recipients(self) cells.List<MapiBag> {
+        if self.IsPstRow() return self.AsPstRow().Recipients()
+        if self.IsPstBag() return self.AsPstBag().Recipients()
+        if self.IsMsgBag() return self.AsMsgBag().Recipients()
+        panic("abstract")
+    }
+
+    fn Attachments(self) cells.List<MapiBag> {
+        if self.IsPstRow() return self.AsPstRow().Attachments()
+        if self.IsPstBag() return self.AsPstBag().Attachments()
+        if self.IsMsgBag() return self.AsMsgBag().Attachments()
+        panic("abstract")
+    }
+
+    fn Embedded(self) MapiBag {
+        if self.IsPstRow() return self.AsPstRow().Embedded()
+        if self.IsPstBag() return self.AsPstBag().Embedded()
+        if self.IsMsgBag() return self.AsMsgBag().Embedded()
+        panic("abstract")
+    }
+
+    fn Str(self, id u16) String {
+        const v = self.GetProp(id)
+        return values.Replaced(v.Text(), "\0", "") if !v.IsNull() else ""
+    }
+
+    fn Num(self, id u16) i64 {
+        const v = self.GetProp(id)
+        return v.Integer() if !v.IsNull() else 0
+    }
+
+    fn Bin(self, id u16) values.Octets {
+        const v = self.GetProp(id)
+        return (v.Data() if !v.IsNull() else values.NoOctets()).Copy()
+    }
+
+    fn AsMsgBag(self) MsgBag { self.sort.asMsgBag(self) }
+
+    fn IsMsgBag(self) bool { self.sort.isMsgBag() }
+
+    fn AsPstBag(self) PstBag { self.sort.asPstBag(self) }
+
+    fn IsPstBag(self) bool { self.sort.isPstBag() }
+
+    fn AsPstRow(self) PstRow { self.sort.asPstRow(self) }
+
+    fn IsPstRow(self) bool { self.sort.isPstRow() }
+}
+
+fn NoMapiBag() MapiBag { MapiBag { cell = cells.NullCell<mapiBagData>() sort = .Plain } }
+
+fn mapiBagFields() mapiBagData {
+
+    mapiBagData {
+        made = true
+    }
+}
+
+fn Subject() u16 { 0x0037 }
+
+fn MessageClass() u16 { 0x001A }
+
+fn Importance() u16 { 0x0017 }
+
+fn ClientSubmitTime() u16 { 0x0039 }
+
+fn SentReprName() u16 { 0x0042 }
+
+fn SentReprEmail() u16 { 0x0065 }
+
+fn TransportHeaders() u16 { 0x007D }
+
+fn SenderName() u16 { 0x0C1A }
+
+fn SenderEmail() u16 { 0x0C1F }
+
+fn SenderAddrtype() u16 { 0x0C1E }
+
+fn RecipientType() u16 { 0x0C15 }
+
+fn DisplayCc() u16 { 0x0E03 }
+
+fn DisplayTo() u16 { 0x0E04 }
+
+fn DeliveryTime() u16 { 0x0E06 }
+
+fn MessageFlags() u16 { 0x0E07 }
+
+fn MessageSize() u16 { 0x0E08 }
+
+fn Body() u16 { 0x1000 }
+
+fn RtfCompressed() u16 { 0x1009 }
+
+fn Html() u16 { 0x1013 }
+
+fn InternetMessageId() u16 { 0x1035 }
+
+fn InternetReferences() u16 { 0x1039 }
+
+fn InReplyTo() u16 { 0x1042 }
+
+fn FlagStatus() u16 { 0x1090 }
+
+fn DisplayName() u16 { 0x3001 }
+
+fn Addrtype() u16 { 0x3002 }
+
+fn EmailAddress() u16 { 0x3003 }
+
+fn ContentCount() u16 { 0x3602 }
+
+fn ContentUnread() u16 { 0x3603 }
+
+fn ContainerClass() u16 { 0x3613 }
+
+fn AttachData() u16 { 0x3701 }
+
+fn AttachFilename() u16 { 0x3704 }
+
+fn AttachMethod() u16 { 0x3705 }
+
+fn AttachLongFilename() u16 { 0x3707 }
+
+fn AttachMime() u16 { 0x370E }
+
+fn AttachContentId() u16 { 0x3712 }
+
+fn SmtpAddress() u16 { 0x39FE }
+
+fn SenderSmtp() u16 { 0x5D01 }
+
+fn SentReprSmtp() u16 { 0x5D02 }
+
+fn IpmSubtreeEntryid() u16 { 0x35E0 }
+
+fn U16(d values.Octets, o i32) u16 {
+    if o < 0 || i64.From(o) + 2 > i64.From(d.Size()) return 0
+    return values.UshortOfI32(i32.From(d.At(o)) | (i32.From(d.At(o + 1)) << 8))
+}
+
+fn U32(d values.Octets, o i32) u32 {
+    if o < 0 || i64.From(o) + 4 > i64.From(d.Size()) return 0
+    return ((u32.From(d.At(o)) | (u32.From(d.At(o + 1)) << 8)) | (u32.From(d.At(o + 2)) << 16)) | (u32.From(d.At(o + 3)) << 24)
+}
+
+fn U64(d values.Octets, o i32) u64 {
+    return u64.From(U32(d, o)) | values.ShlU64(u64.From(U32(d, o + 4)), 32)
+}
+
+fn MapiUtf16(d values.Octets) String {
+    const sb = cells.NewWriter()
+    const n = d.Size() / 2
+    var i = 0
+    while i < n {
+        const c = u32.From(U16(d, i * 2))
+        if c == 0 break
+        if c >= 0xD800 && c <= 0xDBFF && i + 1 < n {
+            const lo = u32.From(U16(d, (i + 1) * 2))
+            if lo >= 0xDC00 && lo <= 0xDFFF {
+                sb.AppendChar(values.AddU32(values.AddU32(u32.From(0x10000), values.ShlU32(values.SubU32(c, 0xD800), 10)), values.SubU32(lo, 0xDC00)))
+                i += 1
+                i += 1
+                continue
+            }
+        }
+        sb.AppendChar(0xFFFD if c >= 0xD800 && c <= 0xDFFF else c)
+        i += 1
+    }
+    return sb.Text()
+}
+
+fn Ansi(d values.Octets) String {
+    var n = d.Size()
+    while n > 0 && i32.From(d.At(n - 1)) == 0 {
+        n -= 1
+    }
+    return ToUtf8(d.Slice(0, n), "windows-1252")
+}
+
+fn RfcDate(t i64) String {
+    return FormatDate(platform.DateTimeFromUnixLocal(t if t > 0 else platform.DateTimeNowUtc().ToUnix()))
+}
+
+fn AddressOf(r MapiBag) String {
+    var email = r.Str(SmtpAddress())
+    if email == "" {
+        email = r.Str(EmailAddress())
+    }
+    if !strings.Contains(email, "@") {
+        const alt = r.Str(0x39FF)
+        if strings.Contains(alt, "@") {
+            email = strings.Copy(alt)
+        }
+    }
+    return NewAddress(r.Str(DisplayName()), email).ToHeader()
+}
+
+fn StripMimeHeaders(headers String) String {
+    const sb = cells.NewWriter()
+    var skip = false
+    for line in cells.Split(values.Replaced(headers, "\r\n", "\n"), "\n", 0).Items() {
+        if line == "" continue
+        if cells.ByteAt(line, 0) == 32 || cells.ByteAt(line, 0) == 9 {
+            if !skip {
+                sb.Append(line + "\r\n")
+            }
+            continue
+        }
+        const low = values.Down(line)
+        skip = strings.StartsWith(low, "content-type:") || strings.StartsWith(low, "content-transfer-encoding:") || strings.StartsWith(low, "mime-version:") || strings.StartsWith(low, "content-disposition:")
+        if !skip {
+            sb.Append(line + "\r\n")
+        }
+    }
+    return sb.Text()
+}
+
+fn MapiToMime(bag MapiBag, depth i32) values.Octets {
+    const b = NewMessageBuilder()
+    var sender = bag.Str(SenderSmtp())
+    if sender == "" {
+        sender = bag.Str(SenderEmail())
+    }
+    if !strings.Contains(sender, "@") {
+        var repr = bag.Str(SentReprSmtp())
+        if repr == "" {
+            repr = bag.Str(SentReprEmail())
+        }
+        if strings.Contains(repr, "@") {
+            sender = strings.Copy(repr)
+        }
+    }
+    b.SetFrom(NewAddress(bag.Str(SenderName()) if bag.Str(SenderName()) != "" else bag.Str(SentReprName()), sender))
+    for r in bag.Recipients().Items() {
+        const list = ParseAddresses(AddressOf(r))
+        const kind = r.Num(RecipientType())
+        if kind == 2 {
+            b.Cc().AddAll(list)
+        } else {
+            if kind == 3 {
+                b.Bcc().AddAll(list)
+            } else {
+                b.To().AddAll(list)
+            }
+        }
+    }
+    b.SetSubject(bag.Str(Subject()))
+    const found = bag.GetProp(DeliveryTime())
+    const t = found.Clone() if !found.IsNull() else bag.GetProp(ClientSubmitTime())
+    const whenValue = t.UnixTime() if !t.IsNull() else 0
+    b.SetDate(platform.DateTimeFromUnixLocal(whenValue if whenValue > 0 else platform.DateTimeNowUtc().ToUnix()))
+    b.SetMessageId(FirstId(bag.Str(InternetMessageId())))
+    if b.MessageId() == "" {
+        b.SetMessageId(NewMessageId(strings.Copy(sender) if strings.Contains(sender, "@") else "import.lettere"))
+    }
+    b.SetInReplyTo(FirstId(bag.Str(InReplyTo())))
+    b.SetReferences(cells.Join(" ", ParseIds(bag.Str(InternetReferences()))))
+    const imp = bag.Num(Importance())
+    b.SetImportance(1 if imp == 2 else (-1 if imp == 0 && !bag.GetProp(Importance()).IsNull() else 0))
+    var text = bag.Str(Body())
+    var html = ""
+    const hv = bag.GetProp(Html())
+    if !hv.IsNull() {
+        html = BytesToString(hv.Data()) if i32.From(hv.Type()) == 0x0102 else hv.Text()
+    }
+    if html == "" {
+        const rtf = bag.Bin(RtfCompressed())
+        if !rtf.IsNull() && rtf.Size() > 16 {
+            const plainRtf = Decompress(rtf)
+            const fromHtml = HtmlOf(plainRtf)
+            if fromHtml != "" {
+                html = strings.Copy(fromHtml)
+            } else {
+                if text == "" {
+                    text = TextOf(plainRtf)
+                }
+            }
+        }
+    }
+    if text == "" && html != "" {
+        text = ToText(html)
+    }
+    b.SetText(strings.Copy(text))
+    if html != "" {
+        b.SetHtml(.Some(strings.Copy(html)))
+    }
+    for a in bag.Attachments().Items() {
+        const method = a.Num(AttachMethod())
+        var name = a.Str(AttachLongFilename())
+        if name == "" {
+            name = a.Str(AttachFilename())
+        }
+        if name == "" {
+            name = a.Str(DisplayName())
+        }
+        if method == 5 {
+            const inner = a.Embedded()
+            if inner.IsNull() || depth > 4 continue
+            const raw = MapiToMime(inner, depth + 1)
+            const subj = inner.Str(Subject())
+            b.Attachments().Add(NewOutgoingAttachment((strings.Copy(subj) if subj != "" else "message") + ".eml", "message/rfc822", raw.Copy()))
+            continue
+        }
+        const data = a.Bin(AttachData())
+        if data.IsNull() continue
+        var mime = a.Str(AttachMime())
+        if mime == "" {
+            mime = cells.Or(.Some(gio.ContentTypeGetMimeType(gio.ContentTypeGuessData(.Some(strings.Copy(name)), data.ToBytes(), values.UlongOfI64(i64.From(data.Size()))).Mime)), "application/octet-stream")
+        }
+        const cid = FirstId(a.Str(AttachContentId()))
+        const att = NewOutgoingAttachment(strings.Copy(name) if name != "" else "attachment", mime, data.Copy())
+        if cid != "" && html != "" && strings.Contains(html, "cid:" + cid) {
+            att.SetContentId(strings.Copy(cid))
+            b.InlineImages().Add(att.Clone())
+        } else {
+            b.Attachments().Add(att.Clone())
+        }
+    }
+    const transport = bag.Str(TransportHeaders())
+    if cells.Strip(transport) != "" && strings.Contains(transport, ":") {
+        const body = values.NewOctets(0)
+        body.AddAll(values.OctetsOfText(StripMimeHeaders(transport)))
+        if !strings.Contains(values.Down(transport), "\nmime-version:") {
+            body.AddAll(values.OctetsOfText("MIME-Version: 1.0\r\n"))
+        } else {
+            body.AddAll(values.OctetsOfText("MIME-Version: 1.0\r\n"))
+        }
+        body.AddAll(values.OctetsOfText(b.Entity()))
+        return body.Clone()
+    }
+    return b.Build(true)
+}
+
+fn MapiFlagsOf(bag MapiBag) i32 {
+    var f = 0
+    if (bag.Num(MessageFlags()) & 1) != 0 {
+        f = f | 1
+    }
+    if (bag.Num(MessageFlags()) & 8) != 0 {
+        f = f | 8
+    }
+    const fs = bag.Num(FlagStatus())
+    if fs == 2 {
+        f = f | 2
+    }
+    if fs == 1 {
+        f = f | (2 | 64)
+    }
+    return f
+}
+
+fn Prebuf() String { "{\\rtf1\\ansi\\mac\\deff0\\deftab720{\\fonttbl;}{\\f0\\fnil \\froman \\fswiss \\fmodern \\fscript \\fdecor MS Sans SerifSymbolArialTimes New RomanCourier{\\colortbl\\red0\\green0\\blue0\r\n\\par \\pard\\plain\\f0\\fs20\\b\\i\\u\\tab\\tx" }
+
+fn Decompress(data values.Octets) String {
+    if data.Size() < 16 return ""
+    const compSize = U32(data, 0)
+    const rawSize = U32(data, 4)
+    const magic = U32(data, 8)
+    if magic == 0x414C454D {
+        const n = values.IntOfI64(values.MinLong(i64.From(rawSize), i64.From(data.Size() - 16)))
+        return Ansi(data.Slice(16, 16 + n))
+    }
+    if magic != 0x75465A4C return ""
+    const dict = values.NewOctets(4096)
+    const pre = cells.Length(Prebuf())
+    for i in range(0, pre, 1) {
+        dict.Set(i, cells.ByteAt(Prebuf(), i))
+    }
+    var wpos = pre
+    const outb = values.NewOctets(0)
+    var pos = 16
+    const end = values.IntOfI64(values.MinLong(i64.From(data.Size()), i64.From(compSize) + 4))
+    while pos < end && values.UintOfI32(outb.Size()) < rawSize {
+        const before = pos
+        pos += 1
+        const control = data.At(before)
+        var bit = 0
+        while bit < 8 && pos < end {
+            if (i32.From(control) & values.ShlI32(1, bit)) != 0 {
+                if pos + 1 >= end break
+                const token = (i32.From(data.At(pos)) << 8) | i32.From(data.At(pos + 1))
+                pos += 2
+                const offset = (token >> 4) & 0xFFF
+                const length = (token & 0xF) + 2
+                if offset == wpos {
+                    outb.AddAll(values.OctetsOfInts([0]))
+                    return Ansi(outb)
+                }
+                for k in range(0, length, 1) {
+                    const c = dict.At((offset + k) & 0xFFF)
+                    outb.AddAll(values.OctetsOfInts([i32.From(c)]))
+                    dict.Set(wpos, c)
+                    wpos = (wpos + 1) & 0xFFF
+                }
+            } else {
+                const before2 = pos
+                pos += 1
+                const c = data.At(before2)
+                outb.AddAll(values.OctetsOfInts([i32.From(c)]))
+                dict.Set(wpos, c)
+                wpos = (wpos + 1) & 0xFFF
+            }
+            bit += 1
+        }
+    }
+    outb.AddAll(values.OctetsOfInts([0]))
+    return Ansi(outb)
+}
+
+fn HtmlOf(rtf String) String {
+    if !strings.Contains(rtf, "\\fromhtml") return ""
+    const sb = cells.NewWriter()
+    var i = 0
+    const n = cells.Length(rtf)
+    var depth = 0
+    var skipDepth = -1
+    var htmlDepth = -1
+    while i < n {
+        const c = cells.ByteAt(rtf, i)
+        if c == 123 {
+            depth += 1
+            i += 1
+            if i < n && cells.ByteAt(rtf, i) == 92 && strings.StartsWith(cells.Substring(rtf, i, -1), "\\*\\htmltag") {
+                htmlDepth = depth
+                i += 10
+                while i < n && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(rtf, i)))) {
+                    i += 1
+                }
+                if i < n && cells.ByteAt(rtf, i) == 32 {
+                    i += 1
+                }
+            } else {
+                if i < n && cells.ByteAt(rtf, i) == 92 && strings.StartsWith(cells.Substring(rtf, i, -1), "\\*") && skipDepth < 0 {
+                    skipDepth = depth
+                }
+            }
+            continue
+        }
+        if c == 125 {
+            if depth == skipDepth {
+                skipDepth = -1
+            }
+            if depth == htmlDepth {
+                htmlDepth = -1
+            }
+            depth -= 1
+            i += 1
+            continue
+        }
+        if c == 13 || c == 10 {
+            i += 1
+            continue
+        }
+        if c == 92 {
+            i += 1
+            if i >= n break
+            const d = cells.ByteAt(rtf, i)
+            if d == 92 || d == 123 || d == 125 {
+                if skipDepth < 0 {
+                    sb.Append(values.ByteText(d))
+                }
+                i += 1
+                continue
+            }
+            if d == 39 {
+                if i + 2 < n {
+                    var v i64 = 0
+                    if parseWhole(cells.Substring(rtf, i + 1, 2), 16, &v) && skipDepth < 0 {
+                        sb.Append(ToUtf8(values.OctetsOfInts([i32.From(values.ByteOfI64(v))]), "windows-1252"))
+                    }
+                }
+                i += 3
+                continue
+            }
+            const word = cells.NewWriter()
+            while i < n && cells.IsLetter(values.UintOfI8(values.SmallOfU8(cells.ByteAt(rtf, i)))) {
+                const before = i
+                i += 1
+                word.Append(values.ByteText(cells.ByteAt(rtf, before)))
+            }
+            const num = cells.NewWriter()
+            if i < n && cells.ByteAt(rtf, i) == 45 {
+                const before = i
+                i += 1
+                num.Append(values.ByteText(cells.ByteAt(rtf, before)))
+            }
+            while i < n && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(rtf, i)))) {
+                const before = i
+                i += 1
+                num.Append(values.ByteText(cells.ByteAt(rtf, before)))
+            }
+            if i < n && cells.ByteAt(rtf, i) == 32 {
+                i += 1
+            }
+            const w = word.Text()
+            if skipDepth >= 0 continue
+            const inTag = htmlDepth >= 0
+            if w == "par" && !inTag {
+                sb.Append("\r\n")
+            } else {
+                if w == "tab" {
+                    sb.Append("\t")
+                } else {
+                    if w == "u" && num.Len() > 0 {
+                        var v = numeric.ParseInt64(num.Text())
+                        if v < 0 {
+                            v = v + 65536
+                        }
+                        sb.AppendChar(values.UintOfI64(v))
+                        if i < n && cells.ByteAt(rtf, i) == 63 {
+                            i += 1
+                        }
+                    } else {
+                        if w == "htmlrtf" {
+                            const on = num.Text() != "0"
+                            if on {
+                                const close = cells.IndexOf(rtf, "\\htmlrtf0", i)
+                                if close > 0 {
+                                    i = close + 9
+                                }
+                                if i < n && cells.ByteAt(rtf, i) == 32 {
+                                    i += 1
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            continue
+        }
+        if skipDepth < 0 {
+            sb.Append(values.ByteText(c))
+        }
+        i += 1
+    }
+    return sb.Text()
+}
+
+fn TextOf(rtf String) String {
+    const sb = cells.NewWriter()
+    var i = 0
+    const n = cells.Length(rtf)
+    var depth = 0
+    var skip = -1
+    while i < n {
+        const c = cells.ByteAt(rtf, i)
+        if c == 123 {
+            depth += 1
+            i += 1
+            if i < n && strings.StartsWith(cells.Substring(rtf, i, -1), "\\*") && skip < 0 {
+                skip = depth
+            } else {
+                if skip < 0 && (strings.StartsWith(cells.Substring(rtf, i, -1), "\\fonttbl") || strings.StartsWith(cells.Substring(rtf, i, -1), "\\colortbl") || strings.StartsWith(cells.Substring(rtf, i, -1), "\\stylesheet") || strings.StartsWith(cells.Substring(rtf, i, -1), "\\info")) {
+                    skip = depth
+                }
+            }
+            continue
+        }
+        if c == 125 {
+            if depth == skip {
+                skip = -1
+            }
+            depth -= 1
+            i += 1
+            continue
+        }
+        if c == 13 || c == 10 {
+            i += 1
+            continue
+        }
+        if c == 92 {
+            i += 1
+            if i >= n break
+            const d = cells.ByteAt(rtf, i)
+            if d == 92 || d == 123 || d == 125 {
+                if skip < 0 {
+                    sb.Append(values.ByteText(d))
+                }
+                i += 1
+                continue
+            }
+            if d == 39 {
+                var v i64 = 0
+                if i + 2 < n && parseWhole(cells.Substring(rtf, i + 1, 2), 16, &v) && skip < 0 {
+                    sb.Append(ToUtf8(values.OctetsOfInts([i32.From(values.ByteOfI64(v))]), "windows-1252"))
+                }
+                i += 3
+                continue
+            }
+            const word = cells.NewWriter()
+            while i < n && cells.IsLetter(values.UintOfI8(values.SmallOfU8(cells.ByteAt(rtf, i)))) {
+                const before = i
+                i += 1
+                word.Append(values.ByteText(cells.ByteAt(rtf, before)))
+            }
+            const num = cells.NewWriter()
+            if i < n && cells.ByteAt(rtf, i) == 45 {
+                const before = i
+                i += 1
+                num.Append(values.ByteText(cells.ByteAt(rtf, before)))
+            }
+            while i < n && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(rtf, i)))) {
+                const before = i
+                i += 1
+                num.Append(values.ByteText(cells.ByteAt(rtf, before)))
+            }
+            if i < n && cells.ByteAt(rtf, i) == 32 {
+                i += 1
+            }
+            if skip >= 0 continue
+            if word.Text() == "par" || word.Text() == "line" {
+                sb.Append("\n")
+            } else {
+                if word.Text() == "tab" {
+                    sb.Append("\t")
+                } else {
+                    if word.Text() == "u" && num.Len() > 0 {
+                        var v = numeric.ParseInt64(num.Text())
+                        if v < 0 {
+                            v = v + 65536
+                        }
+                        sb.AppendChar(values.UintOfI64(v))
+                        if i < n && cells.ByteAt(rtf, i) == 63 {
+                            i += 1
+                        }
+                    }
+                }
+            }
+            continue
+        }
+        if skip < 0 {
+            sb.Append(values.ByteText(c))
+        }
+        i += 1
+    }
+    return cells.Strip(sb.Text())
+}

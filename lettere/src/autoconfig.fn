@@ -1,0 +1,461 @@
+package lettere
+
+import sinty.appcore
+import sinty.cells
+import sinty.numeric
+import sinty.platform
+import sinty.streams
+import sinty.values
+import std.text as strings
+
+struct serverConfigData {
+    host String
+    port u16
+    security Security
+    username String
+}
+
+struct ServerConfig implements cells.Handle<ServerConfig> {
+    cell cells.Cell<serverConfigData>
+
+    fn Clone(self) ServerConfig { ServerConfig { cell = self.cell.Clone() } }
+
+    fn Same(self, other ServerConfig) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Host(self) String { cells.Read(self.cell, fn(data serverConfigData) String { strings.Copy(data.host) }) }
+
+    fn SetHost(self, value String) void { self.cell.Edit(fn(&data serverConfigData) void capture(value) { data.host = strings.Copy(value) }) }
+
+    fn Port(self) u16 { cells.Read(self.cell, fn(data serverConfigData) u16 { data.port }) }
+
+    fn SetPort(self, value u16) void { self.cell.Edit(fn(&data serverConfigData) void capture(value) { data.port = value }) }
+
+    fn Security(self) Security { cells.Read(self.cell, fn(data serverConfigData) Security { data.security }) }
+
+    fn SetSecurity(self, value Security) void { self.cell.Edit(fn(&data serverConfigData) void capture(value) { data.security = value }) }
+
+    fn Username(self) String { cells.Read(self.cell, fn(data serverConfigData) String { strings.Copy(data.username) }) }
+
+    fn SetUsername(self, value String) void { self.cell.Edit(fn(&data serverConfigData) void capture(value) { data.username = strings.Copy(value) }) }
+}
+
+fn NoServerConfig() ServerConfig { ServerConfig { cell = cells.NullCell<serverConfigData>() } }
+
+fn serverConfigFields() serverConfigData {
+
+    serverConfigData {
+        host = ""
+        port = 0
+        security = Security.Tls
+        username = ""
+    }
+}
+
+fn freshServerConfig() ServerConfig {
+
+    ServerConfig { cell = cells.NewCell(serverConfigFields()) }
+}
+
+fn NewServerConfig() ServerConfig {
+    const made = freshServerConfig()
+    made
+}
+
+struct mailConfigData {
+    provider String
+    source String
+    imap ServerConfig
+    smtp ServerConfig
+    oauthOnly bool
+}
+
+struct MailConfig implements cells.Handle<MailConfig> {
+    cell cells.Cell<mailConfigData>
+
+    fn Clone(self) MailConfig { MailConfig { cell = self.cell.Clone() } }
+
+    fn Same(self, other MailConfig) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Provider(self) String { cells.Read(self.cell, fn(data mailConfigData) String { strings.Copy(data.provider) }) }
+
+    fn SetProvider(self, value String) void { self.cell.Edit(fn(&data mailConfigData) void capture(value) { data.provider = strings.Copy(value) }) }
+
+    fn Source(self) String { cells.Read(self.cell, fn(data mailConfigData) String { strings.Copy(data.source) }) }
+
+    fn SetSource(self, value String) void { self.cell.Edit(fn(&data mailConfigData) void capture(value) { data.source = strings.Copy(value) }) }
+
+    fn Imap(self) ServerConfig { cells.Read(self.cell, fn(data mailConfigData) ServerConfig { data.imap.Clone() }) }
+
+    fn SetImap(self, value ServerConfig) void { self.cell.Edit(fn(&data mailConfigData) void capture(value) { data.imap = value.Clone() }) }
+
+    fn Smtp(self) ServerConfig { cells.Read(self.cell, fn(data mailConfigData) ServerConfig { data.smtp.Clone() }) }
+
+    fn SetSmtp(self, value ServerConfig) void { self.cell.Edit(fn(&data mailConfigData) void capture(value) { data.smtp = value.Clone() }) }
+
+    fn OauthOnly(self) bool { cells.Read(self.cell, fn(data mailConfigData) bool { data.oauthOnly }) }
+
+    fn SetOauthOnly(self, value bool) void { self.cell.Edit(fn(&data mailConfigData) void capture(value) { data.oauthOnly = value }) }
+}
+
+fn NoMailConfig() MailConfig { MailConfig { cell = cells.NullCell<mailConfigData>() } }
+
+fn mailConfigFields() mailConfigData {
+
+    mailConfigData {
+        provider = ""
+        source = ""
+        imap = NewServerConfig()
+        smtp = NewServerConfig()
+        oauthOnly = false
+    }
+}
+
+fn freshMailConfig() MailConfig {
+
+    MailConfig { cell = cells.NewCell(mailConfigFields()) }
+}
+
+fn NewMailConfig() MailConfig {
+    const made = freshMailConfig()
+    made
+}
+
+struct readerData {
+    cfg MailConfig
+    bestImap ServerConfig
+    bestSmtp ServerConfig
+    address String
+    current ServerConfig
+    currentKind String
+    element String
+    hasPassword bool
+    hasOauth bool
+}
+
+struct Reader implements cells.Handle<Reader> {
+    cell cells.Cell<readerData>
+
+    fn Clone(self) Reader { Reader { cell = self.cell.Clone() } }
+
+    fn Same(self, other Reader) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Cfg(self) MailConfig { cells.Read(self.cell, fn(data readerData) MailConfig { data.cfg.Clone() }) }
+
+    fn SetCfg(self, value MailConfig) void { self.cell.Edit(fn(&data readerData) void capture(value) { data.cfg = value.Clone() }) }
+
+    fn BestImap(self) ServerConfig { cells.Read(self.cell, fn(data readerData) ServerConfig { data.bestImap.Clone() }) }
+
+    fn SetBestImap(self, value ServerConfig) void { self.cell.Edit(fn(&data readerData) void capture(value) { data.bestImap = value.Clone() }) }
+
+    fn BestSmtp(self) ServerConfig { cells.Read(self.cell, fn(data readerData) ServerConfig { data.bestSmtp.Clone() }) }
+
+    fn SetBestSmtp(self, value ServerConfig) void { self.cell.Edit(fn(&data readerData) void capture(value) { data.bestSmtp = value.Clone() }) }
+
+    fn Address(self) String { cells.Read(self.cell, fn(data readerData) String { strings.Copy(data.address) }) }
+
+    fn SetAddress(self, value String) void { self.cell.Edit(fn(&data readerData) void capture(value) { data.address = strings.Copy(value) }) }
+
+    fn Current(self) ServerConfig { cells.Read(self.cell, fn(data readerData) ServerConfig { data.current.Clone() }) }
+
+    fn SetCurrent(self, value ServerConfig) void { self.cell.Edit(fn(&data readerData) void capture(value) { data.current = value.Clone() }) }
+
+    fn CurrentKind(self) String { cells.Read(self.cell, fn(data readerData) String { strings.Copy(data.currentKind) }) }
+
+    fn SetCurrentKind(self, value String) void { self.cell.Edit(fn(&data readerData) void capture(value) { data.currentKind = strings.Copy(value) }) }
+
+    fn Element(self) String { cells.Read(self.cell, fn(data readerData) String { strings.Copy(data.element) }) }
+
+    fn SetElement(self, value String) void { self.cell.Edit(fn(&data readerData) void capture(value) { data.element = strings.Copy(value) }) }
+
+    fn HasPassword(self) bool { cells.Read(self.cell, fn(data readerData) bool { data.hasPassword }) }
+
+    fn SetHasPassword(self, value bool) void { self.cell.Edit(fn(&data readerData) void capture(value) { data.hasPassword = value }) }
+
+    fn HasOauth(self) bool { cells.Read(self.cell, fn(data readerData) bool { data.hasOauth }) }
+
+    fn SetHasOauth(self, value bool) void { self.cell.Edit(fn(&data readerData) void capture(value) { data.hasOauth = value }) }
+
+    fn Start(self, name String, attrNames cells.List<String>, attrValues cells.List<String>) void {
+        self.SetElement(strings.Copy(name))
+        if name != "incomingServer" && name != "outgoingServer" return
+        self.SetCurrentKind("")
+        for i in range(0, attrNames.Size(), 1) {
+            if attrNames.At(i) == "type" {
+                self.SetCurrentKind(attrValues.At(i))
+            }
+        }
+        if name == "incomingServer" && self.CurrentKind() == "imap" || name == "outgoingServer" && self.CurrentKind() == "smtp" {
+            self.SetCurrent(NewServerConfig())
+            self.SetHasPassword(false)
+            self.SetHasOauth(false)
+        } else {
+            self.SetCurrent(NoServerConfig())
+        }
+    }
+
+    fn End(self, name String) void {
+        if (name == "incomingServer" || name == "outgoingServer") && !self.Current().IsNull() {
+            if self.Current().Host() != "" && i32.From(self.Current().Port()) > 0 {
+                if !self.HasPassword() && self.HasOauth() {
+                    self.Cfg().SetOauthOnly(true)
+                }
+                if self.HasPassword() || !self.HasOauth() {
+                    if self.CurrentKind() == "imap" && (self.BestImap().IsNull() || Rank(self.Current()) > Rank(self.BestImap())) {
+                        self.SetBestImap(self.Current())
+                    }
+                    if self.CurrentKind() == "smtp" && (self.BestSmtp().IsNull() || Rank(self.Current()) > Rank(self.BestSmtp())) {
+                        self.SetBestSmtp(self.Current())
+                    }
+                }
+            }
+            self.SetCurrent(NoServerConfig())
+        }
+        self.SetElement("")
+    }
+
+    fn Text(self, text String) void {
+        const t = cells.Strip(text)
+        if t == "" return
+        if self.Element() == "displayName" && self.Cfg().Provider() == "" {
+            self.Cfg().SetProvider(strings.Copy(t))
+        }
+        if self.Current().IsNull() return
+        const subject = self.Element()
+        if subject == "hostname" {
+            self.Current().SetHost(Expand(t, self.Address()))
+        }
+        if subject == "port" {
+            self.Current().SetPort(values.UshortOfI32(numeric.ParseInt(t)))
+        }
+        if subject == "socketType" {
+            self.Current().SetSecurity(SecurityFrom(t))
+        }
+        if subject == "username" {
+            self.Current().SetUsername(Expand(t, self.Address()))
+        }
+        if subject == "authentication" {
+            const a = values.Down(t)
+            if strings.StartsWith(a, "password") {
+                self.SetHasPassword(true)
+            } else {
+                if a == "oauth2" {
+                    self.SetHasOauth(true)
+                }
+            }
+        }
+    }
+}
+
+fn NoReader() Reader { Reader { cell = cells.NullCell<readerData>() } }
+
+fn readerFields() readerData {
+
+    readerData {
+        cfg = NewMailConfig()
+        bestImap = NoServerConfig()
+        bestSmtp = NoServerConfig()
+        address = ""
+        current = NoServerConfig()
+        currentKind = ""
+        element = ""
+        hasPassword = false
+        hasOauth = false
+    }
+}
+
+fn freshReader() Reader {
+
+    Reader { cell = cells.NewCell(readerFields()) }
+}
+
+fn NewReader(address String) Reader {
+    const made = freshReader()
+    made.SetAddress(strings.Copy(address))
+    made
+}
+
+fn ReadBounded(session appcore.HttpSession, message appcore.HttpMessage, limit i64, priority i32, cancellable streams.Cancellable) Result<values.Octets, values.Fault> {
+    const got = session.Send(message, cancellable) else fault { return .Err(fault) }
+    const stream = got.Clone()
+    if message.GetResponseHeaders().GetContentLength() > limit {
+        return .Err(values.NewFault("GLib.IOError.MESSAGE_TOO_LARGE", "The response is too large"))
+    }
+    const body = values.NewOctets(0)
+    const chunk = values.NewOctets(65536)
+    var n i64 = 0
+    while true {
+        const got2 = stream.Read(chunk, cancellable) else fault { return .Err(fault) }
+        n = got2
+        if !(n > 0) break
+        if i64.From(body.Size()) + n > limit {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got3 = stream.Close(streams.NoCancellable()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                break
+            }
+            return .Err(values.NewFault("GLib.IOError.MESSAGE_TOO_LARGE", "The response is too large"))
+        }
+        body.AddAll(chunk.Slice(0, values.IntOfI64(n)))
+    }
+    var failure Option<values.Fault> = .None
+    while true {
+        const got3 = stream.Close(streams.NoCancellable()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        break
+    }
+    return .Ok(body)
+}
+
+fn DomainOf(address String) String {
+    const at = values.LastIndexOfChar(address, 64, 0)
+    return "" if at < 0 else values.Down(cells.Strip(cells.Substring(address, at + 1, -1)))
+}
+
+fn LocalPart(address String) String {
+    const at = values.LastIndexOfChar(address, 64, 0)
+    return strings.Copy(address) if at < 0 else cells.Substring(address, 0, at)
+}
+
+fn Expand(template String, address String) String {
+    return values.Replaced(values.Replaced(values.Replaced(template, "%EMAILADDRESS%", address), "%EMAILLOCALPART%", LocalPart(address)), "%EMAILDOMAIN%", DomainOf(address))
+}
+
+fn SecurityFrom(socketType String) Security {
+    const subject = values.Up(cells.Strip(socketType))
+    if subject == "SSL" || subject == "TLS" return Security.Tls
+    if subject == "STARTTLS" return Security.Starttls
+    return Security.None
+}
+
+fn Rank(s ServerConfig) i32 {
+    if s.Security() == Security.Tls return 3
+    if s.Security() == Security.Starttls return 2
+    return 0
+}
+
+fn AutoconfigParse(xml String, address String) MailConfig {
+    const reader = NewReader(address)
+    const onStart = reader.Clone()
+    const onEnd = reader.Clone()
+    const onText = reader.Clone()
+    const parsed = readMarkup(xml, 0,
+        fn(name String, names cells.List<String>, found cells.List<String>) void capture($onStart) { onStart.Start(name, names, found) },
+        fn(name String) void capture($onEnd) { onEnd.End(name) },
+        fn(text String) void capture($onText) { onText.Text(text) }
+    ) else { return NoMailConfig() }
+    discard parsed
+    const cfg = reader.Cfg()
+    if reader.BestImap().IsNull() || reader.BestSmtp().IsNull() {
+        if cfg.OauthOnly() return cfg
+        return NoMailConfig()
+    }
+    cfg.SetImap(reader.BestImap())
+    cfg.SetSmtp(reader.BestSmtp())
+    cfg.SetOauthOnly(false)
+    return cfg
+}
+
+fn Guess(address String) MailConfig {
+    const domain = DomainOf(address)
+    const cfg = NewMailConfig()
+    cfg.SetSource("guess")
+    cfg.SetProvider(strings.Copy(domain))
+    cfg.Imap().SetHost("imap." + domain)
+    cfg.Imap().SetPort(993)
+    cfg.Imap().SetSecurity(Security.Tls)
+    cfg.Imap().SetUsername(strings.Copy(address))
+    cfg.Smtp().SetHost("smtp." + domain)
+    cfg.Smtp().SetPort(465)
+    cfg.Smtp().SetSecurity(Security.Tls)
+    cfg.Smtp().SetUsername(strings.Copy(address))
+    return cfg
+}
+
+fn NeedsAppPassword(address String) bool {
+    const d = DomainOf(address)
+    const known = cells.TextsOf(["gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "msn.com", "office365.com", "yahoo.com", "icloud.com", "me.com", "aol.com"])
+    return known.Contains(d)
+}
+
+fn AutoconfigLookup(address String, cancel streams.Cancellable) MailConfig {
+    const domain = DomainOf(address)
+    if domain == "" return NoMailConfig()
+    const session = appcore.NewHttpSession()
+    session.SetTimeout(8)
+    session.SetUserAgent("Lettere")
+    const q = platform.UriEscape(address, "", false)
+    const urls = cells.TextsOf(["https://autoconfig." + domain + "/mail/config-v1.1.xml?emailaddress=" + q, "https://" + domain + "/.well-known/autoconfig/mail/config-v1.1.xml?emailaddress=" + q, "https://autoconfig.thunderbird.net/v1.1/" + domain])
+    for url in urls.Items() {
+        const cfg = Fetch(session, url, address, cancel)
+        if !cfg.IsNull() {
+            cfg.SetSource(strings.Copy(url))
+            return cfg
+        }
+        if !cancel.IsNull() && cancel.IsCancelled() return NoMailConfig()
+    }
+    const mxDomain = MxBase(domain, cancel)
+    if !mxDomain.IsNone() && !cells.IsText(mxDomain, domain) {
+        const cfg = Fetch(session, "https://autoconfig.thunderbird.net/v1.1/" + cells.OrEmpty(mxDomain), address, cancel)
+        if !cfg.IsNull() {
+            cfg.SetSource("mx:" + cells.OrEmpty(mxDomain))
+            return cfg
+        }
+    }
+    return NoMailConfig()
+}
+
+fn Fetch(session appcore.HttpSession, url String, address String, cancel streams.Cancellable) MailConfig {
+    var failure Option<values.Fault> = .None
+    while true {
+        const msg = appcore.NewHttpMessage("GET", url)
+        if msg.IsNull() return NoMailConfig()
+        const got = ReadBounded(session, msg, i64.From(1024 * 1024), 0, cancel) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const bytes = got.Clone()
+        if msg.StatusCode() != 200 return NoMailConfig()
+        return AutoconfigParse(BytesToString(bytes), address)
+    }
+    match failure {
+        Some(e): {
+            return NoMailConfig()
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn MxBase(domain String, cancel streams.Cancellable) Option<String> {
+    discard cancel
+    const records = appcore.LookupMailServers(domain) else { return .None }
+    var best u16 = 65535
+    var host = ""
+    for r in records.Items() {
+        if r.Preference < best {
+            best = r.Preference
+            host = strings.Copy(r.Host)
+        }
+    }
+    if host == "" return .None
+    const labels = cells.Split(values.Down(host), ".", 0)
+    if labels.Size() < 2 return .None
+    .Some(labels.At(labels.Size() - 2) + "." + labels.At(labels.Size() - 1))
+}

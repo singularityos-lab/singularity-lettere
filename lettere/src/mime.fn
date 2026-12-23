@@ -1,0 +1,1802 @@
+package lettere
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+struct addressData {
+    name String
+    email String
+}
+
+struct Address implements cells.Handle<Address> {
+    cell cells.Cell<addressData>
+
+    fn Clone(self) Address { Address { cell = self.cell.Clone() } }
+
+    fn Same(self, other Address) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data addressData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data addressData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Email(self) String { cells.Read(self.cell, fn(data addressData) String { strings.Copy(data.email) }) }
+
+    fn SetEmail(self, value String) void { self.cell.Edit(fn(&data addressData) void capture(value) { data.email = strings.Copy(value) }) }
+
+    fn Display(self) String {
+        return self.Name() if self.Name() != "" else self.Email()
+    }
+
+    fn ToHeader(self) String {
+        if self.Name() == "" return self.Email()
+        return EncodePhrase(self.Name()) + " <" + self.Email() + ">"
+    }
+
+    fn ToString(self) String {
+        if self.Name() == "" return self.Email()
+        return self.Name() + " <" + self.Email() + ">"
+    }
+}
+
+fn NoAddress() Address { Address { cell = cells.NullCell<addressData>() } }
+
+fn addressFields() addressData {
+
+    addressData {
+        name = ""
+        email = ""
+    }
+}
+
+fn freshAddress() Address {
+
+    Address { cell = cells.NewCell(addressFields()) }
+}
+
+fn NewAddress(name String, email String) Address {
+    const made = freshAddress()
+    made.SetName(strings.Copy(name))
+    made.SetEmail(strings.Copy(email))
+    made
+}
+
+struct headerFieldData {
+    name String
+    value String
+}
+
+struct HeaderField implements cells.Handle<HeaderField> {
+    cell cells.Cell<headerFieldData>
+
+    fn Clone(self) HeaderField { HeaderField { cell = self.cell.Clone() } }
+
+    fn Same(self, other HeaderField) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data headerFieldData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data headerFieldData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Value(self) String { cells.Read(self.cell, fn(data headerFieldData) String { strings.Copy(data.value) }) }
+
+    fn SetValue(self, value String) void { self.cell.Edit(fn(&data headerFieldData) void capture(value) { data.value = strings.Copy(value) }) }
+}
+
+fn NoHeaderField() HeaderField { HeaderField { cell = cells.NullCell<headerFieldData>() } }
+
+fn headerFieldFields() headerFieldData {
+
+    headerFieldData {
+        name = ""
+        value = ""
+    }
+}
+
+fn freshHeaderField() HeaderField {
+
+    HeaderField { cell = cells.NewCell(headerFieldFields()) }
+}
+
+fn NewHeaderField(name String, valueValue String) HeaderField {
+    const made = freshHeaderField()
+    made.SetName(strings.Copy(name))
+    made.SetValue(strings.Copy(valueValue))
+    made
+}
+
+struct mimePartData {
+    headers cells.List<HeaderField>
+    contentType String
+    typeParams cells.Map<String, String>
+    disposition String
+    dispositionParams cells.Map<String, String>
+    children cells.List<MimePart>
+    rawBody values.Octets
+    path String
+}
+
+struct MimePart implements cells.Handle<MimePart> {
+    cell cells.Cell<mimePartData>
+
+    fn Clone(self) MimePart { MimePart { cell = self.cell.Clone() } }
+
+    fn Same(self, other MimePart) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Headers(self) cells.List<HeaderField> { cells.Read(self.cell, fn(data mimePartData) cells.List<HeaderField> { data.headers.Clone() }) }
+
+    fn SetHeaders(self, value cells.List<HeaderField>) void { self.cell.Edit(fn(&data mimePartData) void capture(value) { data.headers = value.Clone() }) }
+
+    fn ContentType(self) String { cells.Read(self.cell, fn(data mimePartData) String { strings.Copy(data.contentType) }) }
+
+    fn SetContentType(self, value String) void { self.cell.Edit(fn(&data mimePartData) void capture(value) { data.contentType = strings.Copy(value) }) }
+
+    fn TypeParams(self) cells.Map<String, String> { cells.Read(self.cell, fn(data mimePartData) cells.Map<String, String> { data.typeParams.Clone() }) }
+
+    fn SetTypeParams(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data mimePartData) void capture(value) { data.typeParams = value.Clone() }) }
+
+    fn Disposition(self) String { cells.Read(self.cell, fn(data mimePartData) String { strings.Copy(data.disposition) }) }
+
+    fn SetDisposition(self, value String) void { self.cell.Edit(fn(&data mimePartData) void capture(value) { data.disposition = strings.Copy(value) }) }
+
+    fn DispositionParams(self) cells.Map<String, String> { cells.Read(self.cell, fn(data mimePartData) cells.Map<String, String> { data.dispositionParams.Clone() }) }
+
+    fn SetDispositionParams(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data mimePartData) void capture(value) { data.dispositionParams = value.Clone() }) }
+
+    fn Children(self) cells.List<MimePart> { cells.Read(self.cell, fn(data mimePartData) cells.List<MimePart> { data.children.Clone() }) }
+
+    fn SetChildren(self, value cells.List<MimePart>) void { self.cell.Edit(fn(&data mimePartData) void capture(value) { data.children = value.Clone() }) }
+
+    fn RawBody(self) values.Octets { cells.Read(self.cell, fn(data mimePartData) values.Octets { data.rawBody.Clone() }) }
+
+    fn SetRawBody(self, value values.Octets) void { self.cell.Edit(fn(&data mimePartData) void capture(value) { data.rawBody = value.Clone() }) }
+
+    fn Path(self) String { cells.Read(self.cell, fn(data mimePartData) String { strings.Copy(data.path) }) }
+
+    fn SetPath(self, value String) void { self.cell.Edit(fn(&data mimePartData) void capture(value) { data.path = strings.Copy(value) }) }
+
+    fn IsMultipart(self) bool {
+        return strings.StartsWith(self.ContentType(), "multipart/")
+    }
+
+    fn Charset(self) String {
+        return cells.OrEmpty(self.TypeParams().Get("charset") if self.TypeParams().Has("charset") else .Some(""))
+    }
+
+    fn Filename(self) String {
+        var f Option<String> = .Some("")
+        if self.DispositionParams().Has("filename") {
+            f = self.DispositionParams().Get("filename")
+        } else {
+            if self.TypeParams().Has("name") {
+                f = self.TypeParams().Get("name")
+            }
+        }
+        return cells.Strip(values.Replaced(values.Replaced(DecodeWords(cells.OrEmpty(f)), "/", "_"), "\\", "_"))
+    }
+
+    fn ContentId(self) String {
+        const v = self.Header("Content-ID")
+        if v.IsNone() return ""
+        return values.Replaced(values.Replaced(cells.Strip(cells.OrEmpty(v)), "<", ""), ">", "")
+    }
+
+    fn TransferEncoding(self) String {
+        const v = self.Header("Content-Transfer-Encoding")
+        return "" if v.IsNone() else values.Down(cells.Strip(cells.OrEmpty(v)))
+    }
+
+    fn IsAttachment(self) bool {
+        if self.IsMultipart() return false
+        if self.Disposition() == "attachment" return true
+        if self.ContentType() == "message/rfc822" return true
+        if strings.StartsWith(self.ContentType(), "text/") && self.Filename() == "" return false
+        if self.ContentType() == "text/plain" || self.ContentType() == "text/html" return self.Disposition() != "" && self.Filename() != ""
+        return true
+    }
+
+    fn Header(self, name String) Option<String> {
+        const key = values.Down(name)
+        for h in self.Headers().Items() {
+            if values.Down(h.Name()) == key return .Some(h.Value())
+        }
+        return .None
+    }
+
+    fn DecodedHeader(self, name String) String {
+        const v = self.Header(name)
+        return "" if v.IsNone() else cells.Strip(DecodeWords(cells.OrEmpty(v)))
+    }
+
+    fn Decoded(self) values.Octets {
+        const subject = self.TransferEncoding()
+        if subject == "base64" return DecodeBase64(self.RawBody())
+        if subject == "quoted-printable" return DecodeQp(self.RawBody(), false)
+        return self.RawBody().Copy()
+    }
+
+    fn Text(self) String {
+        return ToUtf8(self.Decoded(), self.Charset())
+    }
+
+    fn Walk(self, into cells.List<MimePart>) void {
+        into.Add(self.Clone())
+        for c in self.Children().Items() {
+            c.Walk(into)
+        }
+    }
+}
+
+fn NoMimePart() MimePart { MimePart { cell = cells.NullCell<mimePartData>() } }
+
+fn mimePartFields() mimePartData {
+
+    mimePartData {
+        headers = cells.Handles<HeaderField>()
+        contentType = "text/plain"
+        typeParams = cells.TextTable()
+        disposition = ""
+        dispositionParams = cells.TextTable()
+        children = cells.Handles<MimePart>()
+        rawBody = values.NewOctets(0)
+        path = ""
+    }
+}
+
+fn freshMimePart() MimePart {
+
+    MimePart { cell = cells.NewCell(mimePartFields()) }
+}
+
+fn NewMimePart() MimePart {
+    const made = freshMimePart()
+    made
+}
+
+struct attachmentData {
+    filename String
+    contentType String
+    contentId String
+    inline bool
+    data values.Octets
+}
+
+struct Attachment implements cells.Handle<Attachment> {
+    cell cells.Cell<attachmentData>
+
+    fn Clone(self) Attachment { Attachment { cell = self.cell.Clone() } }
+
+    fn Same(self, other Attachment) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Filename(self) String { cells.Read(self.cell, fn(data attachmentData) String { strings.Copy(data.filename) }) }
+
+    fn SetFilename(self, value String) void { self.cell.Edit(fn(&data attachmentData) void capture(value) { data.filename = strings.Copy(value) }) }
+
+    fn ContentType(self) String { cells.Read(self.cell, fn(data attachmentData) String { strings.Copy(data.contentType) }) }
+
+    fn SetContentType(self, value String) void { self.cell.Edit(fn(&data attachmentData) void capture(value) { data.contentType = strings.Copy(value) }) }
+
+    fn ContentId(self) String { cells.Read(self.cell, fn(data attachmentData) String { strings.Copy(data.contentId) }) }
+
+    fn SetContentId(self, value String) void { self.cell.Edit(fn(&data attachmentData) void capture(value) { data.contentId = strings.Copy(value) }) }
+
+    fn Inline(self) bool { cells.Read(self.cell, fn(data attachmentData) bool { data.inline }) }
+
+    fn SetInline(self, value bool) void { self.cell.Edit(fn(&data attachmentData) void capture(value) { data.inline = value }) }
+
+    fn Data(self) values.Octets { cells.Read(self.cell, fn(data attachmentData) values.Octets { data.data.Clone() }) }
+
+    fn SetData(self, value values.Octets) void { self.cell.Edit(fn(&data attachmentData) void capture(value) { data.data = value.Clone() }) }
+}
+
+fn NoAttachment() Attachment { Attachment { cell = cells.NullCell<attachmentData>() } }
+
+fn attachmentFields() attachmentData {
+
+    attachmentData {
+        filename = ""
+        contentType = ""
+        contentId = ""
+        inline = false
+        data = values.NoOctets()
+    }
+}
+
+fn freshAttachment() Attachment {
+
+    Attachment { cell = cells.NewCell(attachmentFields()) }
+}
+
+fn NewAttachment(filename String, contentType String, data values.Octets) Attachment {
+    const made = freshAttachment()
+    made.SetFilename(strings.Copy(filename))
+    made.SetContentType(strings.Copy(contentType))
+    made.SetData(data.Clone())
+    made
+}
+
+struct mimeMessageData {
+    root MimePart
+    textPlain String
+    textHtml String
+    attachments cells.List<Attachment>
+    inlineParts cells.Map<String, Attachment>
+}
+
+struct MimeMessage implements cells.Handle<MimeMessage> {
+    cell cells.Cell<mimeMessageData>
+
+    fn Clone(self) MimeMessage { MimeMessage { cell = self.cell.Clone() } }
+
+    fn Same(self, other MimeMessage) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Root(self) MimePart { cells.Read(self.cell, fn(data mimeMessageData) MimePart { data.root.Clone() }) }
+
+    fn SetRoot(self, value MimePart) void { self.cell.Edit(fn(&data mimeMessageData) void capture(value) { data.root = value.Clone() }) }
+
+    fn TextPlain(self) String { cells.Read(self.cell, fn(data mimeMessageData) String { strings.Copy(data.textPlain) }) }
+
+    fn SetTextPlain(self, value String) void { self.cell.Edit(fn(&data mimeMessageData) void capture(value) { data.textPlain = strings.Copy(value) }) }
+
+    fn TextHtml(self) String { cells.Read(self.cell, fn(data mimeMessageData) String { strings.Copy(data.textHtml) }) }
+
+    fn SetTextHtml(self, value String) void { self.cell.Edit(fn(&data mimeMessageData) void capture(value) { data.textHtml = strings.Copy(value) }) }
+
+    fn Attachments(self) cells.List<Attachment> { cells.Read(self.cell, fn(data mimeMessageData) cells.List<Attachment> { data.attachments.Clone() }) }
+
+    fn SetAttachments(self, value cells.List<Attachment>) void { self.cell.Edit(fn(&data mimeMessageData) void capture(value) { data.attachments = value.Clone() }) }
+
+    fn InlineParts(self) cells.Map<String, Attachment> { cells.Read(self.cell, fn(data mimeMessageData) cells.Map<String, Attachment> { data.inlineParts.Clone() }) }
+
+    fn SetInlineParts(self, value cells.Map<String, Attachment>) void { self.cell.Edit(fn(&data mimeMessageData) void capture(value) { data.inlineParts = value.Clone() }) }
+
+    fn Subject(self) String {
+        return self.Root().DecodedHeader("Subject")
+    }
+
+    fn MessageId(self) String {
+        return FirstId(cells.Or(self.Root().Header("Message-ID"), ""))
+    }
+
+    fn InReplyTo(self) String {
+        return FirstId(cells.Or(self.Root().Header("In-Reply-To"), ""))
+    }
+
+    fn References(self) String {
+        return cells.Join(" ", ParseIds(cells.Or(self.Root().Header("References"), "")))
+    }
+
+    fn From(self) cells.List<Address> {
+        return ParseAddresses(cells.Or(self.Root().Header("From"), ""))
+    }
+
+    fn To(self) cells.List<Address> {
+        return ParseAddresses(cells.Or(self.Root().Header("To"), ""))
+    }
+
+    fn Cc(self) cells.List<Address> {
+        return ParseAddresses(cells.Or(self.Root().Header("Cc"), ""))
+    }
+
+    fn ReplyTo(self) cells.List<Address> {
+        return ParseAddresses(cells.Or(self.Root().Header("Reply-To"), ""))
+    }
+
+    fn Date(self) platform.DateTime {
+        return ParseDate(cells.Or(self.Root().Header("Date"), ""))
+    }
+
+    fn Collect(self, part MimePart, inAlternative bool) void {
+        if part.IsMultipart() {
+            const alt = part.ContentType() == "multipart/alternative"
+            for c in part.Children().Items() {
+                self.Collect(c, alt || inAlternative)
+            }
+            return
+        }
+        if !part.IsAttachment() && part.ContentType() != "text/calendar" && part.ContentType() != "text/x-vcard" && part.ContentType() != "text/vcard" {
+            if part.ContentType() == "text/html" {
+                if self.TextHtml() == "" {
+                    self.SetTextHtml(part.Text())
+                } else {
+                    if !inAlternative {
+                        self.SetTextHtml(self.TextHtml() + ("<hr>" + part.Text()))
+                    }
+                }
+                return
+            }
+            if part.ContentType() == "text/plain" || strings.StartsWith(part.ContentType(), "text/") {
+                if self.TextPlain() == "" {
+                    self.SetTextPlain(part.Text())
+                } else {
+                    if !inAlternative {
+                        self.SetTextPlain(self.TextPlain() + ("\n\n" + part.Text()))
+                    }
+                }
+                return
+            }
+        }
+        var name = part.Filename()
+        if name == "" {
+            if part.ContentType() == "text/calendar" {
+                name = "invite.ics"
+            } else {
+                if part.ContentType() == "message/rfc822" {
+                    name = part.DecodedHeader("Subject") + ".eml"
+                } else {
+                    name = i18n.TrIn("singularity-lettere", "Attachment")
+                }
+            }
+            if name == ".eml" {
+                name = "message.eml"
+            }
+        }
+        const a = NewAttachment(name, part.ContentType(), part.Decoded())
+        a.SetContentId(part.ContentId())
+        a.SetInline(part.Disposition() == "inline" || part.Disposition() == "" && a.ContentId() != "")
+        if a.ContentId() != "" {
+            self.InlineParts().Set(a.ContentId(), a.Clone())
+        }
+        if !(a.Inline() && a.ContentId() != "" && strings.StartsWith(part.ContentType(), "image/")) {
+            self.Attachments().Add(a.Clone())
+        }
+    }
+
+    fn BodyText(self) String {
+        if cells.Strip(self.TextPlain()) != "" return self.TextPlain()
+        if self.TextHtml() != "" return ToText(self.TextHtml())
+        return ""
+    }
+
+    fn HasRemoteContent(self) bool {
+        return self.TextHtml() != "" && HasRemote(self.TextHtml())
+    }
+}
+
+fn NoMimeMessage() MimeMessage { MimeMessage { cell = cells.NullCell<mimeMessageData>() } }
+
+fn mimeMessageFields() mimeMessageData {
+
+    mimeMessageData {
+        root = NoMimePart()
+        textPlain = ""
+        textHtml = ""
+        attachments = cells.Handles<Attachment>()
+        inlineParts = cells.TextMap<Attachment>(fn(value Attachment) Attachment { value.Clone() })
+    }
+}
+
+fn freshMimeMessage() MimeMessage {
+
+    MimeMessage { cell = cells.NewCell(mimeMessageFields()) }
+}
+
+fn NewMimeMessage(data values.Octets) MimeMessage {
+    const made = freshMimeMessage()
+    made.SetRoot(ParsePart(data, "1", 0))
+    made.Collect(made.Root(), false)
+    made
+}
+
+fn NewMimeMessageFromBytes(data values.Octets) MimeMessage {
+    const made = freshMimeMessage()
+    const data2 = data.Clone()
+    made.SetRoot(ParsePart(data2, "1", 0))
+    made.Collect(made.Root(), false)
+    made
+}
+
+struct outgoingAttachmentData {
+    filename String
+    contentType String
+    data values.Octets
+    contentId String
+    method String
+}
+
+struct OutgoingAttachment implements cells.Handle<OutgoingAttachment> {
+    cell cells.Cell<outgoingAttachmentData>
+
+    fn Clone(self) OutgoingAttachment { OutgoingAttachment { cell = self.cell.Clone() } }
+
+    fn Same(self, other OutgoingAttachment) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Filename(self) String { cells.Read(self.cell, fn(data outgoingAttachmentData) String { strings.Copy(data.filename) }) }
+
+    fn SetFilename(self, value String) void { self.cell.Edit(fn(&data outgoingAttachmentData) void capture(value) { data.filename = strings.Copy(value) }) }
+
+    fn ContentType(self) String { cells.Read(self.cell, fn(data outgoingAttachmentData) String { strings.Copy(data.contentType) }) }
+
+    fn SetContentType(self, value String) void { self.cell.Edit(fn(&data outgoingAttachmentData) void capture(value) { data.contentType = strings.Copy(value) }) }
+
+    fn Data(self) values.Octets { cells.Read(self.cell, fn(data outgoingAttachmentData) values.Octets { data.data.Clone() }) }
+
+    fn SetData(self, value values.Octets) void { self.cell.Edit(fn(&data outgoingAttachmentData) void capture(value) { data.data = value.Clone() }) }
+
+    fn ContentId(self) String { cells.Read(self.cell, fn(data outgoingAttachmentData) String { strings.Copy(data.contentId) }) }
+
+    fn SetContentId(self, value String) void { self.cell.Edit(fn(&data outgoingAttachmentData) void capture(value) { data.contentId = strings.Copy(value) }) }
+
+    fn Method(self) String { cells.Read(self.cell, fn(data outgoingAttachmentData) String { strings.Copy(data.method) }) }
+
+    fn SetMethod(self, value String) void { self.cell.Edit(fn(&data outgoingAttachmentData) void capture(value) { data.method = strings.Copy(value) }) }
+}
+
+fn NoOutgoingAttachment() OutgoingAttachment { OutgoingAttachment { cell = cells.NullCell<outgoingAttachmentData>() } }
+
+fn outgoingAttachmentFields() outgoingAttachmentData {
+
+    outgoingAttachmentData {
+        filename = ""
+        contentType = ""
+        data = values.NoOctets()
+        contentId = ""
+        method = ""
+    }
+}
+
+fn freshOutgoingAttachment() OutgoingAttachment {
+
+    OutgoingAttachment { cell = cells.NewCell(outgoingAttachmentFields()) }
+}
+
+fn NewOutgoingAttachment(filename String, contentType String, data values.Octets) OutgoingAttachment {
+    const made = freshOutgoingAttachment()
+    made.SetFilename(strings.Copy(filename))
+    made.SetContentType(strings.Copy(contentType))
+    made.SetData(data.Clone())
+    made
+}
+
+struct messageBuilderData {
+    to cells.List<Address>
+    cc cells.List<Address>
+    bcc cells.List<Address>
+    replyTo cells.List<Address>
+    attachments cells.List<OutgoingAttachment>
+    inlineImages cells.List<OutgoingAttachment>
+    extraHeaders cells.List<HeaderField>
+    bodyOverride values.Octets
+    from Address
+    subject String
+    text String
+    html Option<String>
+    inReplyTo String
+    references String
+    messageId String
+    date platform.DateTime
+    importance i32
+    requestReceipt bool
+}
+
+struct MessageBuilder implements cells.Handle<MessageBuilder> {
+    cell cells.Cell<messageBuilderData>
+
+    fn Clone(self) MessageBuilder { MessageBuilder { cell = self.cell.Clone() } }
+
+    fn Same(self, other MessageBuilder) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn To(self) cells.List<Address> { cells.Read(self.cell, fn(data messageBuilderData) cells.List<Address> { data.to.Clone() }) }
+
+    fn SetTo(self, value cells.List<Address>) void { self.cell.Edit(fn(&data messageBuilderData) void capture(value) { data.to = value.Clone() }) }
+
+    fn Cc(self) cells.List<Address> { cells.Read(self.cell, fn(data messageBuilderData) cells.List<Address> { data.cc.Clone() }) }
+
+    fn SetCc(self, value cells.List<Address>) void { self.cell.Edit(fn(&data messageBuilderData) void capture(value) { data.cc = value.Clone() }) }
+
+    fn Bcc(self) cells.List<Address> { cells.Read(self.cell, fn(data messageBuilderData) cells.List<Address> { data.bcc.Clone() }) }
+
+    fn SetBcc(self, value cells.List<Address>) void { self.cell.Edit(fn(&data messageBuilderData) void capture(value) { data.bcc = value.Clone() }) }
+
+    fn ReplyTo(self) cells.List<Address> { cells.Read(self.cell, fn(data messageBuilderData) cells.List<Address> { data.replyTo.Clone() }) }
+
+    fn SetReplyTo(self, value cells.List<Address>) void { self.cell.Edit(fn(&data messageBuilderData) void capture(value) { data.replyTo = value.Clone() }) }
+
+    fn Attachments(self) cells.List<OutgoingAttachment> { cells.Read(self.cell, fn(data messageBuilderData) cells.List<OutgoingAttachment> { data.attachments.Clone() }) }
+
+    fn SetAttachments(self, value cells.List<OutgoingAttachment>) void { self.cell.Edit(fn(&data messageBuilderData) void capture(value) { data.attachments = value.Clone() }) }
+
+    fn InlineImages(self) cells.List<OutgoingAttachment> { cells.Read(self.cell, fn(data messageBuilderData) cells.List<OutgoingAttachment> { data.inlineImages.Clone() }) }
+
+    fn SetInlineImages(self, value cells.List<OutgoingAttachment>) void { self.cell.Edit(fn(&data messageBuilderData) void capture(value) { data.inlineImages = value.Clone() }) }
+
+    fn ExtraHeaders(self) cells.List<HeaderField> { cells.Read(self.cell, fn(data messageBuilderData) cells.List<HeaderField> { data.extraHeaders.Clone() }) }
+
+    fn SetExtraHeaders(self, value cells.List<HeaderField>) void { self.cell.Edit(fn(&data messageBuilderData) void capture(value) { data.extraHeaders = value.Clone() }) }
+
+    fn BodyOverride(self) values.Octets { cells.Read(self.cell, fn(data messageBuilderData) values.Octets { data.bodyOverride.Clone() }) }
+
+    fn SetBodyOverride(self, value values.Octets) void { self.cell.Edit(fn(&data messageBuilderData) void capture(value) { data.bodyOverride = value.Clone() }) }
+
+    fn From(self) Address { cells.Read(self.cell, fn(data messageBuilderData) Address { data.from.Clone() }) }
+
+    fn SetFrom(self, value Address) void { self.cell.Edit(fn(&data messageBuilderData) void capture(value) { data.from = value.Clone() }) }
+
+    fn Subject(self) String { cells.Read(self.cell, fn(data messageBuilderData) String { strings.Copy(data.subject) }) }
+
+    fn SetSubject(self, value String) void { self.cell.Edit(fn(&data messageBuilderData) void capture(value) { data.subject = strings.Copy(value) }) }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data messageBuilderData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data messageBuilderData) void capture(value) { data.text = strings.Copy(value) }) }
+
+    fn Html(self) Option<String> { cells.Read(self.cell, fn(data messageBuilderData) Option<String> { cells.CopyOption(data.html) }) }
+
+    fn SetHtml(self, value Option<String>) void { self.cell.Edit(fn(&data messageBuilderData) void capture(value) { data.html = cells.CopyOption(value) }) }
+
+    fn InReplyTo(self) String { cells.Read(self.cell, fn(data messageBuilderData) String { strings.Copy(data.inReplyTo) }) }
+
+    fn SetInReplyTo(self, value String) void { self.cell.Edit(fn(&data messageBuilderData) void capture(value) { data.inReplyTo = strings.Copy(value) }) }
+
+    fn References(self) String { cells.Read(self.cell, fn(data messageBuilderData) String { strings.Copy(data.references) }) }
+
+    fn SetReferences(self, value String) void { self.cell.Edit(fn(&data messageBuilderData) void capture(value) { data.references = strings.Copy(value) }) }
+
+    fn MessageId(self) String { cells.Read(self.cell, fn(data messageBuilderData) String { strings.Copy(data.messageId) }) }
+
+    fn SetMessageId(self, value String) void { self.cell.Edit(fn(&data messageBuilderData) void capture(value) { data.messageId = strings.Copy(value) }) }
+
+    fn Date(self) platform.DateTime { cells.Read(self.cell, fn(data messageBuilderData) platform.DateTime { data.date.Clone() }) }
+
+    fn SetDate(self, value platform.DateTime) void { self.cell.Edit(fn(&data messageBuilderData) void capture(value) { data.date = value.Clone() }) }
+
+    fn Importance(self) i32 { cells.Read(self.cell, fn(data messageBuilderData) i32 { data.importance }) }
+
+    fn SetImportance(self, value i32) void { self.cell.Edit(fn(&data messageBuilderData) void capture(value) { data.importance = value }) }
+
+    fn RequestReceipt(self) bool { cells.Read(self.cell, fn(data messageBuilderData) bool { data.requestReceipt }) }
+
+    fn SetRequestReceipt(self, value bool) void { self.cell.Edit(fn(&data messageBuilderData) void capture(value) { data.requestReceipt = value }) }
+
+    fn Boundary(self) String {
+        return "=_lettere_" + values.Replaced(values.NewUuid(), "-", "")
+    }
+
+    fn Header(self, sb cells.Writer, name String, valueValue String) void {
+        sb.Append(name)
+        sb.Append(": ")
+        sb.Append(valueValue)
+        sb.Append("\r\n")
+    }
+
+    fn TextPart(self, mime String, body String) String {
+        const sb = cells.NewWriter()
+        self.Header(sb, "Content-Type", mime + "; charset=utf-8")
+        self.Header(sb, "Content-Transfer-Encoding", "quoted-printable")
+        sb.Append("\r\n")
+        sb.Append(EncodeQp(body))
+        sb.Append("\r\n")
+        return sb.Text()
+    }
+
+    fn HtmlPart(self) String {
+        if self.InlineImages().Size() == 0 return self.TextPart("text/html", cells.OrEmpty(self.Html()))
+        const b = self.Boundary()
+        const sb = cells.NewWriter()
+        self.Header(sb, "Content-Type", "multipart/related; type=\"text/html\"; boundary=\"" + b + "\"")
+        sb.Append("\r\n")
+        sb.Append("--" + b + "\r\n")
+        sb.Append(self.TextPart("text/html", cells.OrEmpty(self.Html())))
+        for img in self.InlineImages().Items() {
+            sb.Append("--" + b + "\r\n")
+            self.Header(sb, "Content-Type", img.ContentType() if img.ContentType() != "" else "application/octet-stream")
+            self.Header(sb, "Content-ID", "<" + img.ContentId() + ">")
+            self.Header(sb, "Content-Disposition", "inline; " + MessageBuilderFilenameParam(img.Filename(), "filename"))
+            self.Header(sb, "Content-Transfer-Encoding", "base64")
+            sb.Append("\r\n")
+            sb.Append(EncodeBase64Lines(img.Data(), 76))
+        }
+        sb.Append("--" + b + "--\r\n")
+        return sb.Text()
+    }
+
+    fn BodyPart(self) String {
+        if self.Html().IsNone() return self.TextPart("text/plain", self.Text())
+        const b = self.Boundary()
+        const sb = cells.NewWriter()
+        self.Header(sb, "Content-Type", "multipart/alternative; boundary=\"" + b + "\"")
+        sb.Append("\r\n")
+        sb.Append("--" + b + "\r\n")
+        sb.Append(self.TextPart("text/plain", self.Text()))
+        sb.Append("--" + b + "\r\n")
+        sb.Append(self.HtmlPart())
+        sb.Append("--" + b + "--\r\n")
+        return sb.Text()
+    }
+
+    fn Entity(self) String {
+        if self.Attachments().Size() == 0 return self.BodyPart()
+        const b = self.Boundary()
+        const sb = cells.NewWriter()
+        self.Header(sb, "Content-Type", "multipart/mixed; boundary=\"" + b + "\"")
+        sb.Append("\r\n")
+        sb.Append("--" + b + "\r\n")
+        sb.Append(self.BodyPart())
+        for a in self.Attachments().Items() {
+            sb.Append("--" + b + "\r\n")
+            sb.Append(MessageBuilderAttachmentPart(a))
+        }
+        sb.Append("--" + b + "--\r\n")
+        return sb.Text()
+    }
+
+    fn Headers(self, includeBcc bool) String {
+        const sb = cells.NewWriter()
+        if self.Date().IsNull() {
+            self.SetDate(platform.DateTimeNowLocal())
+        }
+        if self.MessageId() == "" {
+            self.SetMessageId(NewMessageId(self.From().Email()))
+        }
+        self.Header(sb, "Date", FormatDate(self.Date()))
+        self.Header(sb, "From", self.From().ToHeader())
+        if self.ReplyTo().Size() > 0 {
+            self.Header(sb, "Reply-To", FormatAddresses(self.ReplyTo()))
+        }
+        if self.To().Size() > 0 {
+            self.Header(sb, "To", FormatAddresses(self.To()))
+        }
+        if self.Cc().Size() > 0 {
+            self.Header(sb, "Cc", FormatAddresses(self.Cc()))
+        }
+        if includeBcc && self.Bcc().Size() > 0 {
+            self.Header(sb, "Bcc", FormatAddresses(self.Bcc()))
+        }
+        self.Header(sb, "Subject", EncodeWords(self.Subject()))
+        self.Header(sb, "Message-ID", "<" + self.MessageId() + ">")
+        if self.InReplyTo() != "" {
+            self.Header(sb, "In-Reply-To", "<" + self.InReplyTo() + ">")
+        }
+        if self.References() != "" {
+            const refs = cells.Texts()
+            for r in cells.Split(self.References(), " ", 0).Items() {
+                if cells.Strip(r) != "" {
+                    refs.Add("<" + cells.Strip(r) + ">")
+                }
+            }
+            self.Header(sb, "References", cells.Join("\r\n ", refs.Copy()))
+        }
+        if self.Importance() > 0 {
+            self.Header(sb, "Importance", "high")
+            self.Header(sb, "X-Priority", "1 (Highest)")
+        } else {
+            if self.Importance() < 0 {
+                self.Header(sb, "Importance", "low")
+                self.Header(sb, "X-Priority", "5 (Lowest)")
+            }
+        }
+        if self.RequestReceipt() {
+            self.Header(sb, "Disposition-Notification-To", self.From().ToHeader())
+        }
+        for h in self.ExtraHeaders().Items() {
+            self.Header(sb, h.Name(), h.Value())
+        }
+        self.Header(sb, "MIME-Version", "1.0")
+        return sb.Text()
+    }
+
+    fn Build(self, includeBcc bool) values.Octets {
+        const b = values.NewOctets(0)
+        b.AddAll(values.OctetsOfText(self.Headers(includeBcc)))
+        if !self.BodyOverride().IsNull() {
+            b.AddAll(self.BodyOverride())
+        } else {
+            b.AddAll(values.OctetsOfText(self.Entity()))
+        }
+        return b.Clone()
+    }
+
+    fn Recipients(self) cells.List<String> {
+        const list = cells.Texts()
+        for a in self.To().Items() {
+            if !list.Contains(a.Email()) {
+                list.Add(a.Email())
+            }
+        }
+        for a2 in self.Cc().Items() {
+            if !list.Contains(a2.Email()) {
+                list.Add(a2.Email())
+            }
+        }
+        for a3 in self.Bcc().Items() {
+            if !list.Contains(a3.Email()) {
+                list.Add(a3.Email())
+            }
+        }
+        return list
+    }
+}
+
+fn NoMessageBuilder() MessageBuilder { MessageBuilder { cell = cells.NullCell<messageBuilderData>() } }
+
+fn messageBuilderFields() messageBuilderData {
+
+    messageBuilderData {
+        to = cells.Handles<Address>()
+        cc = cells.Handles<Address>()
+        bcc = cells.Handles<Address>()
+        replyTo = cells.Handles<Address>()
+        attachments = cells.Handles<OutgoingAttachment>()
+        inlineImages = cells.Handles<OutgoingAttachment>()
+        extraHeaders = cells.Handles<HeaderField>()
+        bodyOverride = values.NoOctets()
+        from = NoAddress()
+        subject = ""
+        text = ""
+        html = .None
+        inReplyTo = ""
+        references = ""
+        messageId = ""
+        date = platform.NoDateTime()
+        importance = 0
+        requestReceipt = false
+    }
+}
+
+fn freshMessageBuilder() MessageBuilder {
+
+    MessageBuilder { cell = cells.NewCell(messageBuilderFields()) }
+}
+
+fn NewMessageBuilder() MessageBuilder {
+    const made = freshMessageBuilder()
+    made
+}
+
+fn MessageBuilderFilenameParam(name String, key String) String {
+    var ascii = true
+    for i in range(0, cells.Length(name), 1) {
+        if i32.From(values.SmallOfU8(cells.ByteAt(name, i))) > 127 || cells.ByteAt(name, i) == 34 {
+            ascii = false
+        }
+    }
+    if ascii return key + "=\"" + name + "\""
+    const sb = cells.NewWriterWith(key + "*=utf-8''")
+    for b in values.OctetsOfText(name).Items() {
+        if i32.From(b) >= 97 && i32.From(b) <= 122 || i32.From(b) >= 65 && i32.From(b) <= 90 || i32.From(b) >= 48 && i32.From(b) <= 57 || i32.From(b) == 46 || i32.From(b) == 45 || i32.From(b) == 95 {
+            sb.Append(values.ByteText(b))
+        } else {
+            sb.Append("%" + values.HexUpper(u64.From(b), 2))
+        }
+    }
+    return sb.Text()
+}
+
+fn MessageBuilderAttachmentPart(a OutgoingAttachment) String {
+    const sb = cells.NewWriter()
+    const ct = a.ContentType() if a.ContentType() != "" else "application/octet-stream"
+    if ct == "message/rfc822" {
+        sb.Append("Content-Type: message/rfc822\r\n")
+        sb.Append("Content-Disposition: attachment; " + MessageBuilderFilenameParam(a.Filename(), "filename") + "\r\n\r\n")
+        const raw = values.Replaced(values.Replaced(BytesToString(a.Data()), "\r\n", "\n"), "\n", "\r\n")
+        sb.Append(raw)
+        if !strings.EndsWith(raw, "\r\n") {
+            sb.Append("\r\n")
+        }
+        return sb.Text()
+    }
+    if strings.StartsWith(ct, "text/calendar") {
+        sb.Append("Content-Type: " + ct + ("" if strings.Contains(ct, "charset") else "; charset=utf-8") + "\r\n")
+        if a.Method() == "" {
+            sb.Append("Content-Disposition: attachment; " + MessageBuilderFilenameParam(a.Filename(), "filename") + "\r\n")
+        }
+    } else {
+        sb.Append("Content-Type: " + ct + "; " + MessageBuilderFilenameParam(a.Filename(), "name") + "\r\n")
+        sb.Append("Content-Disposition: attachment; " + MessageBuilderFilenameParam(a.Filename(), "filename") + "\r\n")
+    }
+    sb.Append("Content-Transfer-Encoding: base64\r\n\r\n")
+    sb.Append(EncodeBase64Lines(a.Data(), 76))
+    return sb.Text()
+}
+
+@threadlocal
+var monthsKept cells.List<String> = cells.TextsOf(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"])
+
+fn Months() cells.List<String> { monthsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn Latin1ToUtf8(data values.Octets) String {
+    const sb = cells.NewWriter()
+    for b in data.Items() {
+        sb.AppendChar(u32.From(b))
+    }
+    return sb.Text()
+}
+
+fn BytesToString(data values.Octets) String {
+    const sb = cells.NewWriter()
+    sb.Append(cells.Substring(data.Text(), 0, data.Size()))
+    const s = sb.Text()
+    if values.IsUtf8(s) return s
+    return Latin1ToUtf8(data)
+}
+
+fn NormalizeCharset(cs String) String {
+    const c = values.Replaced(values.Down(cells.Strip(cs)), "\"", "")
+    if c == "" || c == "us-ascii" || c == "ascii" || c == "utf8" || c == "unicode-1-1-utf-8" return "utf-8"
+    if c == "iso-8859-1" || c == "latin1" || c == "iso8859-1" || c == "iso_8859-1" return "windows-1252"
+    if c == "ks_c_5601-1987" return "cp949"
+    if c == "gb2312" return "gb18030"
+    if c == "x-sjis" return "shift_jis"
+    return c
+}
+
+fn ToUtf8(data values.Octets, charset String) String {
+    const cs = NormalizeCharset(charset)
+    if cs == "utf-8" {
+        const sb = cells.NewWriter()
+        sb.Append(cells.Substring(data.Text(), 0, data.Size()))
+        const s = sb.Text()
+        if values.IsUtf8(s) return s
+        return values.ValidText(s)
+    }
+    var failure Option<values.Fault> = .None
+    while true {
+        var read u64 = 0
+        var written u64 = 0
+        const got = platform.Convert(data, "UTF-8", cs) else fault {
+            failure = .Some(fault)
+            break
+        }
+        read = values.UlongOfI32(got.Size())
+        written = values.UlongOfI32(got.Size())
+        const converted = got.Text()
+        if values.IsUtf8(converted) return converted
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("GLib.ConvertError") {
+            } else {
+            }
+        }
+        None: {}
+    }
+    return BytesToString(data)
+}
+
+fn Hexval(c u8) i32 {
+    if i32.From(c) >= 48 && i32.From(c) <= 57 return i32.From(c) - 48
+    if i32.From(c) >= 65 && i32.From(c) <= 70 return i32.From(c) - 65 + 10
+    if i32.From(c) >= 97 && i32.From(c) <= 102 return i32.From(c) - 97 + 10
+    return -1
+}
+
+fn DecodeQp(data values.Octets, headerMode bool) values.Octets {
+    const outBuf = values.NewOctets(0)
+    const n = data.Size()
+    var i = 0
+    while i < n {
+        const c = data.At(i)
+        if i32.From(c) == 61 {
+            if i + 2 < n && Hexval(data.At(i + 1)) >= 0 && Hexval(data.At(i + 2)) >= 0 {
+                const v = values.ByteOfI32(Hexval(data.At(i + 1)) * 16 + Hexval(data.At(i + 2)))
+                outBuf.AddAll(values.OctetsOfInts([i32.From(v)]))
+                i += 3
+                continue
+            }
+            var j = i + 1
+            while j < n && (i32.From(data.At(j)) == 32 || i32.From(data.At(j)) == 9) {
+                j += 1
+            }
+            if j < n && i32.From(data.At(j)) == 13 {
+                j += 1
+            }
+            if j < n && i32.From(data.At(j)) == 10 {
+                i = j + 1
+                continue
+            }
+            if j >= n {
+                i = n
+                continue
+            }
+            outBuf.AddAll(values.OctetsOfInts([i32.From(c)]))
+            i += 1
+            continue
+        }
+        if headerMode && i32.From(c) == 95 {
+            outBuf.AddAll(values.OctetsOfInts([32]))
+            i += 1
+            continue
+        }
+        outBuf.AddAll(values.OctetsOfInts([i32.From(c)]))
+        i += 1
+    }
+    return outBuf.Clone()
+}
+
+fn DecodeBase64(data values.Octets) values.Octets {
+    const sb = cells.NewWriter()
+    for c in data.Items() {
+        if i32.From(c) >= 65 && i32.From(c) <= 90 || i32.From(c) >= 97 && i32.From(c) <= 122 || i32.From(c) >= 48 && i32.From(c) <= 57 || i32.From(c) == 43 || i32.From(c) == 47 {
+            sb.Append(values.ByteText(c))
+        }
+    }
+    while sb.Len() % 4 != 0 {
+        sb.AppendChar(61)
+    }
+    if sb.Len() == 0 return values.NewOctets(0)
+    return values.DecodeBase64(sb.Text())
+}
+
+fn EncodeBase64Lines(data values.Octets, width i32) String {
+    const b = values.EncodeBase64(data)
+    const n = cells.Length(b)
+    const sb = cells.NewWriter()
+    var i = 0
+    while i < n {
+        sb.Append(cells.Substring(cells.Substring(b, i, -1), 0, numeric.MinInt(width, n - i)))
+        sb.Append("\r\n")
+        i += width
+    }
+    return sb.Text()
+}
+
+fn EncodeQp(text String) String {
+    const sb = cells.NewWriter()
+    const norm = values.Replaced(values.Replaced(text, "\r\n", "\n"), "\r", "\n")
+    const lines = cells.Split(norm, "\n", 0)
+    for li in range(0, lines.Size(), 1) {
+        const line = lines.At(li)
+        const bytes = values.OctetsOfText(line)
+        var colValue = 0
+        for i in range(0, bytes.Size(), 1) {
+            const c = bytes.At(i)
+            var piece Option<String> = .None
+            const last = i == bytes.Size() - 1
+            if i32.From(c) >= 33 && i32.From(c) <= 126 && i32.From(c) != 61 || (i32.From(c) == 32 || i32.From(c) == 9) && !last {
+                piece = .Some(format.U8(c))
+            } else {
+                piece = .Some("=" + values.HexUpper(u64.From(c), 2))
+            }
+            if colValue + cells.Length(cells.OrEmpty(piece)) > 75 {
+                sb.Append("=\r\n")
+                colValue = 0
+            }
+            sb.Append(cells.OrEmpty(piece))
+            colValue += cells.Length(cells.OrEmpty(piece))
+        }
+        if li < lines.Size() - 1 {
+            sb.Append("\r\n")
+        }
+    }
+    return sb.Text()
+}
+
+fn IsAscii(s String) bool {
+    for i in range(0, cells.Length(s), 1) {
+        if i32.From(values.SmallOfU8(cells.ByteAt(s, i))) > 127 return false
+    }
+    return true
+}
+
+fn EncodeWords(text String) String {
+    if IsAscii(text) && !strings.Contains(text, "=?") return strings.Copy(text)
+    const sb = cells.NewWriter()
+    const chunk = cells.NewWriter()
+    var ch u32 = 0
+    var idx = 0
+    while cells.NextChar(text, &idx, &ch) {
+        const s = cells.CharText(ch)
+        if chunk.Len() + cells.Length(s) > 45 {
+            if sb.Len() > 0 {
+                sb.Append("\r\n ")
+            }
+            sb.Append("=?UTF-8?B?" + values.EncodeBase64(values.OctetsOfText(chunk.Text())) + "?=")
+            chunk.Truncate(0)
+        }
+        chunk.Append(s)
+    }
+    if chunk.Len() > 0 {
+        if sb.Len() > 0 {
+            sb.Append("\r\n ")
+        }
+        sb.Append("=?UTF-8?B?" + values.EncodeBase64(values.OctetsOfText(chunk.Text())) + "?=")
+    }
+    return sb.Text()
+}
+
+fn EncodePhrase(name String) String {
+    if !IsAscii(name) return EncodeWords(name)
+    var special = false
+    for i in range(0, cells.Length(name), 1) {
+        if cells.IndexOfChar("()<>[]:;@\\,.\"", values.UintOfI8(values.SmallOfU8(cells.ByteAt(name, i))), 0) >= 0 {
+            special = true
+            break
+        }
+    }
+    if !special return strings.Copy(name)
+    return "\"" + values.Replaced(values.Replaced(name, "\\", "\\\\"), "\"", "\\\"") + "\""
+}
+
+fn DecodeWords(input String) String {
+    if !strings.Contains(input, "=?") return Unfold(input)
+    const s = Unfold(input)
+    const sb = cells.NewWriter()
+    var pos = 0
+    var flushed = 0
+    const len = cells.Length(s)
+    var pendingCharset = ""
+    const pending = values.NewOctets(0)
+    var lastEnd = -1
+    while pos < len {
+        const start = cells.IndexOf(s, "=?", pos)
+        if start < 0 break
+        const q1 = cells.IndexOfChar(s, 63, start + 2)
+        if q1 < 0 break
+        if q1 + 2 >= len || cells.ByteAt(s, q1 + 2) != 63 {
+            pos = start + 2
+            continue
+        }
+        const enc = values.ByteOfU32(values.UpperChar(values.UintOfI8(values.SmallOfU8(cells.ByteAt(s, q1 + 1)))))
+        if enc != 66 && enc != 81 {
+            pos = start + 2
+            continue
+        }
+        const end = cells.IndexOf(s, "?=", q1 + 3)
+        if end < 0 break
+        var charset = cells.Substring(s, start + 2, q1 - start - 2)
+        const star = cells.IndexOfChar(charset, 42, 0)
+        if star >= 0 {
+            charset = cells.Substring(charset, 0, star)
+        }
+        const payload = cells.Substring(s, q1 + 3, end - q1 - 3)
+        const between = cells.Substring(s, flushed, start - flushed)
+        const adjacent = lastEnd >= 0 && lastEnd == flushed && cells.Strip(between) == ""
+        if !adjacent || NormalizeCharset(charset) != NormalizeCharset(pendingCharset) {
+            if pending.Size() > 0 {
+                sb.Append(ToUtf8(pending, pendingCharset))
+                pending.Resize(0)
+            }
+            if !adjacent {
+                sb.Append(between)
+            }
+        }
+        pendingCharset = strings.Copy(charset)
+        if enc == 66 {
+            pending.AddAll(DecodeBase64(values.OctetsOfText(payload)))
+        } else {
+            pending.AddAll(DecodeQp(values.OctetsOfText(payload), true))
+        }
+        pos = end + 2
+        flushed = pos
+        lastEnd = pos
+    }
+    if pending.Size() > 0 {
+        sb.Append(ToUtf8(pending, pendingCharset))
+    }
+    if flushed < len {
+        sb.Append(cells.Substring(s, flushed, -1))
+    }
+    return sb.Text()
+}
+
+fn Unfold(v String) String {
+    if !strings.Contains(v, "\n") return strings.Copy(v)
+    const sb = cells.NewWriter()
+    const lines = cells.Split(values.Replaced(v, "\r\n", "\n"), "\n", 0)
+    for i in range(0, lines.Size(), 1) {
+        var l = lines.At(i)
+        if i > 0 {
+            l = cells.Chug(l)
+            sb.AppendChar(32)
+        }
+        sb.Append(l)
+    }
+    return sb.Text()
+}
+
+fn FindBytes(hay values.Octets, needle values.Octets, from i32) i32 {
+    const n = hay.Size() - needle.Size()
+    for i in range(from, n + 1, 1) {
+        var ok = true
+        for j in range(0, needle.Size(), 1) {
+            if i32.From(hay.At(i + j)) != i32.From(needle.At(j)) {
+                ok = false
+                break
+            }
+        }
+        if ok return i
+    }
+    return -1
+}
+
+fn HeaderEnd(data values.Octets, &bodyStart i32) i32 {
+    const n = data.Size()
+    if n > 0 && (i32.From(data.At(0)) == 10 || n > 1 && i32.From(data.At(0)) == 13 && i32.From(data.At(1)) == 10) {
+        bodyStart = 1 if i32.From(data.At(0)) == 10 else 2
+        return 0
+    }
+    for i in range(0, n, 1) {
+        if i32.From(data.At(i)) != 10 continue
+        if i + 1 < n && i32.From(data.At(i + 1)) == 10 {
+            bodyStart = i + 2
+            return i + 1
+        }
+        if i + 2 < n && i32.From(data.At(i + 1)) == 13 && i32.From(data.At(i + 2)) == 10 {
+            bodyStart = i + 3
+            return i + 1
+        }
+    }
+    bodyStart = n
+    return n
+}
+
+fn ParseHeaders(block String) cells.List<HeaderField> {
+    const list = cells.Handles<HeaderField>()
+    const lines = cells.Split(values.Replaced(block, "\r\n", "\n"), "\n", 0)
+    var current = NoHeaderField()
+    for line in lines.Items() {
+        if line == "" continue
+        if (cells.ByteAt(line, 0) == 32 || cells.ByteAt(line, 0) == 9) && !current.IsNull() {
+            current.SetValue(current.Value() + ("\n" + line))
+            continue
+        }
+        const colon = cells.IndexOfChar(line, 58, 0)
+        if colon <= 0 continue
+        current = NewHeaderField(cells.Strip(cells.Substring(line, 0, colon)), cells.Chug(cells.Substring(line, colon + 1, -1)))
+        list.Add(current.Clone())
+    }
+    return list
+}
+
+fn ParseParams(valueValue String, &mainValue String, params cells.Map<String, String>) void {
+    const parts = SplitUnquoted(valueValue, 59)
+    mainValue = values.Down(cells.Strip(Unfold(parts.At(0)))) if parts.Size() > 0 else ""
+    const continued = cells.TextTable().Ordered(cells.CompareTexts)
+    const encodedNames = cells.TextSet()
+    for i in range(1, parts.Size(), 1) {
+        const p = cells.Strip(Unfold(parts.At(i)))
+        const eq = cells.IndexOfChar(p, 61, 0)
+        if eq <= 0 continue
+        const key = values.Down(cells.Strip(cells.Substring(p, 0, eq)))
+        var val = cells.Strip(cells.Substring(p, eq + 1, -1))
+        if cells.Length(val) >= 2 && cells.ByteAt(val, 0) == 34 && cells.ByteAt(val, cells.Length(val) - 1) == 34 {
+            val = values.Replaced(values.Replaced(cells.Substring(val, 1, cells.Length(val) - 2), "\\\"", "\""), "\\\\", "\\")
+        }
+        const star = cells.IndexOfChar(key, 42, 0)
+        if star < 0 {
+            params.Set(strings.Copy(key), strings.Copy(val))
+            continue
+        }
+        const baseName = cells.Substring(key, 0, star)
+        const rest = cells.Substring(key, star + 1, -1)
+        const enc = strings.EndsWith(key, "*")
+        if rest == "" {
+            params.Set(strings.Copy(baseName), Decode2231(val, true))
+            discard encodedNames.Add(strings.Copy(baseName))
+            continue
+        }
+        const idx = values.Replaced(rest, "*", "")
+        const num = numeric.ParseInt(idx)
+        continued.Set(baseName + cells.CharText(1) + values.PadZero(format.I32(num), 5), ("E" if enc else "P") + val)
+    }
+    const charsets = cells.TextTable()
+    const raw = cells.TextMap<values.Octets>(fn(value values.Octets) values.Octets { value.Clone() })
+    for key in continued.Keys().Items() {
+        const entry = continued.At(key)
+        const name = cells.Split(key, cells.CharText(1), 0).At(0)
+        const enc = cells.ByteAt(entry, 0) == 69
+        var v = cells.Substring(entry, 1, -1)
+        if !raw.Has(name) {
+            raw.Set(strings.Copy(name), values.NewOctets(0))
+            charsets.Set(strings.Copy(name), "")
+            if enc {
+                const a = cells.IndexOfChar(v, 39, 0)
+                const b = cells.IndexOfChar(v, 39, a + 1) if a >= 0 else -1
+                if a >= 0 && b > a {
+                    charsets.Set(strings.Copy(name), cells.Substring(v, 0, a))
+                    v = cells.Substring(v, b + 1, -1)
+                }
+            }
+        }
+        if enc {
+            values.ValueOr<values.Octets>(raw.Get(name), values.NoOctets()).AddAll(PercentDecode(v))
+        } else {
+            values.ValueOr<values.Octets>(raw.Get(name), values.NoOctets()).AddAll(values.OctetsOfText(v))
+        }
+    }
+    for key2 in raw.Keys().Items() {
+        const entry2 = raw.At(key2)
+        params.Set(strings.Copy(key2), ToUtf8(entry2, cells.OrEmpty(charsets.Get(key2))))
+    }
+}
+
+fn PercentDecode(v String) values.Octets {
+    const b = values.NewOctets(0)
+    const d = values.OctetsOfText(v)
+    var i = 0
+    while i < d.Size() {
+        if i32.From(d.At(i)) == 37 && i + 2 < d.Size() && Hexval(d.At(i + 1)) >= 0 && Hexval(d.At(i + 2)) >= 0 {
+            b.AddAll(values.OctetsOfInts([i32.From(values.ByteOfI32(Hexval(d.At(i + 1)) * 16 + Hexval(d.At(i + 2))))]))
+            i += 2
+        } else {
+            b.AddAll(values.OctetsOfInts([i32.From(d.At(i))]))
+        }
+        i += 1
+    }
+    return b.Clone()
+}
+
+fn Decode2231(v String, withCharset bool) String {
+    var cs = ""
+    var rest = strings.Copy(v)
+    if withCharset {
+        const a = cells.IndexOfChar(v, 39, 0)
+        const b = cells.IndexOfChar(v, 39, a + 1) if a >= 0 else -1
+        if a >= 0 && b > a {
+            cs = cells.Substring(v, 0, a)
+            rest = cells.Substring(v, b + 1, -1)
+        }
+    }
+    return ToUtf8(PercentDecode(rest), cs)
+}
+
+fn SplitUnquoted(s String, sep u8) cells.List<String> {
+    const list = cells.Texts()
+    const cur = cells.NewWriter()
+    var quoted = false
+    var depth = 0
+    var angle = 0
+    var i = 0
+    while i < cells.Length(s) {
+        const c = cells.ByteAt(s, i)
+        if c == 92 && quoted && i + 1 < cells.Length(s) {
+            cur.Append(values.ByteText(c))
+            i += 1
+            cur.Append(values.ByteText(cells.ByteAt(s, i)))
+            i += 1
+            continue
+        }
+        if c == 34 {
+            quoted = !quoted
+        } else {
+            if !quoted && c == 40 {
+                depth += 1
+            } else {
+                if !quoted && c == 41 && depth > 0 {
+                    depth -= 1
+                } else {
+                    if !quoted && c == 60 {
+                        angle += 1
+                    } else {
+                        if !quoted && c == 62 && angle > 0 {
+                            angle -= 1
+                        }
+                    }
+                }
+            }
+        }
+        if c == sep && !quoted && depth == 0 && angle == 0 {
+            list.Add(cur.Text())
+            cur.Truncate(0)
+            i += 1
+            continue
+        }
+        cur.Append(values.ByteText(c))
+        i += 1
+    }
+    list.Add(cur.Text())
+    return list
+}
+
+fn ParsePart(data values.Octets, path String, depth i32) MimePart {
+    const part = NewMimePart()
+    part.SetPath(strings.Copy(path))
+    var bodyStart = 0
+    const hend = HeaderEnd(data, &bodyStart)
+    part.SetHeaders(ParseHeaders(BytesToString(data.Slice(0, hend))))
+    part.SetRawBody(data.Slice(bodyStart, data.Size()))
+    var ctypeMain Option<String> = .None
+    const ct = part.Header("Content-Type")
+    if !ct.IsNone() {
+        var result String = ""
+        ParseParams(cells.OrEmpty(ct), &result, part.TypeParams())
+        ctypeMain = .Some(strings.Copy(result))
+        if cells.IsText(ctypeMain, "") || !strings.Contains(cells.OrEmpty(ctypeMain), "/") {
+            ctypeMain = .Some("text/plain")
+        }
+        part.SetContentType(cells.OrEmpty(ctypeMain))
+    }
+    const cd = part.Header("Content-Disposition")
+    if !cd.IsNone() {
+        var disp Option<String> = .None
+        var result String = ""
+        ParseParams(cells.OrEmpty(cd), &result, part.DispositionParams())
+        disp = .Some(strings.Copy(result))
+        part.SetDisposition(cells.OrEmpty(disp))
+    }
+    if part.IsMultipart() && depth < 20 && part.TypeParams().Has("boundary") {
+        SplitMultipart(part, depth)
+    } else {
+        if part.IsMultipart() {
+            part.SetContentType("text/plain")
+        }
+    }
+    return part
+}
+
+fn SplitMultipart(part MimePart, depth i32) void {
+    const body = part.RawBody().Copy()
+    const delim = values.OctetsOfText("--" + cells.OrEmpty(part.TypeParams().Get("boundary")))
+    const starts = cells.Ints()
+    const ends = cells.Ints()
+    var pos = 0
+    var contentStart = -1
+    while true {
+        const at = FindBytes(body, delim, pos)
+        if at < 0 break
+        if at > 0 && i32.From(body.At(at - 1)) != 10 {
+            pos = at + 1
+            continue
+        }
+        const after = at + delim.Size()
+        const closing = after + 1 < body.Size() && i32.From(body.At(after)) == 45 && i32.From(body.At(after + 1)) == 45
+        if contentStart >= 0 {
+            var e = at
+            if e > 0 && i32.From(body.At(e - 1)) == 10 {
+                e -= 1
+            }
+            if e > 0 && i32.From(body.At(e - 1)) == 13 {
+                e -= 1
+            }
+            if e < contentStart {
+                e = contentStart
+            }
+            starts.Add(contentStart)
+            ends.Add(e)
+        }
+        if closing {
+            contentStart = -1
+            break
+        }
+        var eol = after
+        while eol < body.Size() && i32.From(body.At(eol)) != 10 {
+            eol += 1
+        }
+        contentStart = eol + 1 if eol < body.Size() else body.Size()
+        pos = contentStart
+    }
+    if contentStart >= 0 && contentStart < body.Size() {
+        starts.Add(contentStart)
+        ends.Add(body.Size())
+    }
+    for i in range(0, starts.Size(), 1) {
+        const child = ParsePart(body.Slice(starts.At(i), ends.At(i)), part.Path() + "." + format.I32(i + 1), depth + 1)
+        if part.ContentType() == "multipart/digest" && !part.Header("Content-Type").IsNone() && child.Header("Content-Type").IsNone() {
+            child.SetContentType("message/rfc822")
+        }
+        part.Children().Add(child.Clone())
+    }
+}
+
+fn FirstId(v String) String {
+    const ids = ParseIds(v)
+    return ids.At(0) if ids.Size() > 0 else ""
+}
+
+fn ParseIds(v String) cells.List<String> {
+    var ids = cells.Texts()
+    var pos = 0
+    while true {
+        const a = cells.IndexOfChar(v, 60, pos)
+        if a < 0 break
+        const b = cells.IndexOfChar(v, 62, a)
+        if b < 0 break
+        const id = cells.Strip(cells.Substring(v, a + 1, b - a - 1))
+        if id != "" && !ids.Contains(id) {
+            ids.Add(strings.Copy(id))
+        }
+        pos = b + 1
+    }
+    if ids.Size() == 0 {
+        const t = cells.Strip(Unfold(v))
+        if t != "" && !strings.Contains(t, " ") && strings.Contains(t, "@") {
+            ids.Add(strings.Copy(t))
+        }
+    }
+    return ids.Copy()
+}
+
+fn StripComments(s String) String {
+    const sb = cells.NewWriter()
+    var depth = 0
+    var quoted = false
+    var i = 0
+    while i < cells.Length(s) {
+        const c = cells.ByteAt(s, i)
+        if c == 92 && i + 1 < cells.Length(s) {
+            if depth == 0 {
+                sb.Append(values.ByteText(c))
+                sb.Append(values.ByteText(cells.ByteAt(s, i + 1)))
+            }
+            i += 1
+            i += 1
+            continue
+        }
+        if c == 34 && depth == 0 {
+            quoted = !quoted
+        }
+        if !quoted && c == 40 {
+            depth += 1
+            i += 1
+            continue
+        }
+        if !quoted && c == 41 && depth > 0 {
+            depth -= 1
+            i += 1
+            continue
+        }
+        if depth == 0 {
+            sb.Append(values.ByteText(c))
+        }
+        i += 1
+    }
+    return sb.Text()
+}
+
+fn Unquote(s String) String {
+    var t = cells.Strip(s)
+    if cells.Length(t) >= 2 && cells.ByteAt(t, 0) == 34 && cells.ByteAt(t, cells.Length(t) - 1) == 34 {
+        t = values.Replaced(values.Replaced(cells.Substring(t, 1, cells.Length(t) - 2), "\\\"", "\""), "\\\\", "\\")
+    }
+    return t
+}
+
+fn ParseAddresses(header String) cells.List<Address> {
+    const list = cells.Handles<Address>()
+    const s = Unfold(header)
+    for item in SplitUnquoted(s, 44).Items() {
+        var t = cells.Strip(item)
+        if t == "" continue
+        var colon = -1
+        var quoted = false
+        for i in range(0, cells.Length(t), 1) {
+            if cells.ByteAt(t, i) == 34 {
+                quoted = !quoted
+            }
+            if !quoted && cells.ByteAt(t, i) == 60 break
+            if !quoted && cells.ByteAt(t, i) == 58 {
+                colon = i
+                break
+            }
+        }
+        if colon >= 0 {
+            t = cells.Strip(cells.Substring(t, colon + 1, -1))
+        }
+        if strings.EndsWith(t, ";") {
+            t = cells.Strip(cells.Substring(t, 0, cells.Length(t) - 1))
+        }
+        if t == "" continue
+        const lt = values.LastIndexOfChar(t, 60, 0)
+        const gt = cells.IndexOfChar(t, 62, lt) if lt >= 0 else -1
+        if lt >= 0 && gt > lt {
+            const email = cells.Strip(cells.Substring(t, lt + 1, gt - lt - 1))
+            const name = cells.Strip(DecodeWords(Unquote(StripComments(cells.Substring(t, 0, lt)))))
+            if email == "" continue
+            list.Add(NewAddress(name, email))
+            continue
+        }
+        var name = ""
+        const po = cells.IndexOfChar(t, 40, 0)
+        const pc = values.LastIndexOfChar(t, 41, 0)
+        if po >= 0 && pc > po {
+            name = cells.Strip(DecodeWords(cells.Substring(t, po + 1, pc - po - 1)))
+        }
+        var email = cells.Strip(StripComments(t))
+        if !strings.Contains(email, "@") {
+            if email == "" continue
+            email = Unquote(email)
+        }
+        list.Add(NewAddress(name, email))
+    }
+    return list
+}
+
+fn FormatAddresses(list cells.List<Address>) String {
+    const parts = cells.Texts()
+    for a in list.Items() {
+        parts.Add(a.ToHeader())
+    }
+    return cells.Join(", ", parts.Copy())
+}
+
+fn DisplayAddresses(list cells.List<Address>) String {
+    const parts = cells.Texts()
+    for a in list.Items() {
+        parts.Add(a.Display())
+    }
+    return cells.Join(", ", parts.Copy())
+}
+
+fn ParseDate(header String) platform.DateTime {
+    var s = cells.Strip(StripComments(Unfold(header)))
+    if s == "" return platform.NoDateTime()
+    const comma = cells.IndexOfChar(s, 44, 0)
+    if comma >= 0 {
+        s = cells.Substring(s, comma + 1, -1)
+    }
+    var tokens = cells.Texts()
+    for t in cells.Split(values.Replaced(s, "\t", " "), " ", 0).Items() {
+        if cells.Strip(t) != "" {
+            tokens.Add(cells.Strip(t))
+        }
+    }
+    if tokens.Size() < 4 return platform.NoDateTime()
+    var day = 0
+    var month = -1
+    var year = 0
+    var ti = 0
+    if values.TryInt(tokens.At(0), &day) {
+        for m in range(0, 12, 1) {
+            if strings.StartsWith(values.Down(tokens.At(1)), Months().At(m)) {
+                month = m + 1
+            }
+        }
+        ti = 2
+    } else {
+        for m in range(0, 12, 1) {
+            if strings.StartsWith(values.Down(tokens.At(0)), Months().At(m)) {
+                month = m + 1
+            }
+        }
+        if !values.TryInt(tokens.At(1), &day) return platform.NoDateTime()
+        ti = 2
+    }
+    if month < 0 return platform.NoDateTime()
+    if !values.TryInt(tokens.At(ti), &year) return platform.NoDateTime()
+    if year < 50 {
+        year += 2000
+    } else {
+        if year < 1000 {
+            year += 1900
+        }
+    }
+    ti += 1
+    if ti >= tokens.Size() return platform.NoDateTime()
+    const hms = cells.Split(tokens.At(ti), ":", 0)
+    var hh = 0
+    var mm = 0
+    var ss = 0
+    if hms.Size() >= 2 {
+        hh = numeric.ParseInt(hms.At(0))
+        mm = numeric.ParseInt(hms.At(1))
+        if hms.Size() >= 3 {
+            ss = numeric.ParseInt(hms.At(2))
+        }
+    }
+    ti += 1
+    const zone = tokens.At(ti) if ti < tokens.Size() else "+0000"
+    var tz = platform.NoTimeZone()
+    const z = values.Up(zone)
+    if (cells.ByteAt(z, 0) == 43 || cells.ByteAt(z, 0) == 45) && cells.Length(z) >= 5 {
+        tz = TimezoneOrUtc(cells.Substring(z, 0, 1) + cells.Substring(z, 1, 2) + ":" + cells.Substring(z, 3, 2))
+    } else {
+        var off = "+00:00"
+        if z == "EST" {
+            off = "-05:00"
+        }
+        if z == "EDT" {
+            off = "-04:00"
+        }
+        if z == "CST" {
+            off = "-06:00"
+        }
+        if z == "CDT" {
+            off = "-05:00"
+        }
+        if z == "MST" {
+            off = "-07:00"
+        }
+        if z == "MDT" {
+            off = "-06:00"
+        }
+        if z == "PST" {
+            off = "-08:00"
+        }
+        if z == "PDT" {
+            off = "-07:00"
+        }
+        if z == "CET" {
+            off = "+01:00"
+        }
+        if z == "CEST" {
+            off = "+02:00"
+        }
+        tz = TimezoneOrUtc(off)
+    }
+    if day < 1 || day > 31 || hh > 23 || mm > 59 || ss > 60 return platform.NoDateTime()
+    return platform.NewDateTime(tz, year, month, day, hh, mm, 59.0 if ss > 59 else f64.From(ss))
+}
+
+fn TimezoneOrUtc(id String) platform.TimeZone {
+    var failure Option<values.Fault> = .None
+    while true {
+        return platform.TimeZoneIdentifier(id)
+    }
+    match failure {
+        Some(e): {
+            return platform.TimeZoneUtc()
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn FormatDate(dt platform.DateTime) String {
+    const days = cells.TextsOf(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"])
+    const months = cells.TextsOf(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"])
+    var off = values.IntOfI64(dt.GetUtcOffset() / 60000000)
+    const sign u8 = 45 if off < 0 else 43
+    off = values.AbsI32(off)
+    return days.At(dt.GetDayOfWeek() - 1) + ", " + format.I32(dt.GetDayOfMonth()) + " " + months.At(dt.GetMonth() - 1) + " " + format.I32(dt.GetYear()) + " " + values.PadZero(format.I32(dt.GetHour()), 2) + ":" + values.PadZero(format.I32(dt.GetMinute()), 2) + ":" + values.PadZero(format.I32(dt.GetSecond()), 2) + " " + values.ByteText(sign) + values.PadZero(format.I32(off / 60), 2) + values.PadZero(format.I32(off % 60), 2)
+}
+
+fn NewMessageId(email String) String {
+    const domain = cells.Substring(email, values.LastIndexOfChar(email, 64, 0) + 1, -1) if strings.Contains(email, "@") else "localhost"
+    return cells.Substring(values.Replaced(values.NewUuid(), "-", ""), 0, 20) + "." + values.Hex(u64.From(values.RandomUint()), 8) + "@" + domain
+}
+
+fn ImportanceOf(part MimePart) i32 {
+    const imp = values.Down(cells.Strip(cells.Or(part.Header("Importance"), cells.Or(part.Header("X-MSMail-Priority"), ""))))
+    if imp == "high" return 1
+    if imp == "low" return -1
+    const pri = cells.Strip(cells.Or(part.Header("X-Priority"), ""))
+    if strings.StartsWith(pri, "1") || strings.StartsWith(pri, "2") return 1
+    if strings.StartsWith(pri, "4") || strings.StartsWith(pri, "5") return -1
+    return 0
+}
+
+fn NormalizeSubject(subject String) String {
+    var s = cells.Strip(subject)
+    var changed = true
+    while changed {
+        changed = false
+        const low = values.Down(s)
+        for p in cells.TextsOf(["re:", "fw:", "fwd:", "aw:", "r:", "i:", "sv:", "wg:", "rif:", "tr:"]).Items() {
+            if strings.StartsWith(low, p) {
+                s = cells.Strip(cells.Substring(s, cells.Length(p), -1))
+                changed = true
+                break
+            }
+        }
+        if !changed && strings.StartsWith(s, "[") && cells.IndexOfChar(s, 93, 0) > 0 && cells.IndexOfChar(s, 93, 0) < 40 && cells.IndexOf(low, "re:", 0) > cells.IndexOfChar(s, 93, 0) {
+            const after = cells.Strip(cells.Substring(s, cells.IndexOfChar(s, 93, 0) + 1, -1))
+            if strings.StartsWith(values.Down(after), "re:") {
+                s = strings.Copy(after)
+                changed = true
+            }
+        }
+    }
+    return s
+}

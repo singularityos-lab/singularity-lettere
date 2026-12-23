@@ -1,0 +1,98 @@
+package main
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.values
+import sit
+import texts
+
+/// The state the desktop drives: every call goes to the application.
+struct LettereState implements sinty.AppState<LettereState> {
+    app LettereApp
+
+    fn Startup(&self, host sinty.AppHost) void {
+        discard host
+        self.app.DbusRegister()
+        self.app.Startup()
+    }
+
+    fn BuildPlan(&self, $request sinty.StartupRequest) sinty.StartupPlan<LettereState> {
+        if sinty.IsServiceRequest(request) return sinty.ServicePlan<LettereState>("lettere-1")
+        if !sinty.IsOpenRequest(request) {
+            return sinty.SingleTaskPlan<LettereState>("lettere-1", "window", .Shell, fn(&state LettereState, context sinty.StartupContext) Result<void, sinty.StartupError> {
+                context.SetWindow(.Some(state.app.ShowWindow().base().Window))
+                .Ok
+            })
+        }
+        const files = request.Files()
+        var plan = sinty.NewStartupPlan<LettereState>(.Structured)
+        plan.Version = "lettere-1"
+        var window = sinty.MainTask<LettereState>("window", .Shell, fn(&state LettereState, context sinty.StartupContext) Result<void, sinty.StartupError> {
+            context.SetWindow(.Some(state.app.PresentWindow().base().Window))
+            .Ok
+        })
+        window.Reaches(.ShellReady)
+        plan.Add($window)
+        var opening = sinty.MainTask<LettereState>("open-file", .Content, fn(&state LettereState, context sinty.StartupContext) Result<void, sinty.StartupError> capture($files) {
+            discard context
+            state.app.OpenFiles(listOf(files))
+            .Ok
+        })
+        opening.DependsOn("window")
+        opening.Reaches(.ContentReady)
+        opening.Reaches(.Interactive)
+        plan.Add($opening)
+        plan
+    }
+
+    fn HandleRequest(&self, $request sinty.StartupRequest) void {
+        if sinty.IsOpenRequest(request) {
+            discard self.app.PresentWindow()
+            self.app.OpenFiles(listOf(request.Files()))
+            return
+        }
+        discard self.app.ShowWindow()
+    }
+
+    fn PrepareMove(&self) Result<void, sinty.MigrationError> {
+        const ready = self.app.PrepareMove() else fault { return .Err(sinty.MigrationError { Failure = .Unsupported Message = fault.Message }) }
+        discard ready
+        .Ok
+    }
+
+    fn SaveModel(&self) sinty.Variant { appcore.SintyVariant(self.app.SaveModel()) }
+
+    fn RestoreModel(&self, model sinty.Variant) Result<void, sinty.MigrationError> {
+        discard model
+        .Ok
+    }
+
+    fn WindowKind(&self, window sit.Window) String { self.app.WindowKind(window) }
+
+    fn SaveWindow(&self, window sit.Window) sinty.Variant { appcore.SintyVariant(self.app.SaveWindow(window)) }
+
+    fn MigrationFiles(&self) texts.List { values.PlainTexts(self.app.Files()) }
+
+    fn RebuildWindow(&self, kind String, data sinty.Variant) Option<sit.Window> { self.app.RebuildWindow(kind, appcore.VariantFromSinty(data)) }
+
+    fn Shutdown(&self) void {
+        self.app.Shutdown()
+        self.app.DbusUnregister()
+    }
+}
+
+fn listOf(names texts.List) cells.List<String> {
+    const list = cells.Texts()
+    for index in range(0, names.Len(), 1) { list.Add(names.At(index)) }
+    list
+}
+
+fn main(args [String]) i32 {
+    i18n.SetLocale("singularity-lettere", i18n.ProgramLocaleDirectory())
+    sinty.RunApp<LettereState>("dev.sinty.lettere", "singularity-lettere", "Lettere", true, args, fn(host sinty.AppHost) LettereState {
+        LettereState { app = NewLettereApp(host) }
+    })
+}

@@ -1,0 +1,49 @@
+package lettere
+
+import sinty.cells
+import sinty.collections as col
+import sinty.values
+import sit.gio as gio
+import std.text as strings
+
+fn textsOf(source col.Vec<String>) cells.List<String> {
+    const copied = cells.Texts()
+    source.Each(fn(index i32, value String) void capture(copied) {
+        discard index
+        copied.Add(strings.Copy(value))
+    })
+    copied
+}
+
+/// Reads marked up text and hands every tag and text to the reader.
+fn readMarkup(
+    written String, flags u32, $start fn(String, cells.List<String>, cells.List<String>) void, $end fn(String) void,
+    $found fn(String) void
+) Result<bool, values.Fault> {
+    var parser = gio.EmptyMarkupParser<bool>()
+    parser.StartElement = .Some(
+        fn(&context gio.MarkupParseContext<bool>, $name String, $names col.Vec<String>, $held col.Vec<String>) Result<void, gio.GioError> capture($start) {
+            discard context
+            start(name, textsOf(names), textsOf(held))
+            .Ok
+        }
+    )
+    parser.EndElement = .Some(
+        fn(&context gio.MarkupParseContext<bool>, $name String) Result<void, gio.GioError> capture($end) {
+            discard context
+            end(name)
+            .Ok
+        }
+    )
+    parser.Text = .Some(
+        fn(&context gio.MarkupParseContext<bool>, $part String) Result<void, gio.GioError> capture($found) {
+            discard context
+            found(part)
+            .Ok
+        }
+    )
+    var context = gio.NewMarkupParseContext<bool>($parser, flags, true)
+    context.Parse(written) else problem { return .Err(values.NewFault("GLib.MarkupError.PARSE", problem.Message)) }
+    context.EndParse() else problem { return .Err(values.NewFault("GLib.MarkupError.PARSE", problem.Message)) }
+    .Ok(true)
+}

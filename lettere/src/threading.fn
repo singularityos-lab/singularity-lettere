@@ -1,0 +1,179 @@
+package lettere
+
+import sinty.cells
+import sinty.platform
+import std.format
+import std.text as strings
+
+struct threadInputData {
+    id i64
+    messageId String
+    inReplyTo String
+    references String
+    conv String
+}
+
+struct ThreadInput implements cells.Handle<ThreadInput> {
+    cell cells.Cell<threadInputData>
+
+    fn Clone(self) ThreadInput { ThreadInput { cell = self.cell.Clone() } }
+
+    fn Same(self, other ThreadInput) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) i64 { cells.Read(self.cell, fn(data threadInputData) i64 { data.id }) }
+
+    fn SetIdValue(self, value i64) void { self.cell.Edit(fn(&data threadInputData) void capture(value) { data.id = value }) }
+
+    fn MessageId(self) String { cells.Read(self.cell, fn(data threadInputData) String { strings.Copy(data.messageId) }) }
+
+    fn SetMessageId(self, value String) void { self.cell.Edit(fn(&data threadInputData) void capture(value) { data.messageId = strings.Copy(value) }) }
+
+    fn InReplyTo(self) String { cells.Read(self.cell, fn(data threadInputData) String { strings.Copy(data.inReplyTo) }) }
+
+    fn SetInReplyTo(self, value String) void { self.cell.Edit(fn(&data threadInputData) void capture(value) { data.inReplyTo = strings.Copy(value) }) }
+
+    fn References(self) String { cells.Read(self.cell, fn(data threadInputData) String { strings.Copy(data.references) }) }
+
+    fn SetReferences(self, value String) void { self.cell.Edit(fn(&data threadInputData) void capture(value) { data.references = strings.Copy(value) }) }
+
+    fn Conv(self) String { cells.Read(self.cell, fn(data threadInputData) String { strings.Copy(data.conv) }) }
+
+    fn SetConv(self, value String) void { self.cell.Edit(fn(&data threadInputData) void capture(value) { data.conv = strings.Copy(value) }) }
+}
+
+fn NoThreadInput() ThreadInput { ThreadInput { cell = cells.NullCell<threadInputData>() } }
+
+fn threadInputFields() threadInputData {
+
+    threadInputData {
+        id = 0
+        messageId = ""
+        inReplyTo = ""
+        references = ""
+        conv = ""
+    }
+}
+
+fn freshThreadInput() ThreadInput {
+
+    ThreadInput { cell = cells.NewCell(threadInputFields()) }
+}
+
+fn NewThreadInput(id i64, messageId String, inReplyTo String, references String) ThreadInput {
+    const made = freshThreadInput()
+    made.SetIdValue(id)
+    made.SetMessageId(strings.Copy(messageId))
+    made.SetInReplyTo(strings.Copy(inReplyTo))
+    made.SetReferences(strings.Copy(references))
+    made
+}
+
+struct threaderData {
+    parent cells.Map<String, String>
+}
+
+struct Threader implements cells.Handle<Threader> {
+    cell cells.Cell<threaderData>
+
+    fn Clone(self) Threader { Threader { cell = self.cell.Clone() } }
+
+    fn Same(self, other Threader) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Parent(self) cells.Map<String, String> { cells.Read(self.cell, fn(data threaderData) cells.Map<String, String> { data.parent.Clone() }) }
+
+    fn SetParent(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data threaderData) void capture(value) { data.parent = value.Clone() }) }
+
+    fn Find(self, x String) String {
+        var root Option<String> = .Some(strings.Copy(x))
+        while self.Parent().Has(cells.OrEmpty(root)) && !cells.SameOption(self.Parent().Get(cells.OrEmpty(root)), root) {
+            root = self.Parent().Get(cells.OrEmpty(root))
+        }
+        var cur Option<String> = .Some(strings.Copy(x))
+        while self.Parent().Has(cells.OrEmpty(cur)) && !cells.SameOption(self.Parent().Get(cells.OrEmpty(cur)), root) {
+            const next = self.Parent().Get(cells.OrEmpty(cur))
+            self.Parent().Set(cells.OrEmpty(cur), cells.OrEmpty(root))
+            cur = cells.CopyOption(next)
+        }
+        return cells.OrEmpty(root)
+    }
+
+    fn Union(self, a String, b String) void {
+        if !self.Parent().Has(a) {
+            self.Parent().Set(strings.Copy(a), strings.Copy(a))
+        }
+        if !self.Parent().Has(b) {
+            self.Parent().Set(strings.Copy(b), strings.Copy(b))
+        }
+        const ra = self.Find(a)
+        const rb = self.Find(b)
+        if ra == rb return
+        if strings.Compare(strings.Copy(ra), strings.Copy(rb)) < 0 {
+            self.Parent().Set(strings.Copy(rb), strings.Copy(ra))
+        } else {
+            self.Parent().Set(strings.Copy(ra), strings.Copy(rb))
+        }
+    }
+
+    fn Group(self, messages cells.List<ThreadInput>) cells.Map<i64, String> {
+        self.Parent().Clear()
+        for m in messages.Items() {
+            const selfValue = ThreaderKeyFor(m)
+            if !self.Parent().Has(selfValue) {
+                self.Parent().Set(strings.Copy(selfValue), strings.Copy(selfValue))
+            }
+            if m.InReplyTo() != "" {
+                self.Union(selfValue, "<" + m.InReplyTo() + ">")
+            }
+            if m.Conv() != "" {
+                self.Union(selfValue, "conv:" + m.Conv())
+            }
+            for r in cells.Split(m.References(), " ", 0).Items() {
+                const t = cells.Strip(r)
+                if t != "" && t != m.MessageId() {
+                    self.Union(selfValue, "<" + t + ">")
+                }
+            }
+        }
+        const result = cells.LongMap<String>(fn(value String) String { strings.Copy(value) })
+        const roots = cells.TextTable()
+        for m2 in messages.Items() {
+            const root = self.Find(ThreaderKeyFor(m2))
+            if !roots.Has(root) {
+                roots.Set(strings.Copy(root), cells.Substring(platform.ComputeForText(platform.ChecksumType.Sha1, root), 0, 16))
+            }
+            result.Set(m2.IdValue(), cells.OrEmpty(roots.Get(root)))
+        }
+        return result
+    }
+}
+
+fn NoThreader() Threader { Threader { cell = cells.NullCell<threaderData>() } }
+
+fn threaderFields() threaderData {
+
+    threaderData {
+        parent = cells.TextTable()
+    }
+}
+
+fn freshThreader() Threader {
+
+    Threader { cell = cells.NewCell(threaderFields()) }
+}
+
+fn NewThreader() Threader {
+    const made = freshThreader()
+    made
+}
+
+fn ThreaderKeyFor(m ThreadInput) String {
+    return "<" + m.MessageId() + ">" if m.MessageId() != "" else "#" + format.I64(m.IdValue())
+}

@@ -1,0 +1,1335 @@
+package lettere
+
+import sinty.cells
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+@threadlocal
+var fixturesKept String = "tests/fixtures"
+
+fn Fixtures() String { fixturesKept.With(fn(value String) String { strings.Copy(value) }) }
+
+fn SetFixtures(fresh String) void {
+    fixturesKept.Edit(fn(&value String) void capture(fresh) { value = strings.Copy(fresh) })
+}
+
+fn Fixture(name String) values.Octets {
+    var failure Option<values.Fault> = .None
+    while true {
+        var data = values.NoOctets()
+        const got = values.ReadFile(values.JoinPath([Fixtures(), strings.Copy(name)])) else fault {
+            failure = .Some(fault)
+            break
+        }
+        data = got.Clone()
+        return data.Copy()
+    }
+    match failure {
+        Some(e): {
+            panic("fixture " + name + ": " + e.Message)
+        }
+        None: {}
+    }
+    panic("not reached")
+}
+
+fn TestImapFetchLiteral() void {
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = ImapResponseParse(Fixture("fetch_literal.txt")) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const r = got.Clone()
+        expect(r.Tag() == "*")
+        expect(r.Word(1) == "FETCH")
+        const f = FetchItemFrom(r)
+        expect(!f.IsNull())
+        expect(f.Seq() == 12)
+        expect(f.Uid() == 34)
+        expect(f.Has("\\Flagged"))
+        expect(f.Has("\\seen"))
+        expect(f.Size() == 4286)
+        expect(f.Modseq() == 12121231000)
+        expect(f.Internaldate() == "17-Jul-1996 02:44:25 -0700")
+        expect(!f.Header().IsNull())
+        const part = ParsePart(f.Header(), "1", 0)
+        expect(part.DecodedHeader("Subject") == "Ciao")
+        break
+    }
+    match failure {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+}
+
+fn TestImapTrickyLiteral() void {
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = ImapResponseParse(Fixture("fetch_tricky.txt")) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const r = got.Clone()
+        const f = FetchItemFrom(r)
+        expect(!f.IsNull())
+        expect(f.Uid() == 9)
+        expect(BytesToString(f.Body()) == "(a) \"b\" {1")
+        expect(f.Has("\\Seen"))
+        break
+    }
+    match failure {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+}
+
+fn TestImapListAndCodes() void {
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = ImapResponseParse(Fixture("list_sent.txt")) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const r = got.Clone()
+        expect(r.Word(0) == "LIST")
+        expect(r.Values().At(1).IsList())
+        expect(r.Values().At(2).Str() == "/")
+        expect(r.Values().At(3).Str() == "Sent Items")
+        const info = NewMailboxInfo()
+        info.SetName(r.Values().At(3).Str())
+        for a in r.Values().At(1).Items().Items() {
+            info.Attributes().Add(a.Text())
+        }
+        expect(AccountSyncRoleFor(info) == "sent")
+        const got2 = ImapResponseParse(Fixture("list_utf7.txt")) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const u = got2.Clone()
+        const name = Decode(u.Values().At(3).Str())
+        expect(name == "Posta é inviata")
+        expect(Encode(name) == "Posta &AOk- inviata")
+        expect(Encode("Tom & Jerry") == "Tom &- Jerry")
+        expect(Decode(Encode("日本語 😀")) == "日本語 😀")
+        const got3 = ImapResponseParse(Fixture("ok_code.txt")) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const ok = got3.Clone()
+        expect(ok.Status() == "OK")
+        expect(ok.CodeWord() == "UIDVALIDITY")
+        expect(ok.CodeArg() == "3857529045")
+        expect(ok.Text() == "UIDs valid")
+        const got4 = ImapResponseParse(Fixture("search.txt")) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const s = got4.Clone()
+        expect(s.Word(0) == "SEARCH")
+        expect(s.Values().Size() == 4)
+        expect(s.Values().At(3).Number() == 882)
+        const got5 = ImapResponseParse(values.OctetsOfText("L0001 NO [AUTHENTICATIONFAILED] Invalid credentials\r\n")) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const tagged = got5.Clone()
+        expect(tagged.Tag() == "L0001")
+        expect(tagged.Status() == "NO")
+        expect(tagged.Code() == "AUTHENTICATIONFAILED")
+        const got6 = ImapResponseParse(values.OctetsOfText("+ idling\r\n")) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const cont = got6.Clone()
+        expect(cont.Tag() == "+")
+        const got7 = ImapResponseParse(values.OctetsOfText("* CAPABILITY IMAP4rev1 IDLE AUTH=PLAIN\r\n")) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const caps = got7.Clone()
+        expect(caps.Values().Size() == 4)
+        expect(caps.Values().At(3).Text() == "AUTH=PLAIN")
+        const got8 = ImapResponseParse(values.OctetsOfText("* 1 FETCH (UID 5 BODY[HEADER] NIL)\r\n")) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const nil = got8.Clone()
+        const nf = FetchItemFrom(nil)
+        expect(nf.Uid() == 5 && nf.Header().Size() == 0)
+        expect(ImapClientLiteralSize("* 1 FETCH (BODY[] {123}", 23) == 123)
+        expect(ImapClientLiteralSize("A1 APPEND x {45+}", 17) == 45)
+        expect(ImapClientLiteralSize("* OK done", 9) == -1)
+        expect(ImapClientQuote("a\"b\\c") == "\"a\\\"b\\\\c\"")
+        expect(ImapClientNeedsLiteral("pässword"))
+        expect(!ImapClientNeedsLiteral("plain"))
+        const plain = ImapClientSaslPlain("u", "p")
+        const dec = values.DecodeBase64(plain)
+        expect(dec.Size() == 4 && i32.From(dec.At(0)) == 0 && i32.From(dec.At(1)) == 117 && i32.From(dec.At(2)) == 0 && i32.From(dec.At(3)) == 112)
+        break
+    }
+    match failure {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+}
+
+fn TestImapMalformed() void {
+    var thrown = false
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = ImapResponseParse(values.OctetsOfText("* 1 FETCH (UID 5 BODY[] {50}\r\nshort)\r\n")) else fault {
+            failure = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Lettere.MailError") {
+                const e = raised.Clone()
+                thrown = true
+            } else {
+            }
+        }
+        None: {}
+    }
+    expect(thrown)
+    thrown = false
+    var failure2 Option<values.Fault> = .None
+    while true {
+        const got = ImapResponseParse(values.OctetsOfText("* 1 FETCH (UID 5 FLAGS (\\Seen)\r\n")) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure2 {
+        Some(raised): {
+            if raised.Matches("Singularity.Apps.Lettere.MailError") {
+                const e = raised.Clone()
+                thrown = true
+            } else {
+            }
+        }
+        None: {}
+    }
+    expect(thrown)
+}
+
+fn TestMimeMixed() void {
+    const m = NewMimeMessage(Fixture("mixed.eml"))
+    expect(m.Subject() == "Report trimestrale € e budget")
+    expect(m.From().Size() == 1)
+    expect(m.From().At(0).Name() == "Giulia Rossi")
+    expect(m.From().At(0).Email() == "giulia@example.org")
+    const to = m.To()
+    expect(to.Size() == 2)
+    expect(to.At(0).Name() == "Bianchi, Marco")
+    expect(to.At(0).Email() == "marco@example.org")
+    expect(to.At(1).Name() == "Ana Souza")
+    expect(to.At(1).Email() == "ana@example.com")
+    expect(m.Cc().Size() == 0)
+    expect(m.MessageId() == "abc123@example.org")
+    expect(m.InReplyTo() == "root1@example.org")
+    expect(m.References() == "root1@example.org mid2@example.org")
+    expect(strings.StartsWith(m.TextPlain(), "Ciao Marco, il caffè è pronto. Soft break."))
+    expect(strings.Contains(m.TextHtml(), "<b>Marco</b>"))
+    expect(m.Attachments().Size() == 1)
+    expect(m.Attachments().At(0).Filename() == "rapporto è.pdf")
+    expect(m.Attachments().At(0).ContentType() == "application/pdf")
+    expect(BytesToString(m.Attachments().At(0).Data()) == "%PDF-1.4 test")
+    expect(m.InlineParts().Has("logo@x"))
+    expect(m.HasRemoteContent())
+    const d = m.Date()
+    expect(!d.IsNull())
+    expect(d.ToUnix() == 1057049557)
+    const doc = Document(m.TextHtml(), m.InlineParts(), false)
+    expect(strings.Contains(doc, "data:image/png;base64,"))
+    expect(!strings.Contains(doc, "cid:logo@x"))
+    expect(strings.Contains(doc, "img-src data:;"))
+    expect(strings.Contains(doc, "script-src 'none'"))
+    expect(strings.Contains(Document(m.TextHtml(), m.InlineParts(), true), "img-src data: https: http:"))
+}
+
+fn TestMimeCharsets() void {
+    const m = NewMimeMessage(Fixture("latin1_subject.eml"))
+    expect(m.Subject() == "Café crème")
+    expect(cells.Strip(m.TextPlain()) == "Prezzo: 5€ “quoted”")
+    const lf = NewMimeMessage(Fixture("plain_lf.eml"))
+    expect(lf.Subject() == "no crlf")
+    expect(strings.StartsWith(lf.TextPlain(), "line one\n.dot line"))
+    expect(DecodeWords("=?utf-8?b?5pel5pys6Kqe?=") == "日本語")
+    expect(DecodeWords("=?UTF-8?Q?a?= =?UTF-8?Q?b?=") == "ab")
+    expect(DecodeWords("plain =?UTF-8?Q?x?= tail") == "plain x tail")
+    expect(DecodeWords("=?UTF-8?B?w6g=?==?UTF-8?B?w6g=?=") == "èè")
+    expect(DecodeWords("=?UTF-8?B?4oKs?=") == "€")
+    expect(DecodeWords("=?UTF-8?B?4g==?= =?UTF-8?B?gqw=?=") == "€")
+    expect(DecodeWords("=?iso-2022-jp?B?GyRCRnxLXDhsGyhC?=") == "日本語")
+    expect(DecodeWords("broken =?UTF-8?X?abc?= end") == "broken =?UTF-8?X?abc?= end")
+    expect(ToUtf8(values.OctetsOfInts([0xe8]), "iso-8859-1") == "è")
+    expect(values.IsUtf8(ToUtf8(values.OctetsOfInts([0xff, 0xfe]), "utf-8")))
+}
+
+fn TestMimeEncoders() void {
+    const qp = EncodeQp("città = bella " + values.RepeatText(120, 90) + "\nsecond line ")
+    expect(!strings.Contains(qp, "città"))
+    expect(strings.Contains(qp, "citt=C3=A0 =3D bella"))
+    for line in cells.Split(qp, "\r\n", 0).Items() {
+        expect(cells.Length(line) <= 76)
+    }
+    expect(strings.EndsWith(qp, "line=20"))
+    const back = ToUtf8(DecodeQp(values.OctetsOfText(qp), false), "utf-8")
+    expect(back == "città = bella " + values.RepeatText(120, 90) + "\r\nsecond line ")
+    const ew = EncodeWords("Perché no? " + values.RepeatText(97, 60))
+    for line2 in cells.Split(ew, "\r\n", 0).Items() {
+        expect(cells.Length(cells.Strip(line2)) <= 76)
+    }
+    expect(DecodeWords(ew) == "Perché no? " + values.RepeatText(97, 60))
+    expect(EncodeWords("ascii only") == "ascii only")
+    expect(EncodePhrase("Rossi, Giulia") == "\"Rossi, Giulia\"")
+}
+
+fn TestMimeBuilderRoundtrip() void {
+    const b = NewMessageBuilder()
+    b.SetFrom(NewAddress("Giulia Rössi", "giulia@example.org"))
+    b.To().Add(NewAddress("Marco", "marco@example.org"))
+    b.Cc().Add(NewAddress("", "ana@example.com"))
+    b.Bcc().Add(NewAddress("", "secret@example.com"))
+    b.SetSubject("Re: Caffè alle 10?")
+    b.SetText("Ciao,\n.linea con punto\n\n> citazione")
+    b.SetHtml(.Some("<p>Ciao <b>Marco</b></p>"))
+    b.SetInReplyTo("orig@example.org")
+    b.SetReferences("root@example.org orig@example.org")
+    b.Attachments().Add(NewOutgoingAttachment("nota è.txt", "text/plain", values.OctetsOfText("contenuto")))
+    const raw = b.Build(false)
+    const s = BytesToString(raw)
+    expect(!strings.Contains(s, "secret@example.com"))
+    expect(!strings.Contains(s, "\r\n\n"))
+    const m = NewMimeMessage(raw)
+    expect(m.Subject() == "Re: Caffè alle 10?")
+    expect(m.From().At(0).Name() == "Giulia Rössi")
+    expect(m.To().At(0).Email() == "marco@example.org")
+    expect(m.Cc().At(0).Email() == "ana@example.com")
+    expect(m.InReplyTo() == "orig@example.org")
+    expect(m.References() == "root@example.org orig@example.org")
+    expect(values.Replaced(m.TextPlain(), "\r\n", "\n") == "Ciao,\n.linea con punto\n\n> citazione\n" || values.Replaced(m.TextPlain(), "\r\n", "\n") == "Ciao,\n.linea con punto\n\n> citazione")
+    expect(strings.Contains(m.TextHtml(), "<b>Marco</b>"))
+    expect(m.Attachments().Size() == 1)
+    expect(m.Attachments().At(0).Filename() == "nota è.txt")
+    expect(BytesToString(m.Attachments().At(0).Data()) == "contenuto")
+    expect(strings.EndsWith(m.MessageId(), "@example.org"))
+    expect(b.Recipients().Size() == 3)
+    const withBcc = b.Build(true)
+    expect(strings.Contains(BytesToString(withBcc), "Bcc: secret@example.com"))
+    const stripped = BytesToString(AccountSyncStripBcc(withBcc))
+    expect(!strings.Contains(stripped, "secret@example.com"))
+    expect(NewMimeMessage(values.OctetsOfText(stripped)).Subject() == "Re: Caffè alle 10?")
+}
+
+fn TestServiceOutgoing() void {
+    const raw = values.OctetsOfText("From: Spoofed <spoof@example.org>\r\n" + "To: visible@example.org\r\n" + "Bcc: private@example.org\r\n" + "Subject: Service message\r\n\r\nBody\r\n")
+    const outgoing = NewOutgoing(raw.Copy())
+    expect(outgoing.Recipients().Size() == 2)
+    expect(outgoing.Recipients().Contains("private@example.org"))
+    const rewritten = BytesToString(outgoing.WithFrom(NewAddress("Test Sender", "test@lettere.test")))
+    expect(strings.Contains(rewritten, "From: Test Sender <test@lettere.test>\r\n"))
+    expect(!strings.Contains(rewritten, "Spoofed <spoof@example.org>"))
+    expect(!strings.Contains(rewritten, "Bcc:"))
+    expect(!strings.Contains(rewritten, "private@example.org"))
+    expect(strings.Contains(rewritten, "To: visible@example.org\r\n"))
+    expect(strings.EndsWith(rewritten, "Subject: Service message\r\n\r\nBody\r\n"))
+    expect(!strings.Contains(rewritten, "\r\n\r\n\r\n"))
+    const folded = values.OctetsOfText("From: Spoofed <spoof@example.org>\r\n" + "To: visible@example.org\r\n" + "Bcc: private@example.org,\r\n" + " folded@example.org\r\n" + "Subject: Folded Bcc\r\n\r\nBody\r\n")
+    const foldedRewritten = BytesToString(NewOutgoing(folded.Copy()).WithFrom(NewAddress("Test Sender", "test@lettere.test")))
+    expect(!strings.Contains(foldedRewritten, "Bcc:"))
+    expect(!strings.Contains(foldedRewritten, "private@example.org"))
+    expect(!strings.Contains(foldedRewritten, "folded@example.org"))
+}
+
+fn TestAddressesAndDates() void {
+    const l = ParseAddresses("Team: a@x.org, \"B, C\" <b@x.org>;, =?UTF-8?Q?J=C3=BCrgen?= <j@x.de>, plain@x.org")
+    expect(l.Size() == 4)
+    expect(l.At(0).Email() == "a@x.org")
+    expect(l.At(1).Name() == "B, C")
+    expect(l.At(2).Name() == "Jürgen")
+    expect(l.At(3).Email() == "plain@x.org" && l.At(3).Name() == "")
+    expect(ParseAddresses("undisclosed-recipients:;").Size() == 0)
+    const d1 = ParseDate("Fri, 21 Nov 1997 09:55:06 -0600")
+    expect(!d1.IsNull() && d1.ToUnix() == 880127706)
+    const d2 = ParseDate("21 Nov 97 09:55:06 GMT (comment)")
+    expect(!d2.IsNull() && d2.GetYear() == 1997)
+    const d3 = ParseDate("Mon, 3 Mar 2025 8:05 EST")
+    expect(!d3.IsNull() && d3.ToUtc().GetHour() == 13)
+    expect(ParseDate("garbage").IsNull())
+    const d4 = ParseDate("Mon, 09 Nov 2026 09:10:00 +0000")
+    expect(!d4.IsNull() && d4.ToUnix() == 1794215400)
+    const d5 = ParseDate("08 Aug 2026 10:00:00 GMT")
+    expect(!d5.IsNull() && d5.GetDayOfMonth() == 8)
+    const now = platform.DateTimeNowLocal()
+    const back = ParseDate(FormatDate(now))
+    expect(!back.IsNull() && back.ToUnix() == now.ToUnix())
+    expect(NormalizeSubject("Re: RE: Fwd: Hello") == "Hello")
+    expect(NormalizeSubject("R: I: Ciao") == "Ciao")
+    const ids = ParseIds("<a@x> <b@x>\r\n <a@x>")
+    expect(ids.Size() == 2 && ids.At(1) == "b@x")
+}
+
+fn TestSmtp() void {
+    const out1 = BytesToString(SmtpClientDotStuff(values.OctetsOfText("a\n.b\r\n..c\r\nend")))
+    expect(out1 == "a\r\n..b\r\n...c\r\nend\r\n.\r\n")
+    const out2 = BytesToString(SmtpClientDotStuff(values.OctetsOfText(".start\r\n")))
+    expect(out2 == "..start\r\n.\r\n")
+    var failure Option<values.Fault> = .None
+    while true {
+        const multi = cells.Texts()
+        multi.Add("250-mail.example.org")
+        multi.Add("250-AUTH PLAIN LOGIN")
+        multi.Add("250 STARTTLS")
+        const got = SmtpClientParseReply(multi) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const r = got.Clone()
+        expect(r.Code() == 250)
+        expect(r.Lines().Size() == 3)
+        expect(r.Lines().At(1) == "AUTH PLAIN LOGIN")
+        break
+    }
+    match failure {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+    var thrown = false
+    var failure2 Option<values.Fault> = .None
+    while true {
+        const bad = cells.Texts()
+        bad.Add("xx")
+        const got = SmtpClientParseReply(bad) else fault {
+            failure2 = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure2 {
+        Some(e): {
+            thrown = true
+        }
+        None: {}
+    }
+    expect(thrown)
+}
+
+fn TestThreading() void {
+    const list = cells.Handles<ThreadInput>()
+    list.Add(NewThreadInput(1, "root@x", "", ""))
+    list.Add(NewThreadInput(2, "r1@x", "root@x", "root@x"))
+    list.Add(NewThreadInput(3, "r2@x", "r1@x", "root@x r1@x"))
+    list.Add(NewThreadInput(4, "other@x", "", ""))
+    list.Add(NewThreadInput(5, "late@x", "", "missing@x r2@x"))
+    list.Add(NewThreadInput(6, "orphan2@x", "missing@x", ""))
+    list.Add(NewThreadInput(7, "", "", ""))
+    list.Add(NewThreadInput(8, "r1@x", "root@x", "root@x"))
+    const g = NewThreader().Group(list)
+    expect(cells.SameOption(g.Get(1), g.Get(2)))
+    expect(cells.SameOption(g.Get(2), g.Get(3)))
+    expect(cells.SameOption(g.Get(3), g.Get(5)))
+    expect(cells.SameOption(g.Get(5), g.Get(6)))
+    expect(cells.SameOption(g.Get(8), g.Get(1)))
+    expect(!cells.SameOption(g.Get(4), g.Get(1)))
+    expect(!cells.SameOption(g.Get(7), g.Get(4)) && !cells.SameOption(g.Get(7), g.Get(1)))
+    const reversed = cells.Handles<ThreadInput>()
+    for i in range(list.Size() - 1, 0 - 1, -1) {
+        reversed.Add(list.At(i))
+    }
+    const g2 = NewThreader().Group(reversed)
+    expect(cells.SameOption(g2.Get(1), g.Get(1)))
+    expect(cells.SameOption(g2.Get(4), g.Get(4)))
+}
+
+fn TestAutoconfig() void {
+    const xml = BytesToString(Fixture("autoconfig.xml"))
+    const cfg = AutoconfigParse(xml, "mario@example.org")
+    expect(!cfg.IsNull())
+    expect(cfg.Provider() == "Example Mail")
+    expect(cfg.Imap().Host() == "imap.example.org")
+    expect(i32.From(cfg.Imap().Port()) == 993)
+    expect(cfg.Imap().Security() == Security.Tls)
+    expect(cfg.Imap().Username() == "mario@example.org")
+    expect(cfg.Smtp().Host() == "smtp.example.org")
+    expect(i32.From(cfg.Smtp().Port()) == 587)
+    expect(cfg.Smtp().Security() == Security.Starttls)
+    const oauth = AutoconfigParse(BytesToString(Fixture("autoconfig_oauth.xml")), "x@big.example")
+    expect(!oauth.IsNull() && oauth.OauthOnly())
+    expect(AutoconfigParse("<not xml", "a@b.c").IsNull())
+    const guess = Guess("someone@domain.example")
+    expect(guess.Imap().Host() == "imap.domain.example" && i32.From(guess.Smtp().Port()) == 465)
+    expect(NeedsAppPassword("x@gmail.com"))
+    expect(!NeedsAppPassword("x@lettere.test"))
+}
+
+fn TestHtml() void {
+    const t = ToText("<html><head><style>p{}</style></head><body><p>Hello&nbsp;<b>you</b> &amp; me</p><ul><li>one</li><li>two</li></ul><script>x()</script>&#8364;&#x41;&#039;</body></html>")
+    expect(strings.Contains(t, "Hello you & me"))
+    expect(strings.Contains(t, "• one"))
+    expect(!strings.Contains(t, "x()"))
+    expect(!strings.Contains(t, "p{}"))
+    expect(strings.Contains(t, "€A'"))
+    expect(HasRemote("<img src=\"https://a/b.png\">"))
+    expect(HasRemote("<div style=\"background:url(http://x/y)\">"))
+    expect(HasRemote("<link rel=stylesheet href='https://x/s.css'>"))
+    expect(!HasRemote("<a href=\"https://example.org\">link</a><img src=\"data:image/png;base64,AA\">"))
+    expect(HtmlEscape("<a&b>") == "&lt;a&amp;b&gt;")
+}
+
+fn TestContacts() void {
+    const list = ContactBookParseVcards(BytesToString(Fixture("contact.vcf")))
+    expect(list.Size() == 3)
+    expect(list.At(0).Name() == "Giulia Rossi" && list.At(0).Email() == "giulia@example.org")
+    expect(list.At(1).Email() == "g.rossi@example.net")
+    expect(list.At(2).Name() == "Ana Souza")
+    const book = NewContactBookWithDirs(cells.TextsOf([Fixtures()]))
+    expect(book.Match("sou", 5).Size() == 1)
+    expect(book.Match("g", 5).Size() == 2)
+}
+
+fn TestStore() void {
+    var failure Option<values.Fault> = .None
+    while true {
+        const db = values.JoinPath([values.TemporaryDirectory(), "lettere-test-" + cells.Substring(values.NewUuid(), 0, 8) + ".db"])
+        const got = NewStore(db) else fault {
+            failure = .Some(fault)
+            break
+        }
+        var store = got.Clone()
+        const inbox = store.UpsertFolder("acc", "INBOX", "INBOX", "inbox", "/", "", false)
+        const sent = store.UpsertFolder("acc", "Sent", "Sent", "sent", "/", "", false)
+        const trash = store.UpsertFolder("acc", "Trash", "Trash", "trash", "/", "", false)
+        const a = store.InsertMessage(inbox, 1, 0, 100, values.OctetsOfText("From: Giulia <g@x.org>\r\nSubject: Piano di lancio\r\nMessage-ID: <root@x>\r\nDate: Mon, 1 Sep 2025 10:00:00 +0000\r\n\r\n"), 0, "", "", "")
+        const b = store.InsertMessage(sent, 1, 1, 100, values.OctetsOfText("From: Me <me@x.org>\r\nTo: Giulia <g@x.org>\r\nSubject: Re: Piano di lancio\r\nMessage-ID: <reply@x>\r\nIn-Reply-To: <root@x>\r\nDate: Mon, 1 Sep 2025 11:00:00 +0000\r\n\r\n"), 0, "", "", "")
+        const c = store.InsertMessage(inbox, 2, 1 | 2, 100, values.OctetsOfText("From: Ana <ana@x.org>\r\nSubject: Lisboa\r\nMessage-ID: <lis@x>\r\nDate: Tue, 2 Sep 2025 10:00:00 +0000\r\n\r\n"), 0, "", "", "")
+        const d = store.InsertMessage(inbox, 3, 1, 100, values.OctetsOfText("From: Giulia <g@x.org>\r\nSubject: Re: Piano di lancio\r\nMessage-ID: <third@x>\r\nReferences: <root@x> <reply@x>\r\nDate: Wed, 3 Sep 2025 10:00:00 +0000\r\n\r\n"), 0, "", "", "")
+        discard store.InsertMessage(trash, 1, 1, 100, values.OctetsOfText("From: Spam <s@x.org>\r\nSubject: Old\r\nMessage-ID: <old@x>\r\nIn-Reply-To: <root@x>\r\nDate: Wed, 3 Sep 2025 09:00:00 +0000\r\n\r\n"), 0, "", "", "")
+        store.Rethread("acc")
+        expect(store.Message(a).Thread() == store.Message(b).Thread())
+        expect(store.Message(a).Thread() == store.Message(d).Thread())
+        expect(store.Message(a).Thread() != store.Message(c).Thread())
+        const folders = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+        folders.Add(inbox.IdValue())
+        const threads = store.List(folders, true, cells.NullList<i64>(), 3000, NoListOptions())
+        expect(threads.Size() == 2)
+        expect(threads.At(0).IdValue() == d)
+        expect(threads.At(0).ThreadCount() == 3)
+        expect(threads.At(0).ThreadUnread())
+        expect(threads.At(1).ThreadFlagged())
+        const flat = store.List(folders, false, cells.NullList<i64>(), 3000, NoListOptions())
+        expect(flat.Size() == 3)
+        const conv = store.Conversation("acc", store.Message(a).Thread(), false)
+        expect(conv.Size() == 3)
+        expect(conv.At(0).IdValue() == a && conv.At(2).IdValue() == d)
+        store.SetBody(c, values.OctetsOfText("From: Ana <ana@x.org>\r\nSubject: Lisboa\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nFim de semana em Lisboa com pastéis de nata\r\n"))
+        const hits = store.Search("pasteis")
+        expect(hits.Has(c))
+        expect(store.Search("Giu").Has(a))
+        expect(store.Search("lanc").Size() == 3)
+        expect(store.Search("\"*").Size() == 0)
+        expect(strings.StartsWith(store.Message(c).Preview(), "Fim de semana"))
+        expect(!store.Body(c).IsNull())
+        expect(store.Body(a).IsNull())
+        store.SetFlags(inbox.IdValue(), 1, 1)
+        store.CountFolder(inbox)
+        expect(inbox.Unread() == 0 && inbox.Total() == 3)
+        const sugg = store.Suggest("giu", 5)
+        expect(sugg.Size() == 1 && sugg.At(0).Email() == "g@x.org")
+        store.DeleteUid(inbox.IdValue(), 2)
+        expect(store.Search("pasteis").Size() == 0)
+        expect(store.MissingBodies(inbox.IdValue(), 1000, 10).Size() == 2)
+        const ob = store.AddOutbox("acc", values.OctetsOfText("raw"), "a@x", "me@x", 10, "")
+        expect(store.Outbox(.None).Size() == 1 && store.Outbox(.None).At(0).IdValue() == ob)
+        store.RemoveOutbox(ob)
+        expect(store.Outbox(.None).Size() == 0)
+        store.AddOp("acc", "flag", "INBOX", "1,2", "+FLAGS \\Seen")
+        expect(store.Ops("acc").Size() == 1)
+        store.RemoveAccount("acc")
+        expect(store.Folders("acc").Size() == 0)
+        expect(store.Ops("acc").Size() == 0)
+        expect(StoreFtsQuery("foo  \"bar") == "\"foo\"* \"bar\"*")
+        store = NoStore()
+        for suffix in cells.TextsOf(["", "-wal", "-shm"]).Items() {
+            discard values.RemoveFile(db + suffix)
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+}
+
+fn TestSearchQuery() void {
+    const q = SearchQueryParse("from:giulia subject:\"launch plan\" has:attachment is:unread -in:trash before:2026-10-01 larger:1m budget")
+    expect(q.Terms().Size() == 8)
+    expect(q.Terms().At(0).Key() == "from" && q.Terms().At(0).Value() == "giulia")
+    expect(q.Terms().At(1).Key() == "subject" && q.Terms().At(1).Value() == "launch plan")
+    expect(q.Terms().At(4).Negated() && q.Terms().At(4).Key() == "in")
+    const imap = q.ToImap()
+    expect(strings.Contains(imap, "FROM \"giulia\""))
+    expect(strings.Contains(imap, "SUBJECT \"launch plan\""))
+    expect(strings.Contains(imap, "UNSEEN"))
+    expect(strings.Contains(imap, "BEFORE 1-Oct-2026"))
+    expect(strings.Contains(imap, "LARGER 1048576"))
+    expect(strings.Contains(imap, "TEXT \"budget\""))
+    expect(strings.Contains(q.ToGmail(), "from:giulia") && strings.Contains(q.ToGmail(), "has:attachment") && strings.Contains(q.ToGmail(), "is:unread"))
+    expect(strings.Contains(q.ToKql(), "from:\"giulia\"") && strings.Contains(q.ToKql(), "hasattachments:true"))
+    const binds = cells.Texts()
+    const sql = q.ToSql(binds)
+    expect(strings.Contains(sql, "m.has_attach = 1") && strings.Contains(sql, "(m.flags & 1) = 0") && strings.Contains(sql, "NOT (lower(f.name)"))
+    expect(SearchQueryParse("da:marco oggetto:piano").Terms().At(0).Key() == "from")
+    expect(SearchQueryParseSize("10k") == 10240)
+    expect(SearchQueryParseDay("2026-02-30", false) == -1 || SearchQueryParseDay("2026-02-30", false) > 0)
+    expect(SearchQueryParse("in:all hello").AllFolders())
+}
+
+fn TestStoreQuery() void {
+    var failure Option<values.Fault> = .None
+    while true {
+        const db = values.JoinPath([values.TemporaryDirectory(), "lettere-q-" + cells.Substring(values.NewUuid(), 0, 8) + ".db"])
+        const got = NewStore(db) else fault {
+            failure = .Some(fault)
+            break
+        }
+        var store = got.Clone()
+        const inbox = store.UpsertFolder("acc", "INBOX", "INBOX", "inbox", "/", "", false)
+        const a = store.InsertMessage(inbox, 1, 0, 5000000, values.OctetsOfText("From: Giulia <g@x.org>\r\nSubject: Budget\r\nContent-Type: multipart/mixed; boundary=x\r\nMessage-ID: <a@x>\r\nList-Unsubscribe: <mailto:u@x.org>\r\nImportance: high\r\nDate: Mon, 1 Sep 2025 10:00:00 +0000\r\n\r\n"), 0, "", "", "Work")
+        const b = store.InsertMessage(inbox, 2, 1, 100, values.OctetsOfText("From: Ana <ana@x.org>\r\nSubject: Lisboa\r\nMessage-ID: <b@x>\r\nDate: Tue, 2 Sep 2025 10:00:00 +0000\r\n\r\n"), 0, "", "", "")
+        const ma = store.Message(a)
+        expect(ma.Importance() == 1 && ma.ListUnsubscribe() == "<mailto:u@x.org>" && ma.HasCategory("work"))
+        expect(ma.Focus() == 0)
+        expect(store.Message(b).Focus() == 1)
+        expect(store.Query(SearchQueryParse("from:giulia"), cells.NullList<i64>(), cells.NullList<i64>(), 2000).Size() == 1)
+        expect(store.Query(SearchQueryParse("is:unread has:attachment larger:1m"), cells.NullList<i64>(), cells.NullList<i64>(), 2000).Size() == 1)
+        expect(store.Query(SearchQueryParse("category:work"), cells.NullList<i64>(), cells.NullList<i64>(), 2000).At(0).IdValue() == a)
+        expect(store.Query(SearchQueryParse("-from:giulia"), cells.NullList<i64>(), cells.NullList<i64>(), 2000).At(0).IdValue() == b)
+        expect(store.Query(SearchQueryParse("after:2025-09-02"), cells.NullList<i64>(), cells.NullList<i64>(), 2000).Size() == 1)
+        const o = NewListOptions()
+        o.SetSort(SortKey.Subject)
+        o.SetAscending(true)
+        const ids = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+        ids.Add(inbox.IdValue())
+        expect(store.List(ids, false, cells.NullList<i64>(), 100, o).At(0).Subject() == "Budget")
+        o.SetFilter(ListFilter.Unread)
+        expect(store.List(ids, false, cells.NullList<i64>(), 100, o).Size() == 1)
+        o.SetFilter(ListFilter.Other)
+        expect(store.List(ids, false, cells.NullList<i64>(), 100, o).At(0).IdValue() == a)
+        store.SetFlagsById(b, 1 | 128)
+        o.SetFilter(ListFilter.All)
+        o.SetSort(SortKey.Date)
+        o.SetAscending(false)
+        expect(store.List(ids, false, cells.NullList<i64>(), 100, o).At(0).IdValue() == b)
+        store.SetSenderFocus("g@x.org", 1)
+        expect(store.Message(a).Focus() == 1)
+        discard store.AddSnooze("acc", "a@x", 10, "INBOX", "Budget")
+        expect(store.Snoozes().Size() == 1)
+        store.SetValue("acc", "k", .Some("v"))
+        expect(cells.IsText(store.GetValue("acc", "k"), "v"))
+        expect(ToCategory(ToKeyword("Work Items")) == "Work Items")
+        expect(ToCategory(ToKeyword("Città")) == "Città")
+        const tlist = cells.Texts()
+        tlist.Add("\\Seen")
+        tlist.Add("Work_Items")
+        tlist.Add("$Pinned")
+        expect(StoreKeywordsFrom(tlist) == "Work Items")
+        expect((StoreFlagsFrom(tlist) & 128) != 0)
+        store = NoStore()
+        for suffix in cells.TextsOf(["", "-wal", "-shm"]).Items() {
+            discard values.RemoveFile(db + suffix)
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+}
+
+fn TestConversationIds() void {
+    const list = cells.Handles<ThreadInput>()
+    const a = NewThreadInput(1, "a@x", "", "")
+    a.SetConv("C1")
+    const b = NewThreadInput(2, "b@x", "", "")
+    b.SetConv("C1")
+    list.Add(a.Clone())
+    list.Add(b.Clone())
+    list.Add(NewThreadInput(3, "c@x", "", ""))
+    const g = NewThreader().Group(list)
+    expect(cells.SameOption(g.Get(1), g.Get(2)) && !cells.SameOption(g.Get(1), g.Get(3)))
+}
+
+fn TestSieve() void {
+    const r = NewAutoReply()
+    r.SetEnabled(true)
+    r.SetSubject("Away \"now\"")
+    r.SetMessage("Back Monday.\n.hidden line")
+    r.SetStart(1790000000)
+    r.SetEnd(1790600000)
+    const s = WithVacation("", r, "me@x.org")
+    expect(strings.Contains(s, "require [\"date\", \"relational\", \"vacation\"];"))
+    const back = ParseVacation(s)
+    expect(back.Enabled() && back.Subject() == "Away \"now\"" && back.Message() == "Back Monday.\n.hidden line")
+    expect(back.Start() == 1790000000 && back.End() == 1790600000)
+    const rules = NewRuleStore(values.JoinPath([values.TemporaryDirectory(), "lettere-sieve-" + cells.Substring(values.NewUuid(), 0, 6)]))
+    const rule = NewRule()
+    rule.SetOnServer(true)
+    rule.Conditions().Add(NewRuleCondition("from", "contains", "news@"))
+    rule.Conditions().Add(NewRuleCondition("subject", "starts", "[list]"))
+    rule.Actions().Add(NewRuleAction("move", "Lists"))
+    rule.Actions().Add(NewRuleAction("read", ""))
+    rules.Rules().Add(rule.Clone())
+    const paths = cells.TextTable()
+    paths.Set("Lists", "INBOX.Lists")
+    const script = rules.ToSieve("acc", paths)
+    expect(strings.Contains(script, "fileinto \"INBOX.Lists\";"))
+    expect(strings.Contains(script, "address :contains \"from\" \"news@\""))
+    expect(strings.Contains(script, "header :matches \"subject\" \"[list]*\""))
+    expect(strings.Contains(script, "addflag \"\\\\Seen\";"))
+    const both = WithRules(s, script)
+    expect(ParseVacation(both).Enabled())
+    expect(strings.Contains(both, "fileinto") && strings.Contains(both, "vacation"))
+    const off = NewAutoReply()
+    const without = WithVacation(both, off, "me@x.org")
+    expect(!strings.Contains(without, "vacation :days") && strings.Contains(without, "fileinto"))
+    expect(SieveClientLiteralOf("{12}") == 12 && SieveClientLiteralOf("OK") == -1)
+}
+
+fn TestRules() void {
+    const dir = values.JoinPath([values.TemporaryDirectory(), "lettere-rules-" + cells.Substring(values.NewUuid(), 0, 6)])
+    const store = NewRuleStore(dir)
+    const r1 = NewRule()
+    r1.SetName("Boss")
+    r1.Conditions().Add(NewRuleCondition("from", "contains", "boss@"))
+    r1.Actions().Add(NewRuleAction("flag", ""))
+    r1.Actions().Add(NewRuleAction("category", "Urgent"))
+    store.Add(r1)
+    const r2 = NewRule()
+    r2.SetMatchAll(false)
+    r2.Conditions().Add(NewRuleCondition("subject", "regex", "^invoice [0-9]+$"))
+    r2.Conditions().Add(NewRuleCondition("has-attachment", "is", "true"))
+    r2.Actions().Add(NewRuleAction("move", "Bills"))
+    store.Add(r2)
+    const m = NewMessageInfo()
+    m.SetSenderEmail("boss@corp.example")
+    m.SetSubject("Invoice 42")
+    expect(store.Evaluate(m, NoMimeMessage(), true).Size() == 3)
+    r1.SetStop(true)
+    expect(store.Evaluate(m, NoMimeMessage(), true).Size() == 2)
+    m.SetSenderEmail("x@y")
+    expect(store.Evaluate(m, NoMimeMessage(), true).At(0).Value() == "Bills")
+    r2.SetEnabled(false)
+    expect(store.Evaluate(m, NoMimeMessage(), true).Size() == 0)
+    store.Save()
+    const reloaded = NewRuleStore(dir)
+    expect(reloaded.Rules().Size() == 2 && reloaded.Rules().At(1).Conditions().At(0).Op() == "regex" && !reloaded.Rules().At(1).Enabled())
+    expect(reloaded.Steps().Size() >= 2)
+}
+
+fn TestJunk() void {
+    var failure Option<values.Fault> = .None
+    while true {
+        const db = values.JoinPath([values.TemporaryDirectory(), "lettere-j-" + cells.Substring(values.NewUuid(), 0, 8) + ".db"])
+        const got = NewStore(db) else fault {
+            failure = .Some(fault)
+            break
+        }
+        var store = got.Clone()
+        const j = NewJunkFilter(store)
+        for i in range(0, 5, 1) {
+            const spam = NewMessageInfo()
+            spam.SetSenderEmail("win" + format.I32(i) + "@lottery.example")
+            spam.SetSubject("You won a prize! Claim your money now")
+            j.Train(spam, "claim your prize money free winner casino bonus click now", true)
+            const ham = NewMessageInfo()
+            ham.SetSenderEmail("colleague" + format.I32(i) + "@work.example")
+            ham.SetSubject("Minutes of the project meeting")
+            j.Train(ham, "attached the minutes of our project meeting and the next steps for the release", false)
+        }
+        expect(j.Trained())
+        const s = NewMessageInfo()
+        s.SetSenderEmail("promo@lottery.example")
+        s.SetSubject("Claim your free prize")
+        const h = NewMessageInfo()
+        h.SetSenderEmail("boss@work.example")
+        h.SetSubject("Project meeting")
+        expect(j.Score(s, "free money bonus winner click") > 0.9)
+        expect(j.Score(h, "the release steps from the meeting") < 0.1)
+        store = NoStore()
+        for suffix in cells.TextsOf(["", "-wal", "-shm"]).Items() {
+            discard values.RemoveFile(db + suffix)
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+}
+
+fn TestMbox() void {
+    const box = "From a@x Mon Sep  1 10:00:00 2025\nFrom: A <a@x>\nSubject: One\nStatus: RO\n\nHello\n>From the start\n\nFrom b@x Mon Sep  1 11:00:00 2025\nFrom: B <b@x>\nSubject: Two\nX-Mozilla-Status: 0005\n\nSecond\n"
+    const msgs = Split(values.OctetsOfText(box))
+    expect(msgs.Size() == 2)
+    const one = NewMimeMessage(msgs.At(0))
+    expect(one.Subject() == "One" && strings.Contains(one.TextPlain(), "From the start") && !strings.Contains(one.TextPlain(), ">From"))
+    expect((MboxFlagsOf(msgs.At(0)) & 1) != 0)
+    const f2 = MboxFlagsOf(msgs.At(1))
+    expect((f2 & 1) != 0 && (f2 & 2) != 0)
+    const escaped = MboxEscape(values.OctetsOfText("Subject: Hi\r\n\r\nFrom here\r\n>From there\r\n"), "me@x", 1756720800)
+    expect(strings.StartsWith(escaped, "From me@x "))
+    expect(strings.Contains(escaped, "\n>From here\n") && strings.Contains(escaped, "\n>>From there\n"))
+    const round = Split(values.OctetsOfText(escaped))
+    expect(round.Size() == 1 && strings.Contains(NewMimeMessage(round.At(0)).TextPlain(), "From here"))
+}
+
+fn TestMerge() void {
+    const t = MergeTableFromCsv("Name;Email;City\n\"Rossi, Giulia\";giulia@x.org;Roma\nMarco;marco@x.org;\"Milano\"\"s\"\n\n")
+    expect(t.Columns().Size() == 3 && t.Rows().Size() == 2)
+    expect(t.EmailColumn() == "email")
+    expect(cells.IsText(t.Rows().At(0).Get("name"), "Rossi, Giulia"))
+    expect(cells.IsText(t.Rows().At(1).Get("city"), "Milano\"s"))
+    expect(MergeTableFill("Dear {{Name}} from {{ city }}{{missing}}", t.Rows().At(0), false) == "Dear Rossi, Giulia from Roma")
+    expect(MergeTableFill("<p>{{Name}}</p>", t.Rows().At(1), true) == "<p>Marco</p>")
+}
+
+fn TestSpecial() void {
+    const u = UnsubscribeOf(("<mailto:leave@list.example?subject=unsub>, <https://list.example/u/1>" + cells.CharText(31) + "List-Unsubscribe=One-Click"))
+    expect(u.Mailto() == "mailto:leave@list.example?subject=unsub" && u.Url() == "https://list.example/u/1" && u.OneClick())
+    var to Option<String> = .None
+    var subject Option<String> = .None
+    var body Option<String> = .None
+    var result String = ""
+    var result2 String = ""
+    var result3 String = ""
+    MailtoParts("mailto:a%40x.org?subject=Hi%20there&body=x+y&cc=c@x", &result, &result2, &result3)
+    to = .Some(strings.Copy(result))
+    subject = .Some(strings.Copy(result2))
+    body = .Some(strings.Copy(result3))
+    expect(cells.IsText(to, "a@x.org") && cells.IsText(subject, "Hi there") && cells.IsText(body, "x y"))
+    const a = NewAccount()
+    a.SetEmail("me@x.org")
+    a.SetFullName("Me")
+    const m = NewMessageInfo()
+    m.SetSubject("Plan")
+    m.SetMessageId("orig@x")
+    m.SetReceiptTo("boss@x.org")
+    m.SetDate(1756720800)
+    const mdn = NewMimeMessage(Mdn(a, m, "Read:"))
+    expect(mdn.Root().ContentType() == "multipart/report")
+    expect(mdn.Subject() == "Read: Plan")
+    const redirected = Redirect(values.OctetsOfText("Subject: X\r\n\r\nbody\r\n"), a, ParseAddresses("n@x.org")).Text()
+    expect(strings.StartsWith(redirected, "Resent-From: Me <me@x.org>"))
+}
+
+fn TestRtf() void {
+    const rtf = "{\\rtf1\\ansi\\fromhtml1 {\\*\\htmltag64 <html>}{\\*\\htmltag80 <body>}\\htmlrtf {\\htmlrtf0 Hello \\'e8 {\\*\\htmltag84 <b>}bold{\\*\\htmltag92 </b>}\\par}{\\*\\htmltag72 </body></html>}}"
+    const html = HtmlOf(rtf)
+    expect(strings.Contains(html, "<html>") && strings.Contains(html, "<b>bold</b>") && strings.Contains(html, "Hello è"))
+    expect(TextOf("{\\rtf1{\\fonttbl{\\f0 Arial;}}Line one\\par Line \\u8364?two}") == "Line one\nLine €two")
+    const raw = values.OctetsOfText("{\\rtf1 plain}")
+    const packed = values.NewOctets(0)
+    const head = values.NewOctets(16)
+    const comp = values.UintOfI32(raw.Size() + 12)
+    head.Set(0, values.ByteOfU32(comp))
+    head.Set(4, values.ByteOfI32(raw.Size()))
+    head.Set(8, 0x4D)
+    head.Set(9, 0x45)
+    head.Set(10, 0x4C)
+    head.Set(11, 0x41)
+    packed.AddAll(head)
+    packed.AddAll(raw)
+    expect(Decompress(packed) == "{\\rtf1 plain}")
+}
+
+fn TestBuilderExtras() void {
+    const b = NewMessageBuilder()
+    b.SetFrom(NewAddress("Me", "me@x.org"))
+    b.To().Add(NewAddress("", "you@x.org"))
+    b.SetSubject("Pic")
+    b.SetText("see")
+    b.SetHtml(.Some("<p><img src=\"cid:img1@x\"></p>"))
+    b.SetImportance(1)
+    b.SetRequestReceipt(true)
+    const img = NewOutgoingAttachment("a.png", "image/png", values.OctetsOfInts([1, 2, 3]))
+    img.SetContentId("img1@x")
+    b.InlineImages().Add(img.Clone())
+    b.Attachments().Add(NewOutgoingAttachment("inner.eml", "message/rfc822", values.OctetsOfText("Subject: Inner\r\n\r\nHi\r\n")))
+    const m = NewMimeMessage(b.Build(false))
+    expect(cells.IsText(m.Root().Header("Importance"), "high"))
+    expect(!m.Root().Header("Disposition-Notification-To").IsNone())
+    expect(m.InlineParts().Has("img1@x"))
+    var inner = false
+    for a in m.Attachments().Items() {
+        if a.ContentType() == "message/rfc822" {
+            inner = true
+        }
+    }
+    expect(inner)
+    expect(ImportanceOf(m.Root()) == 1)
+}
+
+fn SampleMessage(subject String, attach bool) values.Octets {
+    const b = NewMessageBuilder()
+    b.SetFrom(NewAddress("Giulia Rossi", "giulia@example.com"))
+    b.To().Add(NewAddress("Alex Tester", "alex@example.com"))
+    b.Cc().Add(NewAddress("", "marco@example.org"))
+    b.SetSubject(strings.Copy(subject))
+    b.SetText("Città e caffè, riga uno.\nRiga due.")
+    b.SetHtml(.Some("<p>Città e <b>caffè</b></p>"))
+    b.SetMessageId(values.Replaced(subject, " ", "") + "@example.com")
+    b.SetDate(platform.DateTimeUtc(2026, 9, 1, 10, 0, 0.0))
+    if attach {
+        b.Attachments().Add(NewOutgoingAttachment("numeri.csv", "text/csv", values.OctetsOfText("a,b\n1,2\n")))
+    }
+    return b.Build(false)
+}
+
+fn TestMsgRoundtrip() void {
+    var failure Option<values.Fault> = .None
+    while true {
+        const msg = FromMime(SampleMessage("Offerta finale", true))
+        expect(IsMsg(msg))
+        const got = MsgFileToMime(msg) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const back = NewMimeMessage(got)
+        expect(back.Subject() == "Offerta finale")
+        expect(back.From().At(0).Email() == "giulia@example.com")
+        expect(back.To().Size() == 1 && back.Cc().Size() == 1)
+        expect(strings.Contains(back.TextHtml(), "<b>caffè</b>"))
+        expect(strings.Contains(back.BodyText(), "Città"))
+        expect(back.Attachments().Size() == 1 && back.Attachments().At(0).Filename() == "numeri.csv" && BytesToString(back.Attachments().At(0).Data()) == "a,b\n1,2\n")
+        expect(back.MessageId() == "Offertafinale@example.com")
+        const nested = NewMessageBuilder()
+        nested.SetFrom(NewAddress("", "a@x.org"))
+        nested.SetSubject("Wrapper")
+        nested.SetText("see inner")
+        nested.Attachments().Add(NewOutgoingAttachment("inner.eml", "message/rfc822", SampleMessage("Inner one", false)))
+        const got2 = MsgFileToMime(FromMime(nested.Build(false))) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const wrapped = NewMimeMessage(got2)
+        var inner = false
+        for a in wrapped.Attachments().Items() {
+            if a.ContentType() == "message/rfc822" && NewMimeMessage(a.Data()).Subject() == "Inner one" {
+                inner = true
+            }
+        }
+        expect(inner)
+        break
+    }
+    match failure {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+}
+
+fn WalkPst(f PstFolder, depth i32) void {
+    if depth > 16 return
+    for c in f.Children().Items() {
+        WalkPst(c, depth + 1)
+    }
+}
+
+fn TestMapiDamaged() void {
+    const rand = platform.NewRandWithSeed(5)
+    var msg = values.NewOctets(0)
+    var pst = values.NewOctets(0)
+    var failure Option<values.Fault> = .None
+    while true {
+        msg = FromMime(SampleMessage("Danni", true))
+        const top = NewPstExportFolder("Archivio")
+        const inbox = NewPstExportFolder("Inbox")
+        top.Children().Add(inbox.Clone())
+        for i in range(0, 4, 1) {
+            inbox.Add(SampleMessage("Messaggio " + format.I32(i), i % 2 == 0), 0)
+        }
+        const got = NewPstWriter().Build(top) else fault {
+            failure = .Some(fault)
+            break
+        }
+        pst = got.Clone()
+        break
+    }
+    match failure {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+    for round in range(0, 300, 1) {
+        const m = msg.Copy()
+        const p = pst.Copy()
+        const flips = 1 + rand.IntRange(0, 12)
+        for i in range(0, flips, 1) {
+            m.Set(rand.IntRange(0, m.Size()), values.ByteOfI32(rand.IntRange(0, 256)))
+            p.Set(rand.IntRange(0, numeric.MinInt(p.Size(), 4096 if round % 2 == 0 else p.Size())), values.ByteOfI32(rand.IntRange(0, 256)))
+        }
+        var failure2 Option<values.Fault> = .None
+        while true {
+            const got = MsgFileToMime(m) else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            break
+        }
+        var failure3 Option<values.Fault> = .None
+        while true {
+            const got = NewPstFileFromData(p) else fault {
+                failure3 = .Some(fault)
+                break
+            }
+            const file = got.Clone()
+            const got2 = file.Folders() else fault {
+                failure3 = .Some(fault)
+                break
+            }
+            WalkPst(got2, 0)
+            break
+        }
+        const rtfLen = 16 + rand.IntRange(0, 200)
+        const rtf = values.NewOctets(rtfLen)
+        for i in range(0, rtf.Size(), 1) {
+            rtf.Set(i, values.ByteOfI32(rand.IntRange(0, 256)))
+        }
+        rtf.Set(8, 0x4C)
+        rtf.Set(9, 0x5A)
+        rtf.Set(10, 0x46)
+        rtf.Set(11, 0x75)
+        discard Decompress(rtf)
+        rtf.Set(8, 0x4D)
+        rtf.Set(9, 0x45)
+        rtf.Set(10, 0x4C)
+        rtf.Set(11, 0x41)
+        rtf.Set(7, 0xFF)
+        discard Decompress(rtf)
+    }
+}
+
+fn TestPstRoundtrip() void {
+    var failure Option<values.Fault> = .None
+    while true {
+        const top = NewPstExportFolder("Archivio")
+        const inbox = NewPstExportFolder("Inbox")
+        const sub = NewPstExportFolder("Progetti")
+        inbox.Children().Add(sub.Clone())
+        top.Children().Add(inbox.Clone())
+        for i in range(0, 40, 1) {
+            inbox.Add(SampleMessage("Messaggio " + format.I32(i), i % 5 == 0), 1 if i % 2 == 0 else 0)
+        }
+        sub.Add(SampleMessage("Nel sottofolder", true), 1 | 2)
+        const big = NewMessageBuilder()
+        big.SetFrom(NewAddress("", "big@example.com"))
+        big.SetSubject("Allegato grande")
+        big.SetText("x")
+        const blob = values.NewOctets(200000)
+        for i in range(0, blob.Size(), 1) {
+            blob.Set(i, values.ByteOfI32(i * 31 % 251))
+        }
+        big.Attachments().Add(NewOutgoingAttachment("dati.bin", "application/octet-stream", blob.Copy()))
+        sub.Add(big.Build(false), 0)
+        const got = NewPstWriter().Build(top) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const data = got.Clone()
+        const got2 = NewPstFileFromData(data) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const pst = got2.Clone()
+        const got3 = pst.Folders() else fault {
+            failure = .Some(fault)
+            break
+        }
+        const root = got3.Clone()
+        var inF = NoPstFolder()
+        for c in root.Children().Items() {
+            if c.Name() == "Inbox" {
+                inF = c.Clone()
+            }
+        }
+        expect(!inF.IsNull() && inF.Messages().Size() == 40)
+        expect(inF.Children().Size() == 1 && inF.Children().At(0).Name() == "Progetti" && inF.Children().At(0).Messages().Size() == 2)
+        var seen = 0
+        const subjects = cells.TextSet()
+        for nid in inF.Messages().Items() {
+            const got4 = pst.Bag(nid) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const bag = got4.Clone()
+            const m = NewMimeMessage(MapiToMime(bag.base, 0))
+            discard subjects.Add(m.Subject())
+            if (MapiFlagsOf(bag.base) & 1) != 0 {
+                seen += 1
+            }
+            expect(m.From().At(0).Email() == "giulia@example.com" && strings.Contains(m.BodyText(), "Città"))
+        }
+        if !failure.IsNone() break
+        expect(subjects.Size() == 40 && subjects.Has("Messaggio 39") && seen == 20)
+        for nid2 in inF.Children().At(0).Messages().Items() {
+            const got4 = pst.Bag(nid2) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const bag = got4.Clone()
+            const m = NewMimeMessage(MapiToMime(bag.base, 0))
+            if m.Subject() == "Allegato grande" {
+                expect(m.Attachments().Size() == 1 && m.Attachments().At(0).Data().Size() == 200000)
+                expect(i32.From(m.Attachments().At(0).Data().At(199999)) == i32.From(values.ByteOfI32(199999 * 31 % 251)))
+            } else {
+                expect((MapiFlagsOf(bag.base) & 2) != 0)
+                expect(m.Attachments().Size() == 1 && m.Attachments().At(0).Filename() == "numeri.csv")
+            }
+        }
+        if !failure.IsNone() break
+        break
+    }
+    match failure {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+}
+
+fn TestUnreadInboxes() void {
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.MakeTemporaryFolder("lettere-summary-XXXXXX") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const dir = strings.Copy(got)
+        const got2 = NewStore(values.JoinPath([strings.Copy(dir), "cache.db"])) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const store = got2.Clone()
+        const inbox = store.UpsertFolder("work", "INBOX", "INBOX", "inbox", "/", "", false)
+        const other = store.UpsertFolder("personal", "INBOX", "INBOX", "inbox", "/", "", false)
+        const sent = store.UpsertFolder("work", "Sent", "Sent", "sent", "/", "", false)
+        const raw = values.OctetsOfText("From: Test <test@example.org>\r\nSubject: Summary\r\n\r\n")
+        const first = store.InsertMessage(inbox, 1, 0, i64.From(raw.Size()), raw, 0, "", "", "")
+        discard store.InsertMessage(other, 1, 0, i64.From(raw.Size()), raw, 0, "", "", "")
+        discard store.InsertMessage(sent, 1, 0, i64.From(raw.Size()), raw, 0, "", "", "")
+        discard store.InsertMessage(inbox, 2, 1, i64.From(raw.Size()), raw, 0, "", "", "")
+        discard store.InsertMessage(inbox, 3, 16, i64.From(raw.Size()), raw, 0, "", "", "")
+        discard store.InsertMessage(inbox, 4, 256, i64.From(raw.Size()), raw, 0, "", "", "")
+        discard store.InsertMessage(inbox, 5, 8, i64.From(raw.Size()), raw, 0, "", "", "")
+        expect(store.UnreadInboxes() == 2)
+        store.SetFlagsById(first, 1)
+        expect(store.UnreadInboxes() == 1)
+        store.RemoveAccount("personal")
+        expect(store.UnreadInboxes() == 0)
+        break
+    }
+    match failure {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+}
+
+fn TestContactGroups() void {
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = platform.MakeTemporaryFolder("lettere-contacts-XXXXXX") else fault {
+            failure = .Some(fault)
+            break
+        }
+        const dir = strings.Copy(got)
+        const done = values.WriteFile(values.JoinPath([strings.Copy(dir), "a.vcf"]), values.OctetsOfText("BEGIN:VCARD\nVERSION:3.0\nUID:u1\nFN:Giulia Rossi\nEMAIL:giulia@x.org\nCATEGORIES:Team,Family\nEND:VCARD\nBEGIN:VCARD\nVERSION:3.0\nUID:u2\nFN:Marco Bianchi\nEMAIL:marco@x.org\nCATEGORIES:Team\nEND:VCARD\n")) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done
+        const done2 = values.WriteFile(values.JoinPath([strings.Copy(dir), "g.vcf"]), values.OctetsOfText("BEGIN:VCARD\nVERSION:4.0\nKIND:group\nFN:Board\nMEMBER:urn:uuid:u1\nMEMBER:mailto:ext@y.org\nEND:VCARD\n")) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done2
+        const acc = values.JoinPath([strings.Copy(dir), "accounts", "A1", "contacts"])
+        discard values.MakeDirectories(acc)
+        const done3 = values.WriteFile(values.JoinPath([strings.Copy(acc), "c.json"]), values.OctetsOfText("{\"items\":[{\"uid\":\"o1\",\"data\":\"BEGIN:VCARD\\nFN:Online Person\\nEMAIL:online@z.org\\nEND:VCARD\\n\",\"state\":\"synced\"},{\"uid\":\"o2\",\"data\":\"BEGIN:VCARD\\nFN:Gone\\nEMAIL:gone@z.org\\nEND:VCARD\\n\",\"state\":\"deleted\"}]}")) else fault {
+            failure = .Some(fault)
+            break
+        }
+        discard done3
+        const book = NewContactBookWithDirs(cells.TextsOf([strings.Copy(dir)]))
+        book.ExtraDirs().Add(values.JoinPath([strings.Copy(dir), "accounts"]))
+        expect(book.Match("onl", 5).Size() == 1)
+        expect(book.Match("gone", 5).Size() == 0)
+        const team = book.Group("team")
+        expect(!team.IsNull() && team.Members().Size() == 2)
+        const board = book.Group("Board")
+        expect(!board.IsNull() && board.Members().Size() == 2 && board.Members().At(0).Email() == "giulia@x.org")
+        expect(book.MatchGroups("fam").Size() == 1)
+        expect(book.Knows("MARCO@x.org"))
+        break
+    }
+    match failure {
+        Some(e): {
+            panic(e.Message)
+        }
+        None: {}
+    }
+}
+
+test "imap fetch-literal" {
+    waitFor(fn() void { TestImapFetchLiteral() })
+}
+
+test "imap tricky-literal" {
+    waitFor(fn() void { TestImapTrickyLiteral() })
+}
+
+test "imap list-codes" {
+    waitFor(fn() void { TestImapListAndCodes() })
+}
+
+test "imap malformed" {
+    waitFor(fn() void { TestImapMalformed() })
+}
+
+test "mime mixed" {
+    waitFor(fn() void { TestMimeMixed() })
+}
+
+test "mime charsets" {
+    waitFor(fn() void { TestMimeCharsets() })
+}
+
+test "mime encoders" {
+    waitFor(fn() void { TestMimeEncoders() })
+}
+
+test "mime builder" {
+    waitFor(fn() void { TestMimeBuilderRoundtrip() })
+}
+
+test "service outgoing" {
+    waitFor(fn() void { TestServiceOutgoing() })
+}
+
+test "mime addresses-dates" {
+    waitFor(fn() void { TestAddressesAndDates() })
+}
+
+test "smtp replies" {
+    waitFor(fn() void { TestSmtp() })
+}
+
+test "threading union" {
+    waitFor(fn() void { TestThreading() })
+}
+
+test "autoconfig parse" {
+    waitFor(fn() void { TestAutoconfig() })
+}
+
+test "html text" {
+    waitFor(fn() void { TestHtml() })
+}
+
+test "contacts vcard" {
+    waitFor(fn() void { TestContacts() })
+}
+
+test "store sqlite" {
+    waitFor(fn() void { TestStore() })
+}
+
+test "search query" {
+    waitFor(fn() void { TestSearchQuery() })
+}
+
+test "store query" {
+    waitFor(fn() void { TestStoreQuery() })
+}
+
+test "store unread-inboxes" {
+    waitFor(fn() void { TestUnreadInboxes() })
+}
+
+test "threading conversation-ids" {
+    waitFor(fn() void { TestConversationIds() })
+}
+
+test "sieve scripts" {
+    waitFor(fn() void { TestSieve() })
+}
+
+test "rules evaluate" {
+    waitFor(fn() void { TestRules() })
+}
+
+test "junk bayes" {
+    waitFor(fn() void { TestJunk() })
+}
+
+test "mbox roundtrip" {
+    waitFor(fn() void { TestMbox() })
+}
+
+test "merge csv" {
+    waitFor(fn() void { TestMerge() })
+}
+
+test "special unsubscribe-mdn" {
+    waitFor(fn() void { TestSpecial() })
+}
+
+test "mapi rtf" {
+    waitFor(fn() void { TestRtf() })
+}
+
+test "mime builder-extras" {
+    waitFor(fn() void { TestBuilderExtras() })
+}
+
+test "mapi msg-roundtrip" {
+    waitFor(fn() void { TestMsgRoundtrip() })
+}
+
+test "mapi pst-roundtrip" {
+    waitFor(fn() void { TestPstRoundtrip() })
+}
+
+test "mapi damaged" {
+    waitFor(fn() void { TestMapiDamaged() })
+}
+
+test "contacts groups-online" {
+    waitFor(fn() void { TestContactGroups() })
+}

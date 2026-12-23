@@ -1,0 +1,63 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.i18n
+import sit
+
+struct composeFieldsData {
+    made bool
+}
+
+struct ComposeFields implements cells.Handle<ComposeFields> {
+    cell cells.Cell<composeFieldsData>
+
+    fn Clone(self) ComposeFields { ComposeFields { cell = self.cell.Clone() } }
+
+    fn Same(self, other ComposeFields) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoComposeFields() ComposeFields { ComposeFields { cell = cells.NullCell<composeFieldsData>() } }
+
+fn composeFieldsFields() composeFieldsData {
+
+    composeFieldsData {
+        made = true
+    }
+}
+
+fn freshComposeFields() ComposeFields {
+
+    ComposeFields { cell = cells.NewCell(composeFieldsFields()) }
+}
+
+fn NewComposeFields() ComposeFields {
+    const made = freshComposeFields()
+    made
+}
+
+fn ComposeFieldsStyle() String { "\n.lettere-compose-fields {\n    border-radius: 14px;\n    padding: 6px 14px;\n    background-color: alpha(@window_fg_color, 0.04);\n}\n\n.lettere-compose-fields entry,\n.lettere-compose-fields dropdown > button {\n    background: transparent;\n    box-shadow: none;\n    border: none;\n}\n\n.lettere-field-label {\n    opacity: 0.6;\n    font-weight: 600;\n}\n\n.lettere-compose-body,\n.lettere-compose-body text {\n    background: transparent;\n    font-size: 15px;\n}\n\n.lettere-compose-card {\n    border-radius: 14px;\n    background-color: alpha(@window_fg_color, 0.04);\n}\n" }
+
+fn ComposeFieldsLabel(text String) sit.Label {
+    const l = sit.NewLabel(text)
+    l.SetXalign(1)
+    l.AddCssClass("lettere-field-label")
+    return l
+}
+
+fn ComposeFieldsBody() sit.TextView {
+    const plain = sit.NewTextView()
+    plain.SetWrapMode(sit.WrapMode.WordChar)
+    plain.SetTopMargin(14)
+    plain.SetBottomMargin(14)
+    plain.SetLeftMargin(16)
+    plain.SetRightMargin(16)
+    plain.AddCssClass("lettere-compose-body")
+    plain.UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.TrIn("singularity-lettere", "Message")))
+    sinty.AttachSpelling(plain)
+    return plain
+}

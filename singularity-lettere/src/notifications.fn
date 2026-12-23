@@ -1,0 +1,284 @@
+package main
+
+import sinty.appcore
+import sinty.cells
+import sinty.values
+import sit
+import std.format
+import sinty
+import sit.gio
+import sinty.i18n
+import lettere
+import std.text as strings
+
+struct mailNotificationsData {
+    app Option<sit.Application>
+    settings appcore.Settings
+    bus Option<sinty.Bus>
+    subscription u32
+    ownerSubscription u32
+    bodyMarkup bool
+    capabilitiesLoaded bool
+    accounts cells.Map<String, u32>
+    messages cells.Map<u32, i64>
+    sound Option<sinty.SoundPlayback>
+    soundTimer u32
+}
+
+struct MailNotifications implements cells.Handle<MailNotifications> {
+    cell cells.Cell<mailNotificationsData>
+
+    fn Clone(self) MailNotifications { MailNotifications { cell = self.cell.Clone() } }
+
+    fn Same(self, other MailNotifications) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn App(self) sit.Application { cells.Read(self.cell, fn(data mailNotificationsData) sit.Application { values.Must(data.app) }) }
+
+    fn SetApp(self, value sit.Application) void { self.cell.Edit(fn(&data mailNotificationsData) void capture(value) { data.app = .Some(value) }) }
+
+    fn Settings(self) appcore.Settings { cells.Read(self.cell, fn(data mailNotificationsData) appcore.Settings { data.settings.Clone() }) }
+
+    fn SetSettings(self, value appcore.Settings) void { self.cell.Edit(fn(&data mailNotificationsData) void capture(value) { data.settings = value.Clone() }) }
+
+    fn Bus(self) Option<sinty.Bus> { cells.Read(self.cell, fn(data mailNotificationsData) Option<sinty.Bus> { data.bus }) }
+
+    fn SetBus(self, value Option<sinty.Bus>) void { self.cell.Edit(fn(&data mailNotificationsData) void capture(value) { data.bus = value }) }
+
+    fn Subscription(self) u32 { cells.Read(self.cell, fn(data mailNotificationsData) u32 { data.subscription }) }
+
+    fn SetSubscription(self, value u32) void { self.cell.Edit(fn(&data mailNotificationsData) void capture(value) { data.subscription = value }) }
+
+    fn OwnerSubscription(self) u32 { cells.Read(self.cell, fn(data mailNotificationsData) u32 { data.ownerSubscription }) }
+
+    fn SetOwnerSubscription(self, value u32) void { self.cell.Edit(fn(&data mailNotificationsData) void capture(value) { data.ownerSubscription = value }) }
+
+    fn BodyMarkup(self) bool { cells.Read(self.cell, fn(data mailNotificationsData) bool { data.bodyMarkup }) }
+
+    fn SetBodyMarkup(self, value bool) void { self.cell.Edit(fn(&data mailNotificationsData) void capture(value) { data.bodyMarkup = value }) }
+
+    fn CapabilitiesLoaded(self) bool { cells.Read(self.cell, fn(data mailNotificationsData) bool { data.capabilitiesLoaded }) }
+
+    fn SetCapabilitiesLoaded(self, value bool) void { self.cell.Edit(fn(&data mailNotificationsData) void capture(value) { data.capabilitiesLoaded = value }) }
+
+    fn Accounts(self) cells.Map<String, u32> { cells.Read(self.cell, fn(data mailNotificationsData) cells.Map<String, u32> { data.accounts.Clone() }) }
+
+    fn SetAccounts(self, value cells.Map<String, u32>) void { self.cell.Edit(fn(&data mailNotificationsData) void capture(value) { data.accounts = value.Clone() }) }
+
+    fn Messages(self) cells.Map<u32, i64> { cells.Read(self.cell, fn(data mailNotificationsData) cells.Map<u32, i64> { data.messages.Clone() }) }
+
+    fn SetMessages(self, value cells.Map<u32, i64>) void { self.cell.Edit(fn(&data mailNotificationsData) void capture(value) { data.messages = value.Clone() }) }
+
+    fn Sound(self) Option<sinty.SoundPlayback> { cells.Read(self.cell, fn(data mailNotificationsData) Option<sinty.SoundPlayback> { data.sound }) }
+
+    fn SetSound(self, value Option<sinty.SoundPlayback>) void { self.cell.Edit(fn(&data mailNotificationsData) void capture(value) { data.sound = value }) }
+
+    fn SoundTimer(self) u32 { cells.Read(self.cell, fn(data mailNotificationsData) u32 { data.soundTimer }) }
+
+    fn SetSoundTimer(self, value u32) void { self.cell.Edit(fn(&data mailNotificationsData) void capture(value) { data.soundTimer = value }) }
+
+    fn Send(self, account String, title String, body String, message i64, text String, spam bool) void {
+        var failure Option<values.Fault> = .None
+        while true {
+            const connection = sessionBus() else fault {
+                failure = .Some(fault)
+                break
+            }
+            if self.Bus().IsNone() {
+                self.SetBus(.Some(connection))
+                const owner = self.Clone()
+                self.SetSubscription(connection.SubscribeSignal("org.freedesktop.Notifications", "org.freedesktop.Notifications", "", "/org/freedesktop/Notifications", "", 0,
+                    fn(origin sinty.BusSignal, parameters sinty.Variant) void capture($owner) { owner.OnSignal(origin.Member, appcore.VariantFromSinty(parameters)) }))
+                const owner2 = self.Clone()
+                self.SetOwnerSubscription(connection.SubscribeSignal("org.freedesktop.DBus", "org.freedesktop.DBus", "NameOwnerChanged", "/org/freedesktop/DBus", "org.freedesktop.Notifications", 0,
+                    fn(origin sinty.BusSignal, parameters sinty.Variant) void capture($owner2) {
+                        owner2.Accounts().Clear()
+                        owner2.Messages().Clear()
+                        owner2.SetCapabilitiesLoaded(false)
+                    }))
+            }
+            if !self.CapabilitiesLoaded() {
+                const capabilities = callBus(connection, "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "GetCapabilities", appcore.VariantTuple(appcore.NewVariants()), 5000) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                self.SetBodyMarkup(capabilities.GetChildValue(0).GetStrv().Contains("body-markup"))
+                self.SetCapabilitiesLoaded(true)
+            }
+            const hints = appcore.NewVariantBuilder("a{sv}")
+            hints.AddEntry(appcore.VariantString("desktop-entry"), appcore.VariantVariant(appcore.VariantString("dev.sinty.lettere")))
+            hints.AddEntry(appcore.VariantString("category"), appcore.VariantVariant(appcore.VariantString("email.arrived")))
+            if message > 0 {
+                hints.AddEntry(appcore.VariantString("x-sinty-message-id"), appcore.VariantVariant(appcore.VariantString(format.I64(message))))
+            }
+            if text != "" {
+                hints.AddEntry(appcore.VariantString("x-sinty-message-text"), appcore.VariantVariant(appcore.VariantString(text)))
+            }
+            if spam {
+                hints.AddEntry(appcore.VariantString("x-sinty-spam"), appcore.VariantVariant(appcore.VariantBoolean(true)))
+            }
+            hints.AddEntry(appcore.VariantString("sound-name"), appcore.VariantVariant(appcore.VariantString("message")))
+            const file = MailNotificationsSoundFile()
+            if !file.IsNone() {
+                hints.AddEntry(appcore.VariantString("sound-file"), appcore.VariantVariant(appcore.VariantString(cells.OrEmpty(file))))
+            }
+            hints.AddEntry(appcore.VariantString("suppress-sound"), appcore.VariantVariant(appcore.VariantBoolean(!self.Settings().GetBoolean("notification-sound"))))
+            const previous u32 = values.ValueOr<u32>(self.Accounts().Get(account), 0) if self.Accounts().Has(account) else 0
+            const reply = callBus(connection, "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify",
+                appcore.VariantTuple(appcore.VariantsOf([
+                    appcore.VariantString("Lettere"), appcore.VariantUint32(previous), appcore.VariantString("dev.sinty.lettere"), appcore.VariantString(title),
+                    appcore.VariantString(cells.EscapeMarkup(body) if self.BodyMarkup() else strings.Copy(body)),
+                    appcore.VariantStrv(cells.TextsOf(["default", i18n.TrIn("singularity-lettere", "Open")])), hints.End(), appcore.VariantInt32(-1)
+                ])), 5000) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const id = reply.GetChildValue(0).GetUint32()
+            self.Accounts().Set(strings.Copy(account), id)
+            self.Messages().Set(id, message)
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("lettere: notification: " + e.Message)
+            }
+            None: {}
+        }
+    }
+
+    fn OnSignal(self, name String, args appcore.Variant) void {
+        if name != "ActionInvoked" && name != "NotificationClosed" return
+        const id = args.GetChildValue(0).GetUint32()
+        if !self.Messages().Has(id) return
+        if name == "ActionInvoked" && args.GetChildValue(1).GetString() == "default" {
+            const message = values.ValueOr<i64>(self.Messages().Get(id), 0)
+            if message > 0 {
+                self.App().ActivateAction("show-message", .Some(appcore.VariantInt64(message)))
+            } else {
+                self.App().ActivateAction("show-inbox", .None)
+            }
+        } else {
+            if name == "NotificationClosed" {
+                discard self.Messages().Unset(id)
+                for account in self.Accounts().Keys().Copy().Items() {
+                    if values.ValueOr<u32>(self.Accounts().Get(account), 0) == id {
+                        discard self.Accounts().Unset(account)
+                    }
+                }
+            }
+        }
+    }
+
+    fn PlaySummarySound(self) void {
+        if self.SoundTimer() != 0 || self.SoundPlaying() return
+        const owner = self.Clone()
+        self.SetSoundTimer(sit.AddTimeout(0, 200, fn() bool capture($owner) {
+            owner.SetSoundTimer(0)
+            if !owner.Settings().GetBoolean("notification-sound") || !owner.SummarySoundAllowed() return false
+            const file = MailNotificationsSoundFile()
+            if file.IsNone() return false
+            const failed = owner.Clone()
+            owner.SetSound(.Some(sinty.PlaySoundFile(cells.OrEmpty(file), false, fn(problem String) void capture($failed) {
+                values.Debug("lettere: summary sound: " + problem)
+                failed.SetSound(.None)
+            })))
+            return false
+        }))
+    }
+
+    fn SoundPlaying(self) bool {
+        const playing = self.Sound() else { return false }
+        playing.Playing()
+    }
+
+    fn SummarySoundAllowed(self) bool {
+        if sinty.DefaultFocusStatus().Active() return false
+        if gio.SchemaInstalled("dev.sinty.desktop") && appcore.NewSettings("dev.sinty.desktop").GetBoolean("do-not-disturb") return false
+        if gio.SchemaInstalled("dev.sinty.desktop.notifications") && !appcore.NewSettings("dev.sinty.desktop.notifications").GetBoolean("sounds-enabled") return false
+        const policy = sinty.PathSettings("dev.sinty.desktop.notifications.application", "/dev/sinty/desktop/notifications/application/dev-sinty-lettere/") else { return true }
+        policy.GetBoolean("enabled") && policy.GetBoolean("sounds")
+    }
+
+    fn Stop(self) void {
+        if !self.Bus().IsNone() && self.Subscription() != 0 {
+            values.Must(self.Bus()).Unsubscribe(self.Subscription())
+        }
+        if !self.Bus().IsNone() && self.OwnerSubscription() != 0 {
+            values.Must(self.Bus()).Unsubscribe(self.OwnerSubscription())
+        }
+        self.SetSubscription(0)
+        self.SetOwnerSubscription(0)
+        self.SetBus(.None)
+        self.SetCapabilitiesLoaded(false)
+        if self.SoundTimer() != 0 {
+            discard sit.RemoveSource(self.SoundTimer())
+        }
+        self.SetSoundTimer(0)
+        match self.Sound() {
+            Some(playing): { playing.Stop() }
+            None: {}
+        }
+        self.SetSound(.None)
+    }
+}
+
+fn NoMailNotifications() MailNotifications { MailNotifications { cell = cells.NullCell<mailNotificationsData>() } }
+
+fn mailNotificationsFields() mailNotificationsData {
+
+    mailNotificationsData {
+        app = .None
+        settings = appcore.NoSettings()
+        bus = .None
+        subscription = 0
+        ownerSubscription = 0
+        bodyMarkup = false
+        capabilitiesLoaded = false
+        accounts = cells.TextMap<u32>(fn(value u32) u32 { value })
+        messages = cells.UintMap<i64>(fn(value i64) i64 { value })
+        sound = .None
+        soundTimer = 0
+    }
+}
+
+fn freshMailNotifications() MailNotifications {
+
+    MailNotifications { cell = cells.NewCell(mailNotificationsFields()) }
+}
+
+fn NewMailNotifications(app sit.Application, settings appcore.Settings) MailNotifications {
+    const made = freshMailNotifications()
+    made.SetApp(app)
+    made.SetSettings(settings.Clone())
+    made
+}
+
+fn MailNotificationsSoundFile() Option<String> {
+    var themes = cells.TextsOf(["freedesktop"])
+    const gtk = sit.SettingsGetDefault()
+    const named = match gtk {
+        Some(found): found.GetString("sit-sound-theme-name")
+        None: ""
+    }
+    if named != "" {
+        themes = cells.TextsOf([strings.Copy(named), "freedesktop"])
+    }
+    var dirs = cells.TextsOf([values.UserDataDirectory()])
+    for dir in values.SystemDataDirectories().Items() {
+        dirs.Add(strings.Copy(dir))
+    }
+    for theme in themes.Items() {
+        for name in cells.TextsOf(["message", "message-new-instant"]).Items() {
+            for dir2 in dirs.Items() {
+                for extension in cells.TextsOf([".oga", ".ogg", ".wav"]).Items() {
+                    const path = values.JoinPath([strings.Copy(dir2), "sounds", strings.Copy(theme), "stereo", name + extension])
+                    if values.IsRegularFile(path) return .Some(strings.Copy(path))
+                }
+            }
+        }
+    }
+    return .None
+}

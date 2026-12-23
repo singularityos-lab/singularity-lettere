@@ -1,0 +1,220 @@
+package main
+
+import sinty.cells
+import sinty.i18n
+import lettere
+import sinty.platform
+import sinty.streams
+import sinty.values
+import std.format
+import std.text as strings
+
+fn Clean(name String) String {
+    const n = cells.Strip(values.Replaced(name, "/", "-"))
+    return strings.Copy(n) if n != "" else i18n.TrIn("singularity-lettere", "Imported")
+}
+
+fn MakeFolder(store lettere.Store, account String, path String, name String, parent String) lettere.Folder {
+    const f = store.LocalFolder(account, path, name, "")
+    store.RenameFolder(f.IdValue(), path, name, parent)
+    return store.Folder(f.IdValue())
+}
+
+fn ImporterAdd(store lettere.Store, f lettere.Folder, raw values.Octets, flags i32) void {
+    const part = lettere.ParsePart(raw, "1", 0)
+    const date = lettere.ParseDate(cells.Or(part.Header("Date"), ""))
+    const id = store.InsertMessage(f, store.MaxUid(f.IdValue()) + 1, flags, i64.From(raw.Size()), raw, date.ToUnix() if !date.IsNull() else platform.DateTimeNowUtc().ToUnix(), "", "", "")
+    store.SetBody(id, raw)
+}
+
+fn ImportPstFolder(store lettere.Store, account String, pst lettere.PstFile, pf lettere.PstFolder, parentPath String, depth i32) i32 {
+    var n = 0
+    const path = parentPath + "/" + Clean(pf.Name()) if parentPath != "" else Clean(pf.Name())
+    const mail = pf.ContainerClass() == "" || strings.StartsWith(pf.ContainerClass(), "IPF.Note")
+    var f = lettere.NoFolder()
+    if mail && (pf.Messages().Size() > 0 || pf.Children().Size() > 0) {
+        f = MakeFolder(store, account, path, Clean(pf.Name()), parentPath)
+        store.Begin()
+        for nid in pf.Messages().Items() {
+            var failure Option<values.Fault> = .None
+            var failureContinue = false
+            while true {
+                const got = pst.Bag(nid) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const bag = got.Clone()
+                const cls = bag.base.Str(lettere.MessageClass())
+                if cls != "" && !strings.StartsWith(cls, "IPM.Note") && !strings.StartsWith(cls, "IPM.Schedule") && !strings.StartsWith(cls, "REPORT") {
+                    failureContinue = true
+                    break
+                }
+                const raw = lettere.MapiToMime(bag.base, 0)
+                ImporterAdd(store, f, raw, lettere.MapiFlagsOf(bag.base))
+                n += 1
+                break
+            }
+            if failureContinue {
+                continue
+            }
+            match failure {
+                Some(e): {
+                    values.Warn("lettere: pst item " + format.U32(nid) + ": " + e.Message)
+                }
+                None: {}
+            }
+        }
+        store.Commit()
+    }
+    if depth < 32 {
+        for c in pf.Children().Items() {
+            n += ImportPstFolder(store, account, pst, c, strings.Copy(path) if !f.IsNull() else strings.Copy(parentPath), depth + 1)
+        }
+    }
+    return n
+}
+
+fn ImportFile(app LettereApp, s lettere.AccountSync, file platform.File) Result<i32, values.Fault> {
+    const store = app.Store()
+    const account = s.Account().IdValue()
+    const baseName = cells.Or(file.GetBasename(), "import")
+    const dot = values.LastIndexOfChar(baseName, 46, 0)
+    const stem = cells.Substring(baseName, 0, dot) if dot > 0 else strings.Copy(baseName)
+    const ext = values.Down(cells.Substring(baseName, dot + 1, -1)) if dot > 0 else ""
+    if ext == "pst" || ext == "ost" {
+        const got = lettere.NewPstFileFromPath(cells.OrEmpty(file.GetPath())) else fault { return .Err(fault) }
+        const pst = got.Clone()
+        const got2 = pst.Folders() else fault { return .Err(fault) }
+        const root = got2.Clone()
+        const top = Clean(stem)
+        discard MakeFolder(store, account, top, top, "")
+        var n = 0
+        for c in root.Children().Items() {
+            n += ImportPstFolder(store, account, pst, c, top, 1)
+        }
+        if root.Messages().Size() > 0 {
+            root.SetName(i18n.TrIn("singularity-lettere", "Messages"))
+            root.Children().Clear()
+            n += ImportPstFolder(store, account, pst, root, top, 1)
+        }
+        store.EmitFoldersChanged(account)
+        return .Ok(n)
+    }
+    var data = values.NoOctets()
+    const read = file.LoadContents() else fault { return .Err(fault) }
+    data = read.Clone()
+    if ext == "msg" || lettere.IsMsg(data) {
+        const found = store.FolderByPath(account, i18n.TrIn("singularity-lettere", "Imported"))
+        const f = found.Clone() if !found.IsNull() else MakeFolder(store, account, i18n.TrIn("singularity-lettere", "Imported"), i18n.TrIn("singularity-lettere", "Imported"), "")
+        const got = lettere.MsgFileToMime(data) else fault { return .Err(fault) }
+        ImporterAdd(store, f, got, 1)
+        store.EmitFoldersChanged(account)
+        return .Ok(1)
+    }
+    if ext == "eml" || !(data.Size() > 5 && i32.From(data.At(0)) == 70 && i32.From(data.At(1)) == 114 && i32.From(data.At(2)) == 111 && i32.From(data.At(3)) == 109 && i32.From(data.At(4)) == 32) {
+        const found = store.FolderByPath(account, i18n.TrIn("singularity-lettere", "Imported"))
+        const f = found.Clone() if !found.IsNull() else MakeFolder(store, account, i18n.TrIn("singularity-lettere", "Imported"), i18n.TrIn("singularity-lettere", "Imported"), "")
+        ImporterAdd(store, f, data, 1)
+        store.EmitFoldersChanged(account)
+        return .Ok(1)
+    }
+    const path = Clean(stem)
+    const found = store.FolderByPath(account, path)
+    const folder = found.Clone() if !found.IsNull() else MakeFolder(store, account, path, path, "")
+    var n = 0
+    store.Begin()
+    for msg in lettere.Split(data).Items() {
+        const raw = msg.Copy()
+        const flags = lettere.MboxFlagsOf(raw)
+        if (flags & 16) != 0 continue
+        ImporterAdd(store, folder, raw, flags)
+        n += 1
+    }
+    store.Commit()
+    store.EmitFoldersChanged(account)
+    return .Ok(n)
+}
+
+fn ExportMbox(app LettereApp, f lettere.Folder, target platform.File) Result<i32, values.Fault> {
+    const s = values.ValueOr<lettere.AccountSync>(app.Syncs().Get(f.Account()), lettere.NoAccountSync())
+    const got = streams.ReplaceFile(cells.OrEmpty(target.GetPath())) else fault { return .Err(fault) }
+    const stream = got.Clone()
+    var n = 0
+    for m in app.Store().FolderMessages(f.IdValue()).Items() {
+        var raw = app.Store().Body(m.IdValue())
+        if raw.IsNull() && !s.IsNull() {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got2 = s.LoadBody(m) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                raw = got2.Clone()
+                break
+            }
+        }
+        if raw.IsNull() continue
+        const entry = lettere.MboxEscape(raw, m.SenderEmail(), m.Date())
+        var written u64 = 0
+        var count i64 = 0
+        const got2 = stream.WriteAll(values.OctetsOfText(entry), &count, streams.NoCancellable()) else fault { return .Err(fault) }
+        written = values.UlongOfI64(count)
+        n += 1
+    }
+    const got2 = stream.Close(streams.NoCancellable()) else fault { return .Err(fault) }
+    return .Ok(n)
+}
+
+fn Collect(app LettereApp, f lettere.Folder, all cells.List<lettere.Folder>) lettere.PstExportFolder {
+    const outF = lettere.NewPstExportFolder(f.DisplayName())
+    const s = values.ValueOr<lettere.AccountSync>(app.Syncs().Get(f.Account()), lettere.NoAccountSync())
+    for m in app.Store().FolderMessages(f.IdValue()).Items() {
+        var raw = app.Store().Body(m.IdValue())
+        if raw.IsNull() && !s.IsNull() {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = s.LoadBody(m) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                raw = got.Clone()
+                break
+            }
+        }
+        if !raw.IsNull() {
+            outF.Add(raw, m.Flags())
+        }
+    }
+    for c in all.Items() {
+        if c.IdValue() == f.IdValue() continue
+        const parent = c.Parent() if c.Parent() != "" else (cells.Substring(c.Path(), 0, values.LastIndexOf(c.Path(), c.Delimiter(), 0)) if c.Delimiter() != "" && strings.Contains(c.Path(), c.Delimiter()) else "")
+        if parent == f.Path() {
+            outF.Children().Add(Collect(app, c, all))
+        }
+    }
+    return outF
+}
+
+fn ExportPst(app LettereApp, roots cells.List<lettere.Folder>, title String, target platform.File) Result<i32, values.Fault> {
+    const top = lettere.NewPstExportFolder(title)
+    var n = 0
+    for f in roots.Items() {
+        const all = app.Store().Folders(f.Account())
+        const ef = Collect(app, f, all)
+        n += Count(ef)
+        top.Children().Add(ef.Clone())
+    }
+    const got = lettere.NewPstWriter().Build(top) else fault { return .Err(fault) }
+    const data = got.Clone()
+    const written = target.ReplaceContents(data) else fault { return .Err(fault) }
+    discard written
+    return .Ok(n)
+}
+
+fn Count(f lettere.PstExportFolder) i32 {
+    var n = f.Messages().Size()
+    for c in f.Children().Items() {
+        n += Count(c)
+    }
+    return n
+}

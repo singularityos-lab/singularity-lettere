@@ -1,0 +1,127 @@
+package main
+
+import sinty.cells
+import sinty.drawing
+import sinty.fibers
+import sinty.i18n
+import lettere
+import sinty.printing
+import sinty.values
+import sinty.webview
+import sit
+import std.format
+import std.text as strings
+
+@threadlocal
+var printPage Option<webview.WebView> = .None
+
+@threadlocal
+var printExpectsLoad bool = false
+
+@threadlocal
+var printBusy bool = false
+
+/// Makes the page that lays out mail for printing, once.
+fn MailPrintSourcePrepare() void {
+    if printPage.With(fn(kept Option<webview.WebView>) bool { kept.IsSome() }) return
+    const ws = webview.NewWebSettings()
+    setFlags(ws, cells.TextsOf(["enable-javascript", "enable-javascript-markup", "enable-html5-database", "enable-html5-local-storage", "enable-page-cache", "enable-webgl", "enable-webaudio", "enable-media", "enable-mediasource", "allow-modal-dialogs", "javascript-can-open-windows-automatically"]), false)
+    setFlags(ws, cells.TextsOf(["auto-load-images", "print-backgrounds"]), true)
+    ws.SetText("default-charset", "utf-8")
+    var options = webview.NewWebViewOptions()
+    options.Session = webview.NewEphemeralWebSession()
+    options.Settings = ws
+    const page = webview.NewWebViewWith(options)
+    page.SetTransparent(false)
+    discard page.OnPolicy(fn(request webview.WebPolicyRequest) webview.WebPolicy {
+        if request.Kind == webview.WebPolicyKind.Response return .Undecided
+        if request.Kind == webview.WebPolicyKind.Navigation && expectsLoad() {
+            expectLoad(false)
+            return .Use
+        }
+        .Ignore
+    })
+    printPage.Edit(fn(&kept Option<webview.WebView>) void capture(page) { kept = .Some(page) })
+    expectLoad(true)
+    page.LoadHtml("<!DOCTYPE html><html><body></body></html>", .None)
+}
+
+fn expectsLoad() bool { printExpectsLoad.With(fn(expected bool) bool { expected }) }
+
+fn expectLoad(expected bool) void { printExpectsLoad.Edit(fn(&kept bool) void capture(expected) { kept = expected }) }
+
+/// Waits until no other print uses the page, then takes it.
+fn acquirePrintPage() webview.WebView {
+    MailPrintSourcePrepare()
+    while printBusy.With(fn(busy bool) bool { busy }) { fibers.Sleep(40) }
+    printBusy.Edit(fn(&busy bool) void { busy = true })
+    values.Must(printPage.With(fn(kept Option<webview.WebView>) Option<webview.WebView> { kept }))
+}
+
+fn releasePrintPage() void { printBusy.Edit(fn(&busy bool) void { busy = false }) }
+
+fn MailPrintSourceHeaderBlock(subject String, from String, to String, cc String, date String) String {
+    const sb = cells.NewWriterWith("<div class=\"lettere-print-header\">")
+    sb.Append("<div class=\"lettere-print-subject\">" + lettere.HtmlEscape(subject) + "</div>")
+    for line in cells.TextsOf([strings.Copy(from), strings.Copy(to), strings.Copy(cc), strings.Copy(date)]).Items() {
+        if cells.Strip(line) != "" {
+            sb.Append("<div class=\"lettere-print-line\">" + lettere.HtmlEscape(line) + "</div>")
+        }
+    }
+    sb.Append("</div>")
+    return sb.Text()
+}
+
+fn MailPrintDocument(html String, parts cells.Map<String, lettere.Attachment>, allowRemote bool, headerHtml String, cssWidth i32) String {
+    var doc = lettere.Document(html, parts, allowRemote)
+    const style = cells.NewWriterWith("<style>")
+    if cssWidth > 0 {
+        style.Append("html{width:" + format.I32(cssWidth) + "px;min-width:" + format.I32(cssWidth) + "px;max-width:" + format.I32(cssWidth) + "px;}")
+    }
+    style.Append("body{margin:0;}.lettere-print-header{font-family:sans-serif;color:#1d1d1f;border-bottom:1px solid #c9c9cf;padding-bottom:10px;margin-bottom:14px;break-inside:avoid;}.lettere-print-subject{font-size:18px;font-weight:bold;margin-bottom:4px;}.lettere-print-line{font-size:12px;color:#55555c;}")
+    style.Append("@media print{html,body{-webkit-print-color-adjust:exact;print-color-adjust:exact;}img{break-inside:avoid;}td:not([valign]):not([style*=\"vertical-align\"]),th:not([valign]):not([style*=\"vertical-align\"]){vertical-align:top;}}</style>")
+    const head = cells.IndexOf(doc, "</head>", 0)
+    if head >= 0 {
+        doc = cells.Substring(doc, 0, head) + style.Text() + cells.Substring(doc, head, -1)
+    }
+    const body = cells.IndexOf(doc, "<body", 0)
+    if body >= 0 {
+        const close = cells.IndexOf(doc, ">", body)
+        if close >= 0 {
+            doc = cells.Substring(doc, 0, close + 1) + headerHtml + cells.Substring(doc, close + 1, -1)
+        }
+    }
+    return doc
+}
+
+/// Makes the source that prints a mail: the engine lays the document out as wide as the paper, and the printing
+/// package cuts the picture into pages between the lines.
+fn NewMailPrintSource(title String, html String, parts cells.Map<String, lettere.Attachment>, allowRemote bool, headerHtml String) printing.PageSource {
+    const source = printing.FreshSnapshotSource()
+    const base = source.Base()
+    base.SetTitle(title)
+    const body = strings.Copy(html)
+    const inline = parts.Clone()
+    const header = strings.Copy(headerHtml)
+    source.RouteRenderStrip(fn(_node printing.SnapshotSource, cssWidth i32, resolution f64) Result<drawing.Picture, values.Fault> capture($body, $inline, allowRemote, $header) {
+        const page = acquirePrintPage()
+        page.SetZoom(resolution)
+        expectLoad(true)
+        loadAndWait(page, MailPrintDocument(body, inline, allowRemote, header, cssWidth), 30)
+        const picture = fibers.Await<Option<sit.Texture>>(fn(answer fibers.Answer<Option<sit.Texture>>) void capture(page) {
+            const given = answer.Clone()
+            if !page.IsLive() {
+                given.Give(.None)
+                return
+            }
+            page.Snapshot(true, false, fn(found Option<sit.Texture>) void capture($given) { given.Give(found) })
+        })
+        page.SetZoom(1.0)
+        releasePrintPage()
+        match picture {
+            Some(texture): .Ok(printing.SnapshotSourceSurfaceFromTexture(texture))
+            None: .Err(values.NewFault("GLib.IOError.FAILED", i18n.TrIn("singularity-lettere", "The mail could not be laid out for printing")))
+        }
+    })
+    base
+}

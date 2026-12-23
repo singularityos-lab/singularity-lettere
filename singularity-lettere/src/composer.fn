@@ -1,0 +1,2578 @@
+package main
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.collab
+import sinty.services
+import texts
+import sinty.fibers
+import sinty.i18n
+import sinty.jsondoc
+import lettere
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit
+import sit.gio
+import std.format
+import std.text as strings
+
+struct ribbonMenuBuilderData {
+    run fn(sinty.ContextMenu) void
+}
+
+struct RibbonMenuBuilder implements cells.Handle<RibbonMenuBuilder> {
+    cell cells.Cell<ribbonMenuBuilderData>
+
+    fn Clone(self) RibbonMenuBuilder { RibbonMenuBuilder { cell = self.cell.Clone() } }
+
+    fn Same(self, other RibbonMenuBuilder) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, menu sinty.ContextMenu) void { self.cell.With(fn(data ribbonMenuBuilderData) void capture(menu) { runRibbonMenuBuilder(data.run, menu) }) }
+}
+
+fn NoRibbonMenuBuilder() RibbonMenuBuilder { RibbonMenuBuilder { cell = cells.NullCell<ribbonMenuBuilderData>() } }
+
+fn NewRibbonMenuBuilder($run fn(sinty.ContextMenu) void) RibbonMenuBuilder { RibbonMenuBuilder { cell = cells.NewCell<ribbonMenuBuilderData>(ribbonMenuBuilderData { run = run }) } }
+
+fn runRibbonMenuBuilder(call fn(sinty.ContextMenu) void, menu sinty.ContextMenu) void { call(menu) }
+
+enum ComposeMode {
+    New
+    Reply
+    ReplyAll
+    Forward
+    Draft
+}
+
+methods ComposeMode {
+    fn Value(self) i32 {
+        match self {
+            New: 0
+            Reply: 1
+            ReplyAll: 2
+            Forward: 3
+            Draft: 4
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn ComposeModeOf(value i32) ComposeMode {
+    if value == 1 return ComposeMode.Reply
+    if value == 2 return ComposeMode.ReplyAll
+    if value == 3 return ComposeMode.Forward
+    if value == 4 return ComposeMode.Draft
+    ComposeMode.New
+}
+
+struct addressEntryData {
+    entry Option<sit.Entry>
+    popover Option<sit.Popover>
+    list Option<sit.ListBox>
+    app LettereApp
+    applying bool
+    editedEvent cells.Signal<bool>
+}
+
+struct AddressEntry implements cells.Handle<AddressEntry> {
+    native Option<sit.Box>
+    cell cells.Cell<addressEntryData>
+
+    fn Clone(self) AddressEntry { AddressEntry { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other AddressEntry) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Entry(self) sit.Entry { cells.Read(self.cell, fn(data addressEntryData) sit.Entry { values.Must(data.entry) }) }
+
+    fn SetEntry(self, value sit.Entry) void { self.cell.Edit(fn(&data addressEntryData) void capture(value) { data.entry = .Some(value) }) }
+
+    fn Popover(self) sit.Popover { cells.Read(self.cell, fn(data addressEntryData) sit.Popover { values.Must(data.popover) }) }
+
+    fn SetPopover(self, value sit.Popover) void { self.cell.Edit(fn(&data addressEntryData) void capture(value) { data.popover = .Some(value) }) }
+
+    fn List(self) sit.ListBox { cells.Read(self.cell, fn(data addressEntryData) sit.ListBox { values.Must(data.list) }) }
+
+    fn SetList(self, value sit.ListBox) void { self.cell.Edit(fn(&data addressEntryData) void capture(value) { data.list = .Some(value) }) }
+
+    fn App(self) LettereApp { cells.Read(self.cell, fn(data addressEntryData) LettereApp { data.app.Clone() }) }
+
+    fn SetApp(self, value LettereApp) void { self.cell.Edit(fn(&data addressEntryData) void capture(value) { data.app = value.Clone() }) }
+
+    fn Applying(self) bool { cells.Read(self.cell, fn(data addressEntryData) bool { data.applying }) }
+
+    fn SetApplying(self, value bool) void { self.cell.Edit(fn(&data addressEntryData) void capture(value) { data.applying = value }) }
+
+    fn OnEdited(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data addressEntryData) cells.Signal<bool> { data.editedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitEdited(self) void { cells.Read(self.cell, fn(data addressEntryData) cells.Signal<bool> { data.editedEvent.Clone() }).Emit(true) }
+
+    fn ForgetEdited(self, id u64) void { cells.Read(self.cell, fn(data addressEntryData) cells.Signal<bool> { data.editedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data addressEntryData) cells.Signal<bool> { data.editedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Dismiss(self) void {
+        self.Popover().Popdown()
+    }
+
+    fn Dispose(self) void {
+        if !self.Popover().IsNull() {
+            self.Popover().Unparent()
+        }
+        self.SetPopover(.None)
+    }
+
+    fn CurrentToken(self) String {
+        const t = self.Entry().GetText()
+        const comma = values.LastIndexOfChar(t, 44, 0)
+        return cells.Strip(cells.Substring(t, comma + 1, -1) if comma >= 0 else strings.Copy(t))
+    }
+
+    fn Refresh(self) void {
+        const token = self.CurrentToken()
+        var c Option<sit.WidgetRef> = .None
+        while true {
+            c = self.List().GetFirstChild()
+            if !(!c.IsNone()) break
+            self.List().Remove(values.Must(c))
+        }
+        if cells.Length(token) < 1 {
+            self.Popover().Popdown()
+            return
+        }
+        var count = 0
+        for g in self.App().Contacts().MatchGroups(token).Items() {
+            const row = sit.NewListBoxRow()
+            sinty.SetWidgetData(row, "address", cells.Join(", ", AddressEntryAddressesOf(g)))
+            row.SetChild(self.RowBox(i18n.Fill1(i18n.TrIn("singularity-lettere", "Group: %s"), g.Name()), i18n.Fill1(i18n.TrNIn("singularity-lettere", "%d person", "%d people", g.Members().Size()), format.I32(g.Members().Size()))))
+            self.List().Append(row)
+            count += 1
+        }
+        const seen = cells.TextSet()
+        const found = cells.Handles<lettere.Address>()
+        for a in self.App().Contacts().Match(token, 6).Items() {
+            if seen.Add(values.Down(a.Email())) {
+                found.Add(a.Clone())
+            }
+        }
+        for a2 in self.App().Store().Suggest(token, 8).Items() {
+            if found.Size() >= 8 break
+            if seen.Add(values.Down(a2.Email())) {
+                found.Add(a2.Clone())
+            }
+        }
+        for a3 in found.Items() {
+            const row = sit.NewListBoxRow()
+            sinty.SetWidgetData(row, "address", a3.ToString())
+            row.SetChild(self.RowBox(a3.Name() if a3.Name() != "" else a3.Email(), a3.Email() if a3.Name() != "" else ""))
+            self.List().Append(row)
+            count += 1
+        }
+        if count == 0 {
+            self.Popover().Popdown()
+            return
+        }
+        self.List().SelectRow(values.Must(self.List().GetRowAtIndex(0)))
+        self.Popover().Popup()
+    }
+
+    fn RowBox(self, title String, sub String) sit.WidgetRef {
+        const box = sit.NewBox(sit.Orientation.Vertical, 0)
+        box.SetMarginTop(4)
+        box.SetMarginBottom(4)
+        box.SetMarginStart(6)
+        box.SetMarginEnd(6)
+        const name = sit.NewLabel(title)
+        name.SetXalign(0)
+        box.Append(name)
+        if sub != "" {
+            const mail = sit.NewLabel(sub)
+            mail.SetXalign(0)
+            mail.AddCssClass("caption")
+            mail.AddCssClass("dim-label")
+            box.Append(mail)
+        }
+        return box.AsWidget()
+    }
+
+    fn Accept(self, row sit.ListBoxRow) void {
+        const addr = cells.OrEmpty(sinty.WidgetData(row, "address"))
+        const t = self.Entry().GetText()
+        const comma = values.LastIndexOfChar(t, 44, 0)
+        const head = cells.Substring(t, 0, comma + 1) + " " if comma >= 0 else ""
+        self.SetApplying(true)
+        self.Entry().SetText(head + addr + ", ")
+        self.Entry().SetPosition(-1)
+        self.SetApplying(false)
+        self.Popover().Popdown()
+        self.EmitEdited()
+    }
+
+    fn ExpandGroups(self) void {
+        var changed = false
+        const parts = cells.Texts()
+        for raw in lettere.SplitUnquoted(self.Entry().GetText(), 44).Items() {
+            const t = cells.Strip(raw)
+            if t == "" continue
+            if !strings.Contains(t, "@") {
+                const g = self.App().Contacts().Group(t)
+                if !g.IsNull() {
+                    for a in g.Members().Items() {
+                        parts.Add(a.ToString())
+                    }
+                    changed = true
+                    continue
+                }
+            }
+            parts.Add(strings.Copy(t))
+        }
+        if !changed return
+        self.SetApplying(true)
+        self.Entry().SetText(cells.Join(", ", parts.Copy()))
+        self.SetApplying(false)
+    }
+
+    fn Addresses(self) cells.List<lettere.Address> {
+        self.ExpandGroups()
+        return lettere.ParseAddresses(self.Entry().GetText())
+    }
+
+    fn SetAddresses(self, list cells.List<lettere.Address>) void {
+        self.SetApplying(true)
+        const parts = cells.Texts()
+        for a in list.Items() {
+            parts.Add(a.ToString())
+        }
+        self.Entry().SetText(cells.Join(", ", parts.Copy()))
+        self.SetApplying(false)
+    }
+
+    fn AddAddress(self, a lettere.Address) void {
+        for x in self.Addresses().Items() {
+            if values.Down(x.Email()) == values.Down(a.Email()) return
+        }
+        self.SetApplying(true)
+        var t = cells.Strip(self.Entry().GetText())
+        if t != "" && !strings.EndsWith(t, ",") {
+            t += ","
+        }
+        self.Entry().SetText((t + " " if t != "" else "") + a.ToString())
+        self.SetApplying(false)
+    }
+}
+
+fn NoAddressEntry() AddressEntry { AddressEntry { native = .None cell = cells.NullCell<addressEntryData>() } }
+
+fn addressEntryFields() addressEntryData {
+
+    addressEntryData {
+        entry = .None
+        popover = .None
+        list = .None
+        app = NoLettereApp()
+        applying = false
+        editedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshAddressEntry() AddressEntry {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    AddressEntry { native = .Some(base) cell = cells.NewCell(addressEntryFields()) }
+}
+
+fn NewAddressEntry(app LettereApp, label String) AddressEntry {
+    const made = freshAddressEntry()
+    made.base().SetOrientation(sit.Orientation.Horizontal)
+    made.base().SetSpacing(0)
+    made.SetApp(app.Clone())
+    made.SetEntry(sit.NewEntry())
+    made.Entry().SetHexpand(true)
+    made.Entry().SetInputPurpose(sit.InputPurpose.Email)
+    made.Entry().UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(label))
+    made.base().Append(made.Entry())
+    made.SetList(sit.NewListBox())
+    made.List().SetSelectionMode(sit.SelectionMode.Browse)
+    made.List().AddCssClass("navigation-sidebar")
+    const owner = made.Clone()
+    discard made.List().OnRowActivated(fn(row sit.ListBoxRow) void capture($owner) {
+        owner.Accept(row)
+    })
+    made.SetPopover(sit.NewPopover())
+    made.Popover().SetHasArrow(false)
+    made.Popover().SetAutohide(false)
+    made.Popover().SetCanFocus(false)
+    made.Popover().SetPosition(sit.PositionType.Bottom)
+    made.Popover().SetHalign(sit.Align.Start)
+    made.Popover().SetChild(made.List())
+    made.Popover().SetParent(made.Entry())
+    const owner2 = made.Clone()
+    discard made.Entry().OnChanged(fn() void capture($owner2) {
+        if !owner2.Applying() {
+            owner2.Refresh()
+            owner2.EmitEdited()
+        }
+    })
+    const focus = sit.NewEventControllerFocus()
+    const owner4 = made.Clone()
+    discard focus.OnLeave(fn() void capture($owner4) {
+        const owner3 = owner4.Clone()
+        discard sit.AddTimeout(0, 150, fn() bool capture($owner3) {
+            owner3.Popover().Popdown()
+            owner3.ExpandGroups()
+            return false
+        })
+    })
+    made.Entry().AddController(focus)
+    const keys = sit.NewEventControllerKey()
+    keys.SetPropagationPhase(sit.PropagationPhase.Capture)
+    const owner5 = made.Clone()
+    discard keys.OnKeyPressed(fn(keyval u32, code u32, stateValue u32) bool capture($owner5) {
+        if !owner5.Popover().GetVisible() return false
+        const sel = owner5.List().GetSelectedRow()
+        if keyval == sit.KeyDown() {
+            const next = owner5.List().GetRowAtIndex(0) if sel.IsNone() else owner5.List().GetRowAtIndex(values.Must(sel).GetIndex() + 1)
+            if !next.IsNone() {
+                owner5.List().SelectRow(values.Must(next))
+            }
+            return true
+        }
+        if keyval == sit.KeyUp() {
+            if !sel.IsNone() && values.Must(sel).GetIndex() > 0 {
+                owner5.List().SelectRow(values.Must(owner5.List().GetRowAtIndex(values.Must(sel).GetIndex() - 1)))
+            }
+            return true
+        }
+        if keyval == sit.KeyReturn() || keyval == sit.KeyKP_Enter() || keyval == sit.KeyTab() {
+            if !sel.IsNone() {
+                owner5.Accept(values.Must(sel))
+                return true
+            }
+            return false
+        }
+        if keyval == sit.KeyEscape() {
+            owner5.Popover().Popdown()
+            return true
+        }
+        return false
+    })
+    made.Entry().AddController(keys)
+    made
+}
+
+fn AddressEntryAddressesOf(g lettere.ContactGroup) cells.List<String> {
+    var outv = cells.Texts()
+    for a in g.Members().Items() {
+        outv.Add(a.ToString())
+    }
+    return outv.Copy()
+}
+
+struct htmlCommandData {
+    run fn() void
+}
+
+struct HtmlCommand implements cells.Handle<HtmlCommand> {
+    cell cells.Cell<htmlCommandData>
+
+    fn Clone(self) HtmlCommand { HtmlCommand { cell = self.cell.Clone() } }
+
+    fn Same(self, other HtmlCommand) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data htmlCommandData) void { runHtmlCommand(data.run) }) }
+}
+
+fn NoHtmlCommand() HtmlCommand { HtmlCommand { cell = cells.NullCell<htmlCommandData>() } }
+
+fn NewHtmlCommand($run fn() void) HtmlCommand { HtmlCommand { cell = cells.NewCell<htmlCommandData>(htmlCommandData { run = run }) } }
+
+fn runHtmlCommand(call fn() void) void { call() }
+
+struct nameCallbackData {
+    run fn(String) void
+}
+
+struct NameCallback implements cells.Handle<NameCallback> {
+    cell cells.Cell<nameCallbackData>
+
+    fn Clone(self) NameCallback { NameCallback { cell = self.cell.Clone() } }
+
+    fn Same(self, other NameCallback) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, name String) void { self.cell.With(fn(data nameCallbackData) void capture(name) { runNameCallback(data.run, name) }) }
+}
+
+fn NoNameCallback() NameCallback { NameCallback { cell = cells.NullCell<nameCallbackData>() } }
+
+fn NewNameCallback($run fn(String) void) NameCallback { NameCallback { cell = cells.NewCell<nameCallbackData>(nameCallbackData { run = run }) } }
+
+fn runNameCallback(call fn(String) void, name String) void { call(name) }
+
+struct composerViewData {
+    answering cells.List<lettere.MessageInfo>
+    draft lettere.MessageInfo
+    app LettereApp
+    fromDrop Option<sinty.ChoiceButton>
+    fromList cells.List<lettere.Address>
+    fromAccounts cells.List<lettere.Account>
+    fromLabel Option<sit.Label>
+    to AddressEntry
+    cc AddressEntry
+    bcc AddressEntry
+    ccRow Option<sit.Box>
+    bccRow Option<sit.Box>
+    ccToggle Option<sit.Button>
+    subject Option<sit.Entry>
+    editor HtmlEditor
+    plain Option<sit.TextView>
+    bodyStack Option<sit.Stack>
+    ribbon Option<sinty.ContextRibbon>
+    styleSelector Option<sinty.RibbonSelector>
+    fontSelector Option<sinty.RibbonSelector>
+    sizeSelector Option<sinty.RibbonSelector>
+    importanceSelector Option<sinty.RibbonSelector>
+    plainToggle Option<sinty.RibbonToggle>
+    textColor sit.Rgba
+    highlightColor sit.Rgba
+    attachBox Option<sit.FlowBox>
+    files cells.List<lettere.OutgoingAttachment>
+    inReplyTo String
+    references String
+    dictation Dictation
+    dictateToggle Option<sinty.RibbonToggle>
+    syncingDictate bool
+    statusLabel Option<sit.Label>
+    syncingFrom bool
+    together collab.Session
+    bodyBinding collab.TextBinding
+    fieldsBinding collab.UnitsBinding
+    mode ComposeMode
+    account lettere.Account
+    identity lettere.Address
+    dirty bool
+    revision u64
+    importance i32
+    requestReceipt bool
+    sign bool
+    encrypt bool
+    plainMode bool
+    changedStateEvent cells.Signal<bool>
+    noticeEvent cells.Signal<String>
+}
+
+struct ComposerView implements cells.Handle<ComposerView> {
+    native Option<sit.Box>
+    cell cells.Cell<composerViewData>
+
+    fn Clone(self) ComposerView { ComposerView { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other ComposerView) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Answering(self) cells.List<lettere.MessageInfo> { cells.Read(self.cell, fn(data composerViewData) cells.List<lettere.MessageInfo> { data.answering.Clone() }) }
+
+    fn SetAnswering(self, value cells.List<lettere.MessageInfo>) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.answering = value.Clone() }) }
+
+    fn Draft(self) lettere.MessageInfo { cells.Read(self.cell, fn(data composerViewData) lettere.MessageInfo { data.draft.Clone() }) }
+
+    fn SetDraft(self, value lettere.MessageInfo) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.draft = value.Clone() }) }
+
+    fn App(self) LettereApp { cells.Read(self.cell, fn(data composerViewData) LettereApp { data.app.Clone() }) }
+
+    fn SetApp(self, value LettereApp) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.app = value.Clone() }) }
+
+    fn FromDrop(self) sinty.ChoiceButton { cells.Read(self.cell, fn(data composerViewData) sinty.ChoiceButton { values.Must(data.fromDrop) }) }
+
+    fn SetFromDrop(self, value sinty.ChoiceButton) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.fromDrop = .Some(value) }) }
+
+    fn FromList(self) cells.List<lettere.Address> { cells.Read(self.cell, fn(data composerViewData) cells.List<lettere.Address> { data.fromList.Clone() }) }
+
+    fn SetFromList(self, value cells.List<lettere.Address>) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.fromList = value.Clone() }) }
+
+    fn FromAccounts(self) cells.List<lettere.Account> { cells.Read(self.cell, fn(data composerViewData) cells.List<lettere.Account> { data.fromAccounts.Clone() }) }
+
+    fn SetFromAccounts(self, value cells.List<lettere.Account>) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.fromAccounts = value.Clone() }) }
+
+    fn FromLabel(self) sit.Label { cells.Read(self.cell, fn(data composerViewData) sit.Label { values.Must(data.fromLabel) }) }
+
+    fn SetFromLabel(self, value sit.Label) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.fromLabel = .Some(value) }) }
+
+    fn To(self) AddressEntry { cells.Read(self.cell, fn(data composerViewData) AddressEntry { data.to.Clone() }) }
+
+    fn SetTo(self, value AddressEntry) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.to = value.Clone() }) }
+
+    fn Cc(self) AddressEntry { cells.Read(self.cell, fn(data composerViewData) AddressEntry { data.cc.Clone() }) }
+
+    fn SetCc(self, value AddressEntry) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.cc = value.Clone() }) }
+
+    fn Bcc(self) AddressEntry { cells.Read(self.cell, fn(data composerViewData) AddressEntry { data.bcc.Clone() }) }
+
+    fn SetBcc(self, value AddressEntry) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.bcc = value.Clone() }) }
+
+    fn CcRow(self) sit.Box { cells.Read(self.cell, fn(data composerViewData) sit.Box { values.Must(data.ccRow) }) }
+
+    fn SetCcRow(self, value sit.Box) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.ccRow = .Some(value) }) }
+
+    fn BccRow(self) sit.Box { cells.Read(self.cell, fn(data composerViewData) sit.Box { values.Must(data.bccRow) }) }
+
+    fn SetBccRow(self, value sit.Box) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.bccRow = .Some(value) }) }
+
+    fn CcToggle(self) sit.Button { cells.Read(self.cell, fn(data composerViewData) sit.Button { values.Must(data.ccToggle) }) }
+
+    fn SetCcToggle(self, value sit.Button) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.ccToggle = .Some(value) }) }
+
+    fn Subject(self) sit.Entry { cells.Read(self.cell, fn(data composerViewData) sit.Entry { values.Must(data.subject) }) }
+
+    fn SetSubject(self, value sit.Entry) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.subject = .Some(value) }) }
+
+    fn Editor(self) HtmlEditor { cells.Read(self.cell, fn(data composerViewData) HtmlEditor { data.editor.Clone() }) }
+
+    fn SetEditor(self, value HtmlEditor) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.editor = value.Clone() }) }
+
+    fn Plain(self) sit.TextView { cells.Read(self.cell, fn(data composerViewData) sit.TextView { values.Must(data.plain) }) }
+
+    fn SetPlain(self, value sit.TextView) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.plain = .Some(value) }) }
+
+    fn BodyStack(self) sit.Stack { cells.Read(self.cell, fn(data composerViewData) sit.Stack { values.Must(data.bodyStack) }) }
+
+    fn SetBodyStack(self, value sit.Stack) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.bodyStack = .Some(value) }) }
+
+    fn Ribbon(self) Option<sinty.ContextRibbon> { cells.Read(self.cell, fn(data composerViewData) Option<sinty.ContextRibbon> { data.ribbon }) }
+
+    fn SetRibbon(self, value Option<sinty.ContextRibbon>) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.ribbon = value }) }
+
+    fn StyleSelector(self) sinty.RibbonSelector { cells.Read(self.cell, fn(data composerViewData) sinty.RibbonSelector { values.Must(data.styleSelector) }) }
+
+    fn SetStyleSelector(self, value sinty.RibbonSelector) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.styleSelector = .Some(value) }) }
+
+    fn FontSelector(self) sinty.RibbonSelector { cells.Read(self.cell, fn(data composerViewData) sinty.RibbonSelector { values.Must(data.fontSelector) }) }
+
+    fn SetFontSelector(self, value sinty.RibbonSelector) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.fontSelector = .Some(value) }) }
+
+    fn SizeSelector(self) sinty.RibbonSelector { cells.Read(self.cell, fn(data composerViewData) sinty.RibbonSelector { values.Must(data.sizeSelector) }) }
+
+    fn SetSizeSelector(self, value sinty.RibbonSelector) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.sizeSelector = .Some(value) }) }
+
+    fn ImportanceSelector(self) sinty.RibbonSelector { cells.Read(self.cell, fn(data composerViewData) sinty.RibbonSelector { values.Must(data.importanceSelector) }) }
+
+    fn SetImportanceSelector(self, value sinty.RibbonSelector) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.importanceSelector = .Some(value) }) }
+
+    fn PlainToggle(self) sinty.RibbonToggle { cells.Read(self.cell, fn(data composerViewData) sinty.RibbonToggle { values.Must(data.plainToggle) }) }
+
+    fn SetPlainToggle(self, value sinty.RibbonToggle) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.plainToggle = .Some(value) }) }
+
+    fn TextColor(self) sit.Rgba { cells.Read(self.cell, fn(data composerViewData) sit.Rgba { data.textColor }) }
+
+    fn SetTextColor(self, value sit.Rgba) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.textColor = value }) }
+
+    fn HighlightColor(self) sit.Rgba { cells.Read(self.cell, fn(data composerViewData) sit.Rgba { data.highlightColor }) }
+
+    fn SetHighlightColor(self, value sit.Rgba) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.highlightColor = value }) }
+
+    fn AttachBox(self) sit.FlowBox { cells.Read(self.cell, fn(data composerViewData) sit.FlowBox { values.Must(data.attachBox) }) }
+
+    fn SetAttachBox(self, value sit.FlowBox) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.attachBox = .Some(value) }) }
+
+    fn Files(self) cells.List<lettere.OutgoingAttachment> { cells.Read(self.cell, fn(data composerViewData) cells.List<lettere.OutgoingAttachment> { data.files.Clone() }) }
+
+    fn SetFiles(self, value cells.List<lettere.OutgoingAttachment>) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.files = value.Clone() }) }
+
+    fn InReplyTo(self) String { cells.Read(self.cell, fn(data composerViewData) String { strings.Copy(data.inReplyTo) }) }
+
+    fn SetInReplyTo(self, value String) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.inReplyTo = strings.Copy(value) }) }
+
+    fn References(self) String { cells.Read(self.cell, fn(data composerViewData) String { strings.Copy(data.references) }) }
+
+    fn SetReferences(self, value String) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.references = strings.Copy(value) }) }
+
+    fn Dictation(self) Dictation { cells.Read(self.cell, fn(data composerViewData) Dictation { data.dictation.Clone() }) }
+
+    fn SetDictation(self, value Dictation) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.dictation = value.Clone() }) }
+
+    fn DictateToggle(self) sinty.RibbonToggle { cells.Read(self.cell, fn(data composerViewData) sinty.RibbonToggle { values.Must(data.dictateToggle) }) }
+
+    fn SetDictateToggle(self, value sinty.RibbonToggle) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.dictateToggle = .Some(value) }) }
+
+    fn SyncingDictate(self) bool { cells.Read(self.cell, fn(data composerViewData) bool { data.syncingDictate }) }
+
+    fn SetSyncingDictate(self, value bool) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.syncingDictate = value }) }
+
+    fn StatusLabel(self) sit.Label { cells.Read(self.cell, fn(data composerViewData) sit.Label { values.Must(data.statusLabel) }) }
+
+    fn SetStatusLabel(self, value sit.Label) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.statusLabel = .Some(value) }) }
+
+    fn SyncingFrom(self) bool { cells.Read(self.cell, fn(data composerViewData) bool { data.syncingFrom }) }
+
+    fn SetSyncingFrom(self, value bool) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.syncingFrom = value }) }
+
+    fn Together(self) collab.Session { cells.Read(self.cell, fn(data composerViewData) collab.Session { data.together.Clone() }) }
+
+    fn SetTogether(self, value collab.Session) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.together = value.Clone() }) }
+
+    fn BodyBinding(self) collab.TextBinding { cells.Read(self.cell, fn(data composerViewData) collab.TextBinding { data.bodyBinding.Clone() }) }
+
+    fn SetBodyBinding(self, value collab.TextBinding) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.bodyBinding = value.Clone() }) }
+
+    fn FieldsBinding(self) collab.UnitsBinding { cells.Read(self.cell, fn(data composerViewData) collab.UnitsBinding { data.fieldsBinding.Clone() }) }
+
+    fn SetFieldsBinding(self, value collab.UnitsBinding) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.fieldsBinding = value.Clone() }) }
+
+    fn Mode(self) ComposeMode { cells.Read(self.cell, fn(data composerViewData) ComposeMode { data.mode }) }
+
+    fn SetMode(self, value ComposeMode) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.mode = value }) }
+
+    fn Account(self) lettere.Account { cells.Read(self.cell, fn(data composerViewData) lettere.Account { data.account.Clone() }) }
+
+    fn SetAccount(self, value lettere.Account) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.account = value.Clone() }) }
+
+    fn Identity(self) lettere.Address { cells.Read(self.cell, fn(data composerViewData) lettere.Address { data.identity.Clone() }) }
+
+    fn SetIdentity(self, value lettere.Address) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.identity = value.Clone() }) }
+
+    fn Dirty(self) bool { cells.Read(self.cell, fn(data composerViewData) bool { data.dirty }) }
+
+    fn SetDirty(self, value bool) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.dirty = value }) }
+
+    fn Revision(self) u64 { cells.Read(self.cell, fn(data composerViewData) u64 { data.revision }) }
+
+    fn SetRevision(self, value u64) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.revision = value }) }
+
+    fn Importance(self) i32 { cells.Read(self.cell, fn(data composerViewData) i32 { data.importance }) }
+
+    fn SetImportance(self, value i32) void {
+        if self.Importance() == value return
+        self.cell.Edit(fn(&data composerViewData) void capture(value) { data.importance = value })
+        self.EmitNotice("importance")
+    }
+
+    fn RequestReceipt(self) bool { cells.Read(self.cell, fn(data composerViewData) bool { data.requestReceipt }) }
+
+    fn SetRequestReceipt(self, value bool) void {
+        if self.RequestReceipt() == value return
+        self.cell.Edit(fn(&data composerViewData) void capture(value) { data.requestReceipt = value })
+        self.EmitNotice("request-receipt")
+    }
+
+    fn Sign(self) bool { cells.Read(self.cell, fn(data composerViewData) bool { data.sign }) }
+
+    fn SetSign(self, value bool) void {
+        if self.Sign() == value return
+        self.cell.Edit(fn(&data composerViewData) void capture(value) { data.sign = value })
+        self.EmitNotice("sign")
+    }
+
+    fn Encrypt(self) bool { cells.Read(self.cell, fn(data composerViewData) bool { data.encrypt }) }
+
+    fn SetEncrypt(self, value bool) void {
+        if self.Encrypt() == value return
+        self.cell.Edit(fn(&data composerViewData) void capture(value) { data.encrypt = value })
+        self.EmitNotice("encrypt")
+    }
+
+    fn PlainMode(self) bool { cells.Read(self.cell, fn(data composerViewData) bool { data.plainMode }) }
+
+    fn SetPlainMode(self, value bool) void {
+        if self.PlainMode() == value return
+        self.cell.Edit(fn(&data composerViewData) void capture(value) { data.plainMode = value })
+        self.EmitNotice("plain-mode")
+    }
+
+    fn OnChangedState(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data composerViewData) cells.Signal<bool> { data.changedStateEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitChangedState(self) void { cells.Read(self.cell, fn(data composerViewData) cells.Signal<bool> { data.changedStateEvent.Clone() }).Emit(true) }
+
+    fn ForgetChangedState(self, id u64) void { cells.Read(self.cell, fn(data composerViewData) cells.Signal<bool> { data.changedStateEvent.Clone() }).Disconnect(id) }
+
+    fn OnNotice(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data composerViewData) cells.Signal<String> { data.noticeEvent.Clone() }).Connect($handler) }
+
+    fn EmitNotice(self, property String) void { cells.Read(self.cell, fn(data composerViewData) cells.Signal<String> { data.noticeEvent.Clone() }).Emit(property) }
+
+    fn ForgetNotice(self, id u64) void { cells.Read(self.cell, fn(data composerViewData) cells.Signal<String> { data.noticeEvent.Clone() }).Disconnect(id) }
+
+    /// Calls the handler each time this property is set.
+    fn OnNotify(self, name String, $handler fn() void) u64 {
+        const wanted = strings.Copy(name)
+        self.OnNotice(fn(property String) void capture($handler, $wanted) { if property == wanted { handler() } })
+    }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data composerViewData) cells.Signal<bool> { data.changedStateEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data composerViewData) cells.Signal<String> { data.noticeEvent.Clone() }).Disconnect(id)
+    }
+
+    fn WritingTogether(self) bool {
+        return !self.Together().IsNull()
+    }
+
+    fn SubjectText(self) String {
+        return self.Subject().GetText()
+    }
+
+    fn Cmd(self, c sinty.RibbonContext, icon String, label String, shortcut Option<String>, cb HtmlCommand) void {
+        const b = c.AddButton(icon, label, "", "", .None)
+        b.Item.SetShortcut(cells.OrEmpty(shortcut))
+        const cb2 = cb.Clone()
+        discard b.Item.OnActivated(fn() void capture($cb2) {
+            cb2.Call()
+        })
+    }
+
+    fn Menu(self, c sinty.RibbonContext, icon String, label String, tip Option<String>, build RibbonMenuBuilder) sinty.RibbonMenu {
+        const m = c.AddMenu(icon, label, cells.OrEmpty(tip))
+        m.Item.SetLabelInCompact(true)
+        const hook = build.Clone()
+        m.SetBuilder(fn(value1 sinty.ContextMenu) void capture($hook) { hook.Call(value1) })
+        return m
+    }
+
+    fn FillRibbon(self, r sinty.ContextRibbon, message sinty.RibbonContext) void {
+        self.SetRibbon(.Some(r))
+        discard message.AddSeparator()
+        const owner = self.Clone()
+        discard self.Menu(message, "document-edit-symbolic", i18n.TrIn("singularity-lettere", "Signature"), .Some(i18n.TrIn("singularity-lettere", "Insert a signature")), NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner) {
+            owner.FillSignatures(m)
+        }))
+        if collab.ClientInstalled() {
+            const owner2 = self.Clone()
+            discard self.Menu(message, "system-users-symbolic", i18n.TrIn("singularity-lettere", "Together"), .Some(i18n.TrIn("singularity-lettere", "Write this message with others")), NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner2) {
+                owner2.FillTogether(m)
+            }))
+        }
+        self.SetDictateToggle(message.AddToggle("audio-input-microphone-symbolic", i18n.TrIn("singularity-lettere", "Dictate"), "", "", .None))
+        const owner3 = self.Clone()
+        discard self.DictateToggle().OnToggled(fn(valueValue bool) void capture($owner3) {
+            if !owner3.SyncingDictate() {
+                const owner2 = owner3.Clone()
+                fibers.Start(fn() void capture($owner2) {
+                    owner2.ToggleDictation()
+                })
+            }
+        })
+        self.BuildInsert(r.AddContext("insert", i18n.TrIn("singularity-lettere", "Insert"), "insert-object-symbolic"))
+        self.BuildFormat(r.AddContext("format", i18n.TrIn("singularity-lettere", "Format Text"), "format-text-bold-symbolic"))
+        self.BuildOptions(r.AddContext("options", i18n.TrIn("singularity-lettere", "Options"), "document-properties-symbolic"))
+    }
+
+    fn BuildInsert(self, c sinty.RibbonContext) void {
+        const attach = c.AddButton("mail-attachment-symbolic", i18n.TrIn("singularity-lettere", "Attach Files"), i18n.TrIn("singularity-lettere", "Attach Files…"), "", .None)
+        attach.Item.SetLabelInCompact(true)
+        const owner = self.Clone()
+        discard attach.Item.OnActivated(fn() void capture($owner) {
+            owner.PickFiles()
+        })
+        const cloud = c.AddButton("folder-remote-symbolic", i18n.TrIn("singularity-lettere", "Online File"), i18n.TrIn("singularity-lettere", "File from Online Account…"), "", .None)
+        const owner3 = self.Clone()
+        discard cloud.Item.OnActivated(fn() void capture($owner3) {
+            const owner2 = owner3.Clone()
+            fibers.Start(fn() void capture($owner2) {
+                owner2.AttachCloud()
+            })
+        })
+        discard c.AddSeparator()
+        const owner4 = self.Clone()
+        self.Cmd(c, "insert-link-symbolic", i18n.TrIn("singularity-lettere", "Link"), .Some("Ctrl+K"), NewHtmlCommand(fn() void capture($owner4) {
+            owner4.InsertLink()
+        }))
+        const owner5 = self.Clone()
+        self.Cmd(c, "insert-image-symbolic", i18n.TrIn("singularity-lettere", "Picture"), .None, NewHtmlCommand(fn() void capture($owner5) {
+            owner5.PickImage()
+        }))
+        const owner6 = self.Clone()
+        self.Cmd(c, "view-grid-symbolic", i18n.TrIn("singularity-lettere", "Table"), .None, NewHtmlCommand(fn() void capture($owner6) {
+            owner6.InsertTable()
+        }))
+        const owner7 = self.Clone()
+        self.Cmd(c, "list-remove-symbolic", i18n.TrIn("singularity-lettere", "Horizontal Line"), .None, NewHtmlCommand(fn() void capture($owner7) {
+            owner7.Editor().Command("InsertHorizontalRule", .None)
+        }))
+        discard c.AddSeparator()
+        const owner8 = self.Clone()
+        discard self.Menu(c, "document-edit-symbolic", i18n.TrIn("singularity-lettere", "Signature"), .Some(i18n.TrIn("singularity-lettere", "Insert a signature")), NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner8) {
+            owner8.FillSignatures(m)
+        }))
+        const owner11 = self.Clone()
+        discard self.Menu(c, "x-office-document-symbolic", i18n.TrIn("singularity-lettere", "Template"), .Some(i18n.TrIn("singularity-lettere", "Insert a template")), NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner11) {
+            owner11.FillItems(m, owner11.App().Templates(), true)
+            m.AddSeparator()
+            const owner10 = owner11.Clone()
+            m.AddItem(i18n.TrIn("singularity-lettere", "Save as Template…"), "", fn() void capture($owner10) {
+                const owner9 = owner10.Clone()
+                fibers.Start(fn() void capture($owner9) {
+                    owner9.SaveAsTemplate()
+                })
+            })
+        }))
+        const owner14 = self.Clone()
+        discard self.Menu(c, "edit-paste-symbolic", i18n.TrIn("singularity-lettere", "Quick Part"), .Some(i18n.TrIn("singularity-lettere", "Insert a Quick Part")), NewRibbonMenuBuilder(fn(m sinty.ContextMenu) void capture($owner14) {
+            owner14.FillItems(m, owner14.App().QuickParts(), false)
+            m.AddSeparator()
+            const owner13 = owner14.Clone()
+            m.AddItem(i18n.TrIn("singularity-lettere", "Save Selection as Quick Part…"), "", fn() void capture($owner13) {
+                const owner12 = owner13.Clone()
+                fibers.Start(fn() void capture($owner12) {
+                    owner12.SaveQuickPart()
+                })
+            })
+        }))
+    }
+
+    fn BuildFormat(self, c sinty.RibbonContext) void {
+        self.SetStyleSelector(c.AddSelector(i18n.TrIn("singularity-lettere", "Paragraph Style"), 9, ""))
+        const styles = cells.TextsOf([i18n.TrIn("singularity-lettere", "Paragraph"), i18n.TrIn("singularity-lettere", "Heading 1"), i18n.TrIn("singularity-lettere", "Heading 2"), i18n.TrIn("singularity-lettere", "Heading 3"), i18n.TrIn("singularity-lettere", "Quote"), i18n.TrIn("singularity-lettere", "Code")])
+        const tags = cells.TextsOf(["p", "h1", "h2", "h3", "blockquote", "pre"])
+        for i in range(0, styles.Size(), 1) {
+            self.StyleSelector().AddOption(tags.At(i), styles.At(i))
+        }
+        self.StyleSelector().SetSelected("p")
+        const owner = self.Clone()
+        discard self.StyleSelector().OnChanged(fn(id String) void capture($owner) {
+            owner.Editor().Command("FormatBlock", .Some(strings.Copy(id)))
+        })
+        self.SetFontSelector(c.AddSelector(i18n.TrIn("singularity-lettere", "Font"), 9, ""))
+        const fonts = cells.TextsOf(["Sans", "Serif", "Monospace", "Arial", "Georgia", "Times New Roman", "Verdana", "Courier New"])
+        for f in fonts.Items() {
+            self.FontSelector().AddOption(f, f)
+        }
+        self.FontSelector().SetText(i18n.TrIn("singularity-lettere", "Font"))
+        const owner2 = self.Clone()
+        discard self.FontSelector().OnChanged(fn(id String) void capture($owner2) {
+            owner2.Editor().Command("FontName", .Some(strings.Copy(id)))
+        })
+        self.SetSizeSelector(c.AddSelector(i18n.TrIn("singularity-lettere", "Text Size"), 6, ""))
+        const sizes = cells.TextsOf([i18n.TrIn("singularity-lettere", "Small"), i18n.TrIn("singularity-lettere", "Normal"), i18n.TrIn("singularity-lettere", "Large"), i18n.TrIn("singularity-lettere", "Larger"), i18n.TrIn("singularity-lettere", "Huge")])
+        const sizeValues = cells.TextsOf(["2", "3", "4", "5", "6"])
+        for i in range(0, sizes.Size(), 1) {
+            self.SizeSelector().AddOption(sizeValues.At(i), sizes.At(i))
+        }
+        self.SizeSelector().SetSelected("3")
+        const owner3 = self.Clone()
+        discard self.SizeSelector().OnChanged(fn(id String) void capture($owner3) {
+            owner3.Editor().Command("FontSize", .Some(strings.Copy(id)))
+        })
+        discard c.AddSeparator()
+        const owner4 = self.Clone()
+        self.Cmd(c, "format-text-bold-symbolic", i18n.TrIn("singularity-lettere", "Bold"), .Some("Ctrl+B"), NewHtmlCommand(fn() void capture($owner4) {
+            owner4.Editor().Command("Bold", .None)
+        }))
+        const owner5 = self.Clone()
+        self.Cmd(c, "format-text-italic-symbolic", i18n.TrIn("singularity-lettere", "Italic"), .Some("Ctrl+I"), NewHtmlCommand(fn() void capture($owner5) {
+            owner5.Editor().Command("Italic", .None)
+        }))
+        const owner6 = self.Clone()
+        self.Cmd(c, "format-text-underline-symbolic", i18n.TrIn("singularity-lettere", "Underline"), .Some("Ctrl+U"), NewHtmlCommand(fn() void capture($owner6) {
+            owner6.Editor().Command("Underline", .None)
+        }))
+        const owner7 = self.Clone()
+        self.Cmd(c, "format-text-strikethrough-symbolic", i18n.TrIn("singularity-lettere", "Strikethrough"), .None, NewHtmlCommand(fn() void capture($owner7) {
+            owner7.Editor().Command("Strikethrough", .None)
+        }))
+        self.ColorMenu(c, i18n.TrIn("singularity-lettere", "Text Color"), false)
+        self.ColorMenu(c, i18n.TrIn("singularity-lettere", "Highlight"), true)
+        const owner8 = self.Clone()
+        self.Cmd(c, "edit-clear-all-symbolic", i18n.TrIn("singularity-lettere", "Clear Formatting"), .None, NewHtmlCommand(fn() void capture($owner8) {
+            owner8.Editor().Command("RemoveFormat", .None)
+        }))
+        discard c.AddSeparator()
+        const owner9 = self.Clone()
+        self.Cmd(c, "view-list-bullet-symbolic", i18n.TrIn("singularity-lettere", "Bulleted List"), .None, NewHtmlCommand(fn() void capture($owner9) {
+            owner9.Editor().Command("InsertUnorderedList", .None)
+        }))
+        const owner10 = self.Clone()
+        self.Cmd(c, "view-list-ordered-symbolic", i18n.TrIn("singularity-lettere", "Numbered List"), .None, NewHtmlCommand(fn() void capture($owner10) {
+            owner10.Editor().Command("InsertOrderedList", .None)
+        }))
+        const owner11 = self.Clone()
+        self.Cmd(c, "format-indent-less-symbolic", i18n.TrIn("singularity-lettere", "Decrease Indent"), .None, NewHtmlCommand(fn() void capture($owner11) {
+            owner11.Editor().Command("Outdent", .None)
+        }))
+        const owner12 = self.Clone()
+        self.Cmd(c, "format-indent-more-symbolic", i18n.TrIn("singularity-lettere", "Increase Indent"), .None, NewHtmlCommand(fn() void capture($owner12) {
+            owner12.Editor().Command("Indent", .None)
+        }))
+        discard c.AddSeparator()
+        const owner13 = self.Clone()
+        self.Cmd(c, "format-justify-left-symbolic", i18n.TrIn("singularity-lettere", "Align Left"), .None, NewHtmlCommand(fn() void capture($owner13) {
+            owner13.Editor().Command("JustifyLeft", .None)
+        }))
+        const owner14 = self.Clone()
+        self.Cmd(c, "format-justify-center-symbolic", i18n.TrIn("singularity-lettere", "Center"), .None, NewHtmlCommand(fn() void capture($owner14) {
+            owner14.Editor().Command("JustifyCenter", .None)
+        }))
+        const owner15 = self.Clone()
+        self.Cmd(c, "format-justify-right-symbolic", i18n.TrIn("singularity-lettere", "Align Right"), .None, NewHtmlCommand(fn() void capture($owner15) {
+            owner15.Editor().Command("JustifyRight", .None)
+        }))
+        const owner16 = self.Clone()
+        self.Cmd(c, "format-justify-fill-symbolic", i18n.TrIn("singularity-lettere", "Justify"), .None, NewHtmlCommand(fn() void capture($owner16) {
+            owner16.Editor().Command("JustifyFull", .None)
+        }))
+    }
+
+    fn ColorMenu(self, c sinty.RibbonContext, label String, highlight bool) void {
+        const m = c.AddMenu("", label, "")
+        const face = sit.NewDrawingArea()
+        face.SetSizeRequest(16, 16)
+        face.SetValign(sit.Align.Center)
+        const owner = self.Clone()
+        face.SetDrawFunc(fn(a sit.DrawingArea, cr sit.Canvas, w i32, h i32) void capture(highlight, $owner) {
+            const colValue = owner.HighlightColor() if highlight else owner.TextColor()
+            cr.Arc(f64.From(w) / 2.0, f64.From(h) / 2.0, 7.0, 0.0, 2.0 * numeric.Pi())
+            cr.SetSourceRgba(colValue.Red, colValue.Green, colValue.Blue, 1.0)
+            cr.FillPreserve()
+            cr.SetSourceRgba(0.0, 0.0, 0.0, 0.25)
+            cr.SetLineWidth(1.0)
+            cr.Stroke()
+        })
+        m.SetFace(face)
+        const owner4 = self.Clone()
+        m.SetBuilder(fn(menu sinty.ContextMenu) void capture(highlight, $owner4, face) {
+            for hex in (ComposerViewHighlights() if highlight else ComposerViewSwatches()).Items() {
+                const hh = strings.Copy(hex)
+                const owner2 = owner4.Clone()
+                const hh2 = strings.Copy(hh)
+                menu.AddWidget(owner4.SwatchRow(hh, NewHtmlCommand(fn() void capture($owner2, $hh2, highlight, face) {
+                    owner2.ApplyColor(hh2, highlight, face.AsWidget())
+                })))
+            }
+            menu.AddSeparator()
+            const owner3 = owner4.Clone()
+            menu.AddItem(i18n.TrIn("singularity-lettere", "Other Color…"), "", fn() void capture(highlight, face, $owner3) {
+                const d = sit.NewColorDialog()
+                d.SetWithAlpha(false)
+                const owner2 = owner3.Clone()
+                fibers.Start(fn() void capture(d, $owner2, highlight, face) {
+                    const chosen = appcore.ChooseColor(windowAround(owner2.base()), d, .Some(owner2.HighlightColor() if highlight else owner2.TextColor())) else { return }
+                    owner2.ApplyColor(ComposerViewRgb(chosen), highlight, face.AsWidget())
+                })
+            })
+        })
+    }
+
+    fn ApplyColor(self, hex String, highlight bool, face sit.WidgetRef) void {
+        const colValue = sit.ParseRgba(hex) else sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+        if highlight {
+            self.SetHighlightColor(colValue)
+        } else {
+            self.SetTextColor(colValue)
+        }
+        face.QueueDraw()
+        self.Editor().Command("HiliteColor" if highlight else "ForeColor", .Some(strings.Copy(hex)))
+    }
+
+    fn SwatchRow(self, hex String, cb HtmlCommand) sit.WidgetRef {
+        const btn = sit.NewButton()
+        btn.AddCssClass("flat")
+        btn.AddCssClass("menu-row")
+        const box = sit.NewBox(sit.Orientation.Horizontal, 10)
+        const sw = sit.NewDrawingArea()
+        sw.SetSizeRequest(16, 16)
+        sw.SetValign(sit.Align.Center)
+        const hex2 = strings.Copy(hex)
+        sw.SetDrawFunc(fn(a sit.DrawingArea, cr sit.Canvas, w i32, h i32) void capture($hex2) {
+            const colValue = sit.ParseRgba(hex2) else sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+            cr.Arc(f64.From(w) / 2.0, f64.From(h) / 2.0, 7.0, 0.0, 2.0 * numeric.Pi())
+            cr.SetSourceRgba(colValue.Red, colValue.Green, colValue.Blue, 1.0)
+            cr.Fill()
+        })
+        box.Append(sw)
+        const l = sit.NewLabel(values.Up(hex))
+        l.SetXalign(0)
+        l.AddCssClass("numeric")
+        box.Append(l)
+        btn.SetChild(box)
+        const cb2 = cb.Clone()
+        discard btn.OnClicked(fn() void capture(btn, $cb2) {
+            match popoverAround(btn) {
+                Some(pop): { pop.Popdown() }
+                None: {}
+            }
+            cb2.Call()
+        })
+        return btn.AsWidget()
+    }
+
+    fn BuildOptions(self, c sinty.RibbonContext) void {
+        self.SetImportanceSelector(c.AddSelector(i18n.TrIn("singularity-lettere", "Importance"), 16, "dialog-warning-symbolic"))
+        self.ImportanceSelector().AddOption("0", i18n.TrIn("singularity-lettere", "Normal Importance"))
+        self.ImportanceSelector().AddOption("1", i18n.TrIn("singularity-lettere", "High Importance"))
+        self.ImportanceSelector().AddOption("-1", i18n.TrIn("singularity-lettere", "Low Importance"))
+        self.ImportanceSelector().SetSelected("0")
+        const owner = self.Clone()
+        discard self.ImportanceSelector().OnChanged(fn(id String) void capture($owner) {
+            owner.SetImportance(numeric.ParseInt(id))
+        })
+        const owner2 = self.Clone()
+        discard self.OnNotify("importance", fn() void capture($owner2) {
+            owner2.ImportanceSelector().SetSelected(format.I32(owner2.Importance()))
+        })
+        const receipt = c.AddToggle("mail-read-symbolic", i18n.TrIn("singularity-lettere", "Read Receipt"), i18n.TrIn("singularity-lettere", "Request a Read Receipt"), "", .None)
+        receipt.Item.SetLabelInCompact(true)
+        self.BindToggle(receipt, "request-receipt")
+        discard c.AddSeparator()
+        const signT = c.AddToggle("security-high-symbolic", i18n.TrIn("singularity-lettere", "Sign"), i18n.TrIn("singularity-lettere", "Sign: recipients can check the message comes from you"), "", .None)
+        signT.Item.SetLabelInCompact(true)
+        self.BindToggle(signT, "sign")
+        const encT = c.AddToggle("channel-secure-symbolic", i18n.TrIn("singularity-lettere", "Encrypt"), i18n.TrIn("singularity-lettere", "Encrypt: only the recipients can read it"), "", .None)
+        encT.Item.SetLabelInCompact(true)
+        self.BindToggle(encT, "encrypt")
+        discard c.AddSeparator()
+        self.SetPlainToggle(c.AddToggle("text-x-generic-symbolic", i18n.TrIn("singularity-lettere", "Plain Text"), i18n.TrIn("singularity-lettere", "Plain Text: send without formatting"), "", .None))
+        self.PlainToggle().Item.SetLabelInCompact(true)
+        const owner4 = self.Clone()
+        discard self.PlainToggle().OnToggled(fn(on bool) void capture($owner4) {
+            if on != owner4.PlainMode() {
+                const owner3 = owner4.Clone()
+                fibers.Start(fn() void capture($owner3, on) {
+                    owner3.ApplyPlain(on)
+                })
+            }
+        })
+        const owner5 = self.Clone()
+        discard self.OnNotify("plain-mode", fn() void capture($owner5) {
+            owner5.PlainToggle().SetActive(owner5.PlainMode())
+        })
+        const spell = c.AddToggle("tools-check-spelling-symbolic", i18n.TrIn("singularity-lettere", "Check Spelling"), "", "", .None)
+        spell.Item.SetLabelInCompact(true)
+        spell.SetActive(self.App().Settings().GetBoolean("spell-check"))
+        const owner6 = self.Clone()
+        discard spell.OnToggled(fn(on bool) void capture($owner6) {
+            discard owner6.App().Settings().SetBoolean("spell-check", on)
+            owner6.Editor().SetSpellChecking(on)
+        })
+    }
+
+    fn option(self, prop String) bool {
+        if prop == "sign" return self.Sign()
+        if prop == "encrypt" return self.Encrypt()
+        self.RequestReceipt()
+    }
+
+    fn setOption(self, prop String, on bool) void {
+        if prop == "sign" {
+            self.SetSign(on)
+            return
+        }
+        if prop == "encrypt" {
+            self.SetEncrypt(on)
+            return
+        }
+        self.SetRequestReceipt(on)
+    }
+
+    fn BindToggle(self, t sinty.RibbonToggle, prop String) void {
+        t.SetActive(self.option(prop))
+        const owner = self.Clone()
+        const name = strings.Copy(prop)
+        const button = t.Button()
+        discard button.OnNotify("active", fn() void capture($owner, $name, button) {
+            if owner.option(name) != button.GetActive() { owner.setOption(name, button.GetActive()) }
+        })
+        const owner2 = self.Clone()
+        const name2 = strings.Copy(prop)
+        discard self.OnNotify(prop, fn() void capture($owner2, $name2, button) {
+            if owner2.option(name2) != button.GetActive() { button.SetActive(owner2.option(name2)) }
+        })
+    }
+
+    fn UpdateStatus(self) void {
+        const parts = cells.Texts()
+        if self.Importance() > 0 {
+            parts.Add(i18n.TrIn("singularity-lettere", "High importance"))
+        }
+        if self.Importance() < 0 {
+            parts.Add(i18n.TrIn("singularity-lettere", "Low importance"))
+        }
+        if self.RequestReceipt() {
+            parts.Add(i18n.TrIn("singularity-lettere", "Read receipt requested"))
+        }
+        if self.Sign() {
+            parts.Add(i18n.TrIn("singularity-lettere", "Signed"))
+        }
+        if self.Encrypt() {
+            parts.Add(i18n.TrIn("singularity-lettere", "Encrypted"))
+        }
+        if self.PlainMode() {
+            parts.Add(i18n.TrIn("singularity-lettere", "Plain text"))
+        }
+        if !self.Together().IsNull() {
+            if self.Together().People().Size() > 0 {
+                parts.Add(i18n.Fill1(i18n.TrIn("singularity-lettere", "Writing with %s"), cells.Join(", ", self.Together().People().Copy())))
+            } else {
+                parts.Add(i18n.TrIn("singularity-lettere", "Waiting for others to join"))
+            }
+        }
+        self.StatusLabel().SetLabel(cells.Join(" · ", parts.Copy()))
+        self.StatusLabel().SetVisible(parts.Size() > 0)
+        self.MarkDirty()
+    }
+
+    fn MarkDirty(self) void {
+        self.SetRevision(values.AddU64(self.Revision(), 1))
+        self.SetDirty(true)
+    }
+
+    fn ShowCc(self) void {
+        self.CcRow().SetVisible(true)
+        self.BccRow().SetVisible(true)
+        self.CcToggle().SetVisible(false)
+    }
+
+    fn RefreshFrom(self) void {
+        self.FromList().Clear()
+        self.FromAccounts().Clear()
+        var names = cells.Texts()
+        for a in self.App().Accounts().Accounts().Items() {
+            if a.Protocol() == "local" continue
+            for id in a.IdentityList().Items() {
+                self.FromList().Add(id.Clone())
+                self.FromAccounts().Add(a.Clone())
+                names.Add(id.Name() + " <" + id.Email() + ">" if id.Name() != "" else id.Email())
+            }
+            for mb in a.SharedMailboxes().Items() {
+                if !strings.Contains(mb, "@") continue
+                const id2 = lettere.NewAddress("", mb)
+                self.FromList().Add(id2.Clone())
+                self.FromAccounts().Add(a.Clone())
+                names.Add(i18n.Fill1(i18n.TrIn("singularity-lettere", "%s (shared)"), mb))
+            }
+        }
+        self.SetSyncingFrom(true)
+        self.FromDrop().SetModel(.Some(sit.NewStringList(values.Must(names.Clone()))))
+        const many = names.Size() > 1
+        self.FromDrop().Button.SetVisible(many)
+        self.FromLabel().SetVisible(!many)
+        if !self.Account().IsNull() && self.Account().Protocol() == "local" {
+            self.FromLabel().SetLabel(i18n.TrIn("singularity-lettere", "Add a mail account to send messages"))
+        } else {
+            if !self.Account().IsNull() && !self.Identity().IsNull() {
+                self.FromLabel().SetLabel(self.Identity().Name() + " <" + self.Identity().Email() + ">" if self.Identity().Name() != "" else self.Identity().Email())
+                for i in range(0, self.FromList().Size(), 1) {
+                    if self.FromAccounts().At(i).Same(self.Account()) && values.Down(self.FromList().At(i).Email()) == values.Down(self.Identity().Email()) {
+                        self.FromDrop().SetSelected(values.UintOfI32(i))
+                    }
+                }
+            }
+        }
+        self.SetSyncingFrom(false)
+    }
+
+    fn SignatureFor(self, a lettere.Account, reply bool) String {
+        if a.IsNull() return ""
+        const name = a.SigReply() if reply else a.SigNew()
+        if name != "" {
+            const s = self.App().Signatures().Find(name)
+            if !s.IsNull() return s.Html()
+            return ""
+        }
+        if cells.Strip(a.Signature()) == "" return ""
+        return "-- <br>" + values.Replaced(lettere.HtmlEscape(a.Signature()), "\n", "<br>")
+    }
+
+    fn SwitchIdentity(self, a lettere.Account, id lettere.Address) void {
+        const accountChanged = !self.Account().Same(a)
+        self.SetAccount(a.Clone())
+        self.SetIdentity(id.Clone())
+        if accountChanged {
+            self.Editor().SetSignature(self.SignatureFor(a, self.Mode() == ComposeMode.Reply || self.Mode() == ComposeMode.ReplyAll || self.Mode() == ComposeMode.Forward))
+            self.SetSign(a.SignDefault())
+            self.SetEncrypt(a.EncryptDefault())
+        }
+        self.RefreshFrom()
+        self.MarkDirty()
+    }
+
+    fn Reset(self, a lettere.Account) void {
+        self.StopTogether()
+        var chosen = a.Clone()
+        if chosen.IsNull() || chosen.Protocol() == "local" {
+            for other in self.App().Accounts().Accounts().Items() {
+                if other.Protocol() != "local" {
+                    chosen = other.Clone()
+                    break
+                }
+            }
+        }
+        const found = chosen.Clone()
+        self.SetAccount(found.Clone() if !found.IsNull() else self.App().Accounts().Accounts().At(0) if self.App().Accounts().Accounts().Size() > 0 else lettere.NoAccount())
+        self.SetIdentity(self.Account().Address() if !self.Account().IsNull() else lettere.NoAddress())
+        self.Answering().Clear()
+        self.SetDraft(lettere.NoMessageInfo())
+        self.Files().Clear()
+        var c Option<sit.WidgetRef> = .None
+        while true {
+            c = self.AttachBox().GetFirstChild()
+            if !(!c.IsNone()) break
+            self.AttachBox().Remove(values.Must(c))
+        }
+        self.AttachBox().SetVisible(false)
+        self.SetInReplyTo("")
+        self.SetReferences("")
+        self.To().Entry().SetText("")
+        self.Cc().Entry().SetText("")
+        self.Bcc().Entry().SetText("")
+        self.Subject().SetText("")
+        self.Plain().GetBuffer().SetText("", -1)
+        self.CcRow().SetVisible(false)
+        self.BccRow().SetVisible(false)
+        self.CcToggle().SetVisible(true)
+        self.SetImportance(0)
+        self.SetRequestReceipt(false)
+        self.SetSign(!self.Account().IsNull() && self.Account().SignDefault())
+        self.SetEncrypt(!self.Account().IsNull() && self.Account().EncryptDefault())
+        if self.PlainMode() {
+            self.SetPlainMode(false)
+            self.BodyStack().SetVisibleChildName("html")
+        }
+        self.RefreshFrom()
+    }
+
+    fn FinishStart(self) void {
+        self.SetDirty(false)
+        self.UpdateStatus()
+        self.SetDirty(false)
+        self.EmitChangedState()
+    }
+
+    fn SigBlock(self, reply bool) String {
+        const s = self.SignatureFor(self.Account(), reply)
+        return "<div class=\"lettere-signature\">" + s + "</div>" if s != "" else ""
+    }
+
+    fn StartNew(self, a lettere.Account, toText String, subjectText String, bodyText String) void {
+        self.Reset(a)
+        self.SetMode(ComposeMode.New)
+        self.To().Entry().SetText(toText)
+        self.Subject().SetText(subjectText)
+        const body = lettere.PlainBody(bodyText) if bodyText != "" else "<p><br></p>"
+        self.Editor().SetHtml(body + self.SigBlock(false))
+        self.FinishStart()
+        if toText == "" {
+            discard self.To().Entry().GrabFocus()
+        } else {
+            discard self.Subject().GrabFocus()
+        }
+    }
+
+    fn InsertBodyText(self, text String) void {
+        if self.PlainMode() {
+            var start = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
+            start = sit.TextBufferIterAtOffset(self.Plain().GetBuffer(), 0)
+            const offset = sit.TextIterOffset(start)
+            const inserted = text
+            sit.TextBufferInsertAt(self.Plain().GetBuffer(), start, inserted)
+            start = sit.TextBufferIterAtOffset(self.Plain().GetBuffer(), offset + cells.CharCount(inserted))
+            return
+        }
+        self.Editor().FocusStart()
+        self.Editor().InsertText(text)
+    }
+
+    fn Prefixed(self, prefix String, subj String) String {
+        const low = values.Down(subj)
+        if strings.StartsWith(low, values.Down(prefix)) return strings.Copy(subj)
+        return prefix + " " + subj
+    }
+
+    fn IsMine(self, email String) bool {
+        for a in self.App().Accounts().Accounts().Items() {
+            for id in a.IdentityList().Items() {
+                if values.Down(id.Email()) == values.Down(email) return true
+            }
+        }
+        return false
+    }
+
+    fn OriginalHtml(self, mime lettere.MimeMessage) String {
+        if mime.TextHtml() != "" return ComposerViewStripDangerous(ComposerViewBodyOf(lettere.InlineCids(mime.TextHtml(), mime.InlineParts())))
+        return lettere.PlainBody(mime.TextPlain())
+    }
+
+    fn PickIdentity(self, a lettere.Account, mime lettere.MimeMessage) lettere.Address {
+        const ids = a.IdentityList()
+        const pool = cells.Handles<lettere.Address>()
+        pool.AddAll(mime.To())
+        pool.AddAll(mime.Cc())
+        for p in pool.Items() {
+            for id in ids.Items() {
+                if values.Down(id.Email()) == values.Down(p.Email()) return id.Clone()
+            }
+        }
+        return a.Address()
+    }
+
+    fn StartReply(self, a lettere.Account, m lettere.MessageInfo, mime lettere.MimeMessage, all bool) void {
+        self.Reset(a)
+        const found = self.Account()
+        self.SetIdentity(self.PickIdentity(found.Clone() if !found.IsNull() else a.Clone(), mime))
+        self.SetMode(ComposeMode.ReplyAll if all else ComposeMode.Reply)
+        self.Answering().Add(m.Clone())
+        const targets = cells.Handles<lettere.Address>()
+        const replyTo = mime.ReplyTo()
+        const fromMe = self.IsMine(m.SenderEmail())
+        if fromMe {
+            targets.AddAll(mime.To())
+        } else {
+            if replyTo.Size() > 0 {
+                targets.AddAll(replyTo)
+            } else {
+                targets.AddAll(mime.From())
+            }
+        }
+        self.To().SetAddresses(targets)
+        if all {
+            const extra = cells.Handles<lettere.Address>()
+            const seen = cells.TextSet()
+            for t in targets.Items() {
+                discard seen.Add(values.Down(t.Email()))
+            }
+            const pool = cells.Handles<lettere.Address>()
+            if !fromMe {
+                pool.AddAll(mime.To())
+            }
+            pool.AddAll(mime.Cc())
+            for x in pool.Items() {
+                if self.IsMine(x.Email()) || !seen.Add(values.Down(x.Email())) continue
+                extra.Add(x.Clone())
+            }
+            if extra.Size() > 0 {
+                self.Cc().SetAddresses(extra)
+                self.ShowCc()
+            }
+        }
+        self.Subject().SetText(self.Prefixed("Re:", mime.Subject()))
+        self.SetInReplyTo(m.MessageId())
+        var refs = m.References()
+        if m.MessageId() != "" {
+            refs = cells.Strip(refs + " " + m.MessageId())
+        }
+        self.SetReferences(strings.Copy(refs))
+        const header = i18n.Fill2(i18n.TrIn("singularity-lettere", "On %s, %s wrote:"), FormatFull(m.Date()), m.SenderDisplay())
+        self.Editor().SetHtml("<p><br></p>" + self.SigBlock(true) + "<div class=\"lettere-quote\"><p>" + lettere.HtmlEscape(header) + "</p><blockquote>" + self.OriginalHtml(mime) + "</blockquote></div>")
+        self.RefreshFrom()
+        self.FinishStart()
+        self.Editor().FocusStart()
+    }
+
+    fn StartForward(self, a lettere.Account, m lettere.MessageInfo, mime lettere.MimeMessage, asAttachment bool, raw values.Octets) void {
+        self.Reset(a)
+        const found = self.Account()
+        self.SetIdentity(self.PickIdentity(found.Clone() if !found.IsNull() else a.Clone(), mime))
+        self.SetMode(ComposeMode.Forward)
+        self.Answering().Add(m.Clone())
+        self.Subject().SetText(self.Prefixed("Fwd:", mime.Subject()))
+        if asAttachment && !raw.IsNull() {
+            self.Editor().SetHtml("<p><br></p>" + self.SigBlock(true))
+            const name = values.Replaced(mime.Subject() if mime.Subject() != "" else "message", "/", "_") + ".eml"
+            self.AddAttachment(lettere.NewOutgoingAttachment(name, "message/rfc822", raw.Copy()))
+        } else {
+            const sb = cells.NewWriter()
+            sb.Append("<p><br></p>" + self.SigBlock(true) + "<div class=\"lettere-quote\"><p>")
+            sb.Append(lettere.HtmlEscape(i18n.TrIn("singularity-lettere", "Forwarded message")) + "<br>")
+            sb.Append(lettere.HtmlEscape(i18n.Fill1(i18n.TrIn("singularity-lettere", "From: %s"), lettere.FormatAddresses(mime.From()))) + "<br>")
+            sb.Append(lettere.HtmlEscape(i18n.Fill1(i18n.TrIn("singularity-lettere", "Date: %s"), FormatFull(m.Date()))) + "<br>")
+            sb.Append(lettere.HtmlEscape(i18n.Fill1(i18n.TrIn("singularity-lettere", "Subject: %s"), mime.Subject())) + "<br>")
+            if mime.To().Size() > 0 {
+                sb.Append(lettere.HtmlEscape(i18n.Fill1(i18n.TrIn("singularity-lettere", "To: %s"), lettere.FormatAddresses(mime.To()))) + "<br>")
+            }
+            sb.Append("</p>" + self.OriginalHtml(mime) + "</div>")
+            self.Editor().SetHtml(sb.Text())
+            for at in mime.Attachments().Items() {
+                self.AddAttachment(lettere.NewOutgoingAttachment(at.Filename(), at.ContentType(), at.Data()))
+            }
+        }
+        self.RefreshFrom()
+        self.FinishStart()
+        discard self.To().Entry().GrabFocus()
+    }
+
+    fn StartDraft(self, a lettere.Account, m lettere.MessageInfo, mime lettere.MimeMessage) void {
+        self.Reset(a)
+        self.SetMode(ComposeMode.Draft)
+        self.SetDraft(m.Clone())
+        const from = mime.From()
+        if from.Size() > 0 {
+            const found = self.Account()
+            for id in (found.Clone() if !found.IsNull() else a.Clone()).IdentityList().Items() {
+                if values.Down(id.Email()) == values.Down(from.At(0).Email()) {
+                    self.SetIdentity(id.Clone())
+                }
+            }
+        }
+        self.To().SetAddresses(mime.To())
+        if mime.Cc().Size() > 0 {
+            self.Cc().SetAddresses(mime.Cc())
+            self.ShowCc()
+        }
+        const bccList = lettere.ParseAddresses(cells.Or(mime.Root().Header("Bcc"), ""))
+        if bccList.Size() > 0 {
+            self.Bcc().SetAddresses(bccList)
+            self.ShowCc()
+        }
+        self.Subject().SetText(mime.Subject())
+        self.SetInReplyTo(mime.InReplyTo())
+        self.SetReferences(mime.References())
+        self.SetImportance(lettere.ImportanceOf(mime.Root()))
+        self.SetRequestReceipt(!mime.Root().Header("Disposition-Notification-To").IsNone())
+        self.Editor().SetHtml(self.OriginalHtml(mime))
+        for at in mime.Attachments().Items() {
+            self.AddAttachment(lettere.NewOutgoingAttachment(at.Filename(), at.ContentType(), at.Data()))
+        }
+        self.RefreshFrom()
+        self.FinishStart()
+        self.Editor().FocusStart()
+    }
+
+    fn StartTemplate(self, a lettere.Account, tpl lettere.NamedItem) void {
+        self.Reset(a)
+        self.SetMode(ComposeMode.New)
+        self.Subject().SetText(tpl.Subject())
+        self.Editor().SetHtml(tpl.Html() + self.SigBlock(false))
+        self.FinishStart()
+        discard self.To().Entry().GrabFocus()
+    }
+
+    fn ApplyPlain(self, on bool) void {
+        if on == self.PlainMode() return
+        if on {
+            self.Plain().GetBuffer().SetText(self.Editor().GetText(), -1)
+            self.BodyStack().SetVisibleChildName("plain")
+        } else {
+            self.Editor().SetHtml(lettere.PlainBody(sit.TextBufferText(self.Plain().GetBuffer())))
+            self.BodyStack().SetVisibleChildName("html")
+        }
+        self.SetPlainMode(on)
+        self.UpdateStatus()
+    }
+
+    fn InsertLink(self) void {
+        const dlg = sinty.NewConfirmDialog(self.App(), i18n.TrIn("singularity-lettere", "Insert Link"), "", "", i18n.TrIn("singularity-lettere", "Insert"), sinty.ConfirmActionStyle.Suggested)
+        dlg.Dialog.Window.SetTransientFor(values.Must(values.Must(self.base().GetRoot()).AsWindow()))
+        dlg.Dialog.Window.SetModal(true)
+        const group = sinty.NewPreferencesGroup("")
+        const textRow = sinty.NewEntryRow(i18n.TrIn("singularity-lettere", "Text"), "")
+        group.AddRow(textRow.AsWidget())
+        const urlRow = sinty.NewEntryRow(i18n.TrIn("singularity-lettere", "Address"), "")
+        urlRow.Entry.SetText("https://")
+        group.AddRow(urlRow.AsWidget())
+        dlg.CustomArea().Append(group.AsWidget())
+        const owner = self.Clone()
+        fibers.Start(fn() void capture($owner, textRow, urlRow) {
+            const outcome = owner.Editor().SelectionHtml()
+            const sel = lettere.ToText(outcome)
+            textRow.Entry.SetText(strings.Copy(sel))
+            if strings.StartsWith(sel, "http") {
+                urlRow.Entry.SetText(strings.Copy(sel))
+            }
+        })
+        const owner2 = self.Clone()
+        discard dlg.OnResponse(fn(resp sinty.ConfirmResponse) void capture(urlRow, textRow, $owner2) {
+            if !resp.Same(sinty.ConfirmResponse.Primary) return
+            const url = cells.Strip(urlRow.Entry.GetText())
+            if url == "" || url == "https://" return
+            const label = cells.Strip(textRow.Entry.GetText()) if cells.Strip(textRow.Entry.GetText()) != "" else strings.Copy(url)
+            owner2.Editor().InsertHtml("<a href=\"" + lettere.Attr(url) + "\">" + lettere.HtmlEscape(label) + "</a>")
+        })
+        dlg.Dialog.OpenDialog()
+    }
+
+    fn ToggleStyle(self, name String) void {
+        if name == "bold" {
+            self.Editor().Command("Bold", .None)
+        }
+        if name == "italic" {
+            self.Editor().Command("Italic", .None)
+        }
+    }
+
+    fn ToggleList(self) void {
+        self.Editor().Command("InsertUnorderedList", .None)
+    }
+
+    fn PickImage(self) void {
+        const dialog = sit.NewFileDialog()
+        dialog.SetTitle(i18n.TrIn("singularity-lettere", "Insert Picture"))
+        const filter = sit.NewFileFilter()
+        filter.SetName(i18n.TrIn("singularity-lettere", "Pictures"))
+        filter.AddMimeType("image/*")
+        const filters = sinty.NewFileFilters()
+        filters.Append(filter)
+        dialog.SetFilters(filters)
+        const owner2 = self.Clone()
+        fibers.Start(fn() void capture(dialog, $owner2) {
+            var failure Option<values.Fault> = .None
+            while true {
+                const f = appcore.ChooseOpen(windowAround(owner2.base()), dialog) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                if !f.IsNull() {
+                    const owner = owner2.Clone()
+                    const f2 = f.Clone()
+                    fibers.Start(fn() void capture($owner, $f2) {
+                        owner.Editor().InsertImage(f2)
+                    })
+                }
+                break
+            }
+        })
+    }
+
+    fn InsertTable(self) void {
+        const dlg = sinty.NewConfirmDialog(self.App(), i18n.TrIn("singularity-lettere", "Insert Table"), "", "", i18n.TrIn("singularity-lettere", "Insert"), sinty.ConfirmActionStyle.Suggested)
+        dlg.Dialog.Window.SetTransientFor(values.Must(values.Must(self.base().GetRoot()).AsWindow()))
+        dlg.Dialog.Window.SetModal(true)
+        const group = sinty.NewPreferencesGroup("")
+        const rows = sinty.NewSpinRow(i18n.TrIn("singularity-lettere", "Rows"), "", 1.0, 50.0, 1.0, 3.0)
+        const cols = sinty.NewSpinRow(i18n.TrIn("singularity-lettere", "Columns"), "", 1.0, 20.0, 1.0, 3.0)
+        group.AddRow(rows.AsWidget())
+        group.AddRow(cols.AsWidget())
+        dlg.CustomArea().Append(group.AsWidget())
+        const owner = self.Clone()
+        discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($owner, rows, cols) {
+            if r.Same(sinty.ConfirmResponse.Primary) {
+                owner.Editor().InsertTable(values.IntOfF64(rows.Spin.GetValue()), values.IntOfF64(cols.Spin.GetValue()))
+            }
+        })
+        dlg.Dialog.OpenDialog()
+    }
+
+    fn FillSignatures(self, m sinty.ContextMenu) void {
+        for sig in self.App().Signatures().Items().Items() {
+            const html = sig.Html()
+            const owner = self.Clone()
+            const html2 = strings.Copy(html)
+            m.AddItem(sig.Name(), "", fn() void capture($owner, $html2) {
+                owner.Editor().SetSignature(html2)
+            })
+        }
+        if !self.Account().IsNull() && cells.Strip(self.Account().Signature()) != "" {
+            const owner = self.Clone()
+            m.AddItem(i18n.TrIn("singularity-lettere", "Account Signature"), "", fn() void capture($owner) {
+                owner.Editor().SetSignature("-- <br>" + values.Replaced(lettere.HtmlEscape(owner.Account().Signature()), "\n", "<br>"))
+            })
+        }
+        m.AddSeparator()
+        const owner = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-lettere", "No Signature"), "", fn() void capture($owner) {
+            owner.Editor().SetSignature("")
+        })
+    }
+
+    fn FillItems(self, m sinty.ContextMenu, store lettere.ItemStore, template bool) void {
+        if store.Items().Size() == 0 {
+            const empty = sit.NewLabel(i18n.TrIn("singularity-lettere", "No templates yet") if template else i18n.TrIn("singularity-lettere", "No Quick Parts yet"))
+            empty.AddCssClass("dim-label")
+            empty.SetXalign(0)
+            empty.SetMarginStart(12)
+            empty.SetMarginEnd(12)
+            empty.SetMarginTop(6)
+            empty.SetMarginBottom(6)
+            m.AddWidget(empty)
+            return
+        }
+        for it in store.Items().Items() {
+            const item = it.Clone()
+            const owner = self.Clone()
+            const item2 = item.Clone()
+            m.AddItem(it.Name(), "", fn() void capture(template, $owner, $item2) {
+                if template && cells.Strip(owner.Subject().GetText()) == "" && item2.Subject() != "" {
+                    owner.Subject().SetText(item2.Subject())
+                }
+                owner.Editor().InsertHtml(item2.Html())
+            })
+        }
+    }
+
+    fn SaveAsTemplate(self) void {
+        const html = self.Editor().GetHtml()
+        const owner = self.Clone()
+        const html2 = strings.Copy(html)
+        self.AskName(i18n.TrIn("singularity-lettere", "Save as Template"), cells.Strip(self.Subject().GetText()) if cells.Strip(self.Subject().GetText()) != "" else i18n.TrIn("singularity-lettere", "Template"), NewNameCallback(fn(name String) void capture($owner, $html2) {
+            const it = owner.App().Templates().Put(name)
+            it.SetSubject(owner.Subject().GetText())
+            it.SetHtml(strings.Copy(html2))
+            owner.App().Templates().Save()
+            owner.App().EmitToast(i18n.Fill1(i18n.TrIn("singularity-lettere", "Template “%s” saved"), name), .None, NoToastAction())
+        }))
+    }
+
+    fn SaveQuickPart(self) void {
+        const html = self.Editor().SelectionHtml()
+        if cells.Strip(html) == "" {
+            self.App().EmitToast(i18n.TrIn("singularity-lettere", "Select the text to keep as a Quick Part first"), .None, NoToastAction())
+            return
+        }
+        const owner = self.Clone()
+        const html2 = strings.Copy(html)
+        self.AskName(i18n.TrIn("singularity-lettere", "Save as Quick Part"), cells.Substring(cells.Strip(lettere.ToText(html)), 0, numeric.MinInt(24, cells.Length(cells.Strip(lettere.ToText(html))))), NewNameCallback(fn(name String) void capture($owner, $html2) {
+            const it = owner.App().QuickParts().Put(name)
+            it.SetHtml(strings.Copy(html2))
+            owner.App().QuickParts().Save()
+            owner.App().EmitToast(i18n.Fill1(i18n.TrIn("singularity-lettere", "Quick Part “%s” saved"), name), .None, NoToastAction())
+        }))
+    }
+
+    fn AskName(self, title String, initial String, cb NameCallback) void {
+        const dlg = sinty.NewConfirmDialog(self.App(), title, "", "", i18n.TrIn("singularity-lettere", "Save"), sinty.ConfirmActionStyle.Suggested)
+        dlg.Dialog.Window.SetTransientFor(values.Must(values.Must(self.base().GetRoot()).AsWindow()))
+        dlg.Dialog.Window.SetModal(true)
+        const group = sinty.NewPreferencesGroup("")
+        const name = sinty.NewEntryRow(i18n.TrIn("singularity-lettere", "Name"), "")
+        name.Entry.SetText(strings.Copy(initial))
+        group.AddRow(name.AsWidget())
+        dlg.CustomArea().Append(group.AsWidget())
+        const cb2 = cb.Clone()
+        discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture(name, $cb2) {
+            if r.Same(sinty.ConfirmResponse.Primary) && cells.Strip(name.Entry.GetText()) != "" {
+                cb2.Call(cells.Strip(name.Entry.GetText()))
+            }
+        })
+        dlg.Dialog.OpenDialog()
+    }
+
+    fn AttachCloud(self) void {
+        const window = windowAround(self.base()) else { return }
+        const picked = fibers.Await<Option<services.CloudFile>>(fn(answer fibers.Answer<Option<services.CloudFile>>) void capture(window) {
+            const reply = answer.Clone()
+            services.OpenCloudFile(window, texts.NewList(), fn(file Option<services.CloudFile>) void capture($reply) {
+                reply.Give(match file {
+                    Some(chosen): .Some(chosen.Clone())
+                    None: .None
+                })
+            })
+        })
+        const file = picked else { return }
+        const sharing = services.LinkSharingForAccount(file.AccountId) else {
+            self.AddFile(platform.FileForPath(file.Local))
+            return
+        }
+        const entry = file.Entry.Clone()
+        const outcome = fibers.Await<Result<services.SharedLink, services.CloudError>>(fn(answer fibers.Answer<Result<services.SharedLink, services.CloudError>>) void capture(sharing, entry) {
+            const reply = answer.Clone()
+            sharing.CreateLink(entry, .View, .None, fn($made Result<services.SharedLink, services.CloudError>) void capture($reply) { reply.Give($made) })
+        })
+        match outcome {
+            Ok(link): {
+                self.Editor().InsertHtml("<p><a href=\"" + lettere.Attr(link.Url) + "\">" + lettere.HtmlEscape(entry.Name) + "</a> (" + lettere.HtmlEscape(i18n.Fill1(i18n.TrIn("singularity-lettere", "shared from %s"), accountName(file.AccountId))) + ")</p>")
+            }
+            Err(problem): { self.App().EmitToast(i18n.Fill2(i18n.TrIn("singularity-lettere", "Can't share %s: %s"), entry.Name, problem.Message), .None, NoToastAction()) }
+        }
+    }
+
+    fn SetDictating(self, on bool) void {
+        self.SetSyncingDictate(true)
+        self.DictateToggle().SetActive(on)
+        self.DictateToggle().Item.SetLabel(i18n.TrIn("singularity-lettere", "Stop Dictation") if on else i18n.TrIn("singularity-lettere", "Dictate"))
+        self.SetSyncingDictate(false)
+    }
+
+    fn ToggleDictation(self) void {
+        if !self.Dictation().Recording() {
+            if !self.Dictation().Start() {
+                self.SetDictating(false)
+                self.App().EmitToast(i18n.Fill1(i18n.TrIn("singularity-lettere", "Dictation could not start: %s"), self.Dictation().Problem()), .None, NoToastAction())
+                return
+            }
+            self.SetDictating(true)
+            return
+        }
+        self.SetDictating(false)
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Dictation().Stop() else fault {
+                failure = .Some(fault)
+                break
+            }
+            const text = strings.Copy(got)
+            if text != "" {
+                if self.PlainMode() {
+                    self.Plain().GetBuffer().InsertAtCursor(text + " ", -1)
+                } else {
+                    self.Editor().InsertText(text + " ")
+                }
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                self.App().EmitToast(i18n.Fill1(i18n.TrIn("singularity-lettere", "Dictation failed: %s"), e.Message), .None, NoToastAction())
+            }
+            None: {}
+        }
+    }
+
+    fn PickFiles(self) void {
+        const dialog = sit.NewFileDialog()
+        dialog.SetTitle(i18n.TrIn("singularity-lettere", "Attach Files"))
+        const owner2 = self.Clone()
+        fibers.Start(fn() void capture(dialog, $owner2) {
+            var failure Option<values.Fault> = .None
+            while true {
+                const list = appcore.ChooseSeveral(windowAround(owner2.base()), dialog) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                for f in list.Items() {
+                    const owner = owner2.Clone()
+                    const f2 = f.Clone()
+                    fibers.Start(fn() void capture($owner, $f2) { owner.AddFile(f2) })
+                }
+                break
+            }
+        })
+    }
+
+    fn DropFile(self, f platform.File) void {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = platform.QueryInfo(f, true) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const info = got.Clone()
+            const found = gio.ContentTypeGetMimeType(cells.Or(info.GetContentType(), ""))
+            const ct = strings.Copy(found) if !false else ""
+            if strings.StartsWith(ct, "image/") && !self.PlainMode() {
+                self.Editor().InsertImage(f)
+                return
+            }
+            break
+        }
+        self.AddFile(f)
+    }
+
+    fn AddFile(self, f platform.File) void {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = platform.QueryInfo(f, true) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const info = got.Clone()
+            if info.GetSize() > i64.From(25 * 1024 * 1024) {
+                self.App().EmitToast(i18n.Fill1(i18n.TrIn("singularity-lettere", "%s is larger than 25 MB, most servers refuse such attachments. Share it from an online account instead."), info.GetDisplayName()), .None, NoToastAction())
+                return
+            }
+            const data = f.LoadContents() else fault {
+                failure = .Some(fault)
+                break
+            }
+            const found = gio.ContentTypeGetMimeType(cells.Or(info.GetContentType(), "application/octet-stream"))
+            const ctype = strings.Copy(found) if !false else "application/octet-stream"
+            self.AddAttachment(lettere.NewOutgoingAttachment(info.GetDisplayName(), ctype, data.Copy()))
+            self.MarkDirty()
+            break
+        }
+        match failure {
+            Some(e): {
+                self.App().EmitToast(i18n.Fill1(i18n.TrIn("singularity-lettere", "Can't attach the file: %s"), e.Message), .None, NoToastAction())
+            }
+            None: {}
+        }
+    }
+
+    fn AddAttachment(self, a lettere.OutgoingAttachment) void {
+        self.Files().Add(a.Clone())
+        const chip = sit.NewBox(sit.Orientation.Horizontal, 8)
+        chip.AddCssClass("lettere-attachment")
+        chip.SetHalign(sit.Align.Start)
+        const icon = sit.NewImageFromGicon(gio.ContentTypeGetIcon(a.ContentType()))
+        icon.SetPixelSize(32)
+        chip.Append(icon)
+        const name = sit.NewLabel(a.Filename() + " (" + gio.FormatSize(values.UlongOfI32(a.Data().Size())) + ")")
+        name.SetEllipsize(sit.EllipsizeMode.Middle)
+        name.SetMaxWidthChars(30)
+        chip.Append(name)
+        const remove = sit.NewButtonFromIconName("window-close-symbolic")
+        remove.AddCssClass("flat")
+        remove.AddCssClass("circular")
+        remove.SetTooltipText(i18n.Fill1(i18n.TrIn("singularity-lettere", "Remove %s"), a.Filename()))
+        const owner = self.Clone()
+        const a2 = a.Clone()
+        discard remove.OnClicked(fn() void capture($owner, $a2, chip) {
+            discard owner.Files().Remove(a2)
+            owner.AttachBox().Remove(values.Must(chip.GetParent()))
+            owner.AttachBox().SetVisible(owner.Files().Size() > 0)
+            owner.MarkDirty()
+        })
+        chip.Append(remove)
+        self.AttachBox().Append(chip)
+        self.AttachBox().SetVisible(true)
+    }
+
+    fn Build(self, &problem String) lettere.MessageBuilder {
+        problem = ""
+        if self.Account().IsNull() {
+            problem = i18n.TrIn("singularity-lettere", "Add an account before writing a message")
+            return lettere.NoMessageBuilder()
+        }
+        const b = lettere.NewMessageBuilder()
+        const found = self.Identity()
+        b.SetFrom(found.Clone() if !found.IsNull() else self.Account().Address())
+        b.To().AddAll(self.To().Addresses())
+        b.Cc().AddAll(self.Cc().Addresses())
+        b.Bcc().AddAll(self.Bcc().Addresses())
+        const items = cells.Handles<cells.List<lettere.Address>>()
+        items.Add(b.To())
+        items.Add(b.Cc())
+        items.Add(b.Bcc())
+        for list in items.Items() {
+            for a in list.Items() {
+                if !strings.Contains(a.Email(), "@") || strings.Contains(a.Email(), " ") {
+                    problem = i18n.Fill1(i18n.TrIn("singularity-lettere", "“%s” is not an email address"), a.Email())
+                    return lettere.NoMessageBuilder()
+                }
+            }
+        }
+        b.SetSubject(cells.Strip(self.Subject().GetText()))
+        if self.PlainMode() {
+            b.SetText(sit.TextBufferText(self.Plain().GetBuffer()))
+        } else {
+            var html Option<String> = .None
+            var text Option<String> = .None
+            var failure Option<values.Fault> = .None
+            while true {
+                var result String = ""
+                var result2 String = ""
+                const done = self.Editor().GetBody(&result, &result2) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                html = .Some(strings.Copy(result))
+                text = .Some(strings.Copy(result2))
+                break
+            }
+            match failure {
+                Some(e): {
+                    problem = strings.Copy(e.Message)
+                    return lettere.NoMessageBuilder()
+                }
+                None: {}
+            }
+            var cleaned Option<String> = .None
+            const domain = cells.Substring(self.Account().Email(), cells.IndexOfChar(self.Account().Email(), 64, 0) + 1, -1) if strings.Contains(self.Account().Email(), "@") else "lettere"
+            var result String = ""
+            HtmlEditorExtractImages(cells.OrEmpty(html), &result, b.InlineImages(), domain)
+            cleaned = .Some(strings.Copy(result))
+            b.SetHtml(.Some(HtmlEditorWrapDocument(cells.OrEmpty(cleaned))))
+            b.SetText(cells.OrEmpty(text))
+        }
+        b.SetInReplyTo(self.InReplyTo())
+        b.SetReferences(self.References())
+        b.SetImportance(self.Importance())
+        b.SetRequestReceipt(self.RequestReceipt())
+        b.Attachments().AddAll(self.Files())
+        if self.Account().PgpKey() != "" {
+            const ac = lettere.AutocryptHeader(self.Account())
+            if !ac.IsNone() {
+                b.ExtraHeaders().Add(lettere.NewHeaderField("Autocrypt", cells.OrEmpty(ac)))
+            }
+        }
+        if self.Sign() || self.Encrypt() {
+            const smime = self.Account().SmimeCert() != "" && (self.Account().PgpKey() == "" || self.App().Settings().GetString("crypto-preference") == "smime")
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = lettere.Protect(b, self.Account(), self.Sign(), self.Encrypt(), smime) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                b.SetBodyOverride(got.Clone())
+                break
+            }
+            match failure {
+                Some(e): {
+                    problem = strings.Copy(e.Message)
+                    return lettere.NoMessageBuilder()
+                }
+                None: {}
+            }
+        }
+        return b
+    }
+
+    fn SaveState(self) appcore.Variant {
+        const d = appcore.NewVariantDict(appcore.NoVariant())
+        d.InsertValue("mode", appcore.VariantInt32(self.Mode().Value()))
+        d.InsertValue("account", appcore.VariantString(self.Account().IdValue() if !self.Account().IsNull() else ""))
+        d.InsertValue("identity", appcore.VariantString(self.Identity().Email() if !self.Identity().IsNull() else ""))
+        d.InsertValue("to", appcore.VariantString(self.To().Entry().GetText()))
+        d.InsertValue("cc", appcore.VariantString(self.Cc().Entry().GetText()))
+        d.InsertValue("bcc", appcore.VariantString(self.Bcc().Entry().GetText()))
+        d.InsertValue("show-cc", appcore.VariantBoolean(self.CcRow().GetVisible()))
+        d.InsertValue("subject", appcore.VariantString(self.Subject().GetText()))
+        d.InsertValue("plain", appcore.VariantBoolean(self.PlainMode()))
+        d.InsertValue("plain-text", appcore.VariantString(sit.TextBufferText(self.Plain().GetBuffer())))
+        d.InsertValue("html", appcore.VariantString(self.Editor().BodyHtml()))
+        d.InsertValue("importance", appcore.VariantInt32(self.Importance()))
+        d.InsertValue("receipt", appcore.VariantBoolean(self.RequestReceipt()))
+        d.InsertValue("sign", appcore.VariantBoolean(self.Sign()))
+        d.InsertValue("encrypt", appcore.VariantBoolean(self.Encrypt()))
+        d.InsertValue("in-reply-to", appcore.VariantString(self.InReplyTo()))
+        d.InsertValue("references", appcore.VariantString(self.References()))
+        d.InsertValue("draft", appcore.VariantInt64(self.Draft().IdValue() if !self.Draft().IsNull() else 0))
+        var ids = cells.NewList<appcore.Variant>(fn(value appcore.Variant) appcore.Variant { value.Clone() }, fn(left appcore.Variant, right appcore.Variant) bool { false })
+        for m in self.Answering().Items() {
+            ids.Add(appcore.VariantInt64(m.IdValue()))
+        }
+        d.InsertValue("answering", longs(ids))
+        const atts = appcore.NewVariantBuilder("a(ssss@ay)")
+        for a in self.Files().Items() {
+            atts.AddValue(appcore.VariantTuple(appcore.VariantsOf([appcore.VariantString(a.Filename()), appcore.VariantString(a.ContentType()), appcore.VariantString(a.ContentId()), appcore.VariantString(a.Method()), appcore.VariantFromBytes("ay", a.Data())])))
+        }
+        d.InsertValue("attachments", atts.End())
+        d.InsertValue("dirty", appcore.VariantBoolean(self.Dirty()))
+        return d.End()
+    }
+
+    fn RestoreState(self, data appcore.Variant) void {
+        const d = appcore.NewVariantDict(data)
+        var v = appcore.NoVariant()
+        v = d.LookupValue("account", "s")
+        self.Reset(self.App().Accounts().Find(v.GetString() if !v.IsNull() else ""))
+        v = d.LookupValue("mode", "i")
+        if !v.IsNull() {
+            self.SetMode(ComposeModeOf(v.GetInt32()))
+        }
+        v = d.LookupValue("identity", "s")
+        if !v.IsNull() && !self.Account().IsNull() {
+            for id in self.Account().IdentityList().Items() {
+                if values.Down(id.Email()) == values.Down(v.GetString()) {
+                    self.SetIdentity(id.Clone())
+                }
+            }
+        }
+        v = d.LookupValue("to", "s")
+        if !v.IsNull() {
+            self.To().Entry().SetText(v.GetString())
+        }
+        v = d.LookupValue("cc", "s")
+        if !v.IsNull() {
+            self.Cc().Entry().SetText(v.GetString())
+        }
+        v = d.LookupValue("bcc", "s")
+        if !v.IsNull() {
+            self.Bcc().Entry().SetText(v.GetString())
+        }
+        v = d.LookupValue("show-cc", "b")
+        if !v.IsNull() && v.GetBoolean() {
+            self.ShowCc()
+        }
+        v = d.LookupValue("subject", "s")
+        if !v.IsNull() {
+            self.Subject().SetText(v.GetString())
+        }
+        v = d.LookupValue("in-reply-to", "s")
+        if !v.IsNull() {
+            self.SetInReplyTo(v.GetString())
+        }
+        v = d.LookupValue("references", "s")
+        if !v.IsNull() {
+            self.SetReferences(v.GetString())
+        }
+        v = d.LookupValue("draft", "x")
+        if !v.IsNull() && v.GetInt64() > 0 {
+            self.SetDraft(self.App().Store().Message(v.GetInt64()))
+        }
+        const answered = d.LookupValue("answering", "ax")
+        if !answered.IsNull() {
+            for index in range(0, answered.NChildren(), 1) {
+                const msg = self.App().Store().Message(answered.GetChildValue(index).GetInt64())
+                if !msg.IsNull() { self.Answering().Add(msg.Clone()) }
+            }
+        }
+        const atts = d.LookupValue("attachments", "a(ssssay)")
+        if !atts.IsNull() {
+            for index in range(0, atts.NChildren(), 1) {
+                const a = atts.GetChildValue(index)
+                const at = lettere.NewOutgoingAttachment(a.GetChildValue(0).GetString(), a.GetChildValue(1).GetString(), a.GetChildValue(4).GetDataAsBytes())
+                at.SetContentId(a.GetChildValue(2).GetString())
+                at.SetMethod(a.GetChildValue(3).GetString())
+                self.AddAttachment(at)
+            }
+        }
+        self.RefreshFrom()
+        v = d.LookupValue("plain", "b")
+        if !v.IsNull() && v.GetBoolean() {
+            self.SetPlainMode(true)
+            self.BodyStack().SetVisibleChildName("plain")
+        }
+        v = d.LookupValue("plain-text", "s")
+        if !v.IsNull() {
+            self.Plain().GetBuffer().SetText(v.GetString(), -1)
+        }
+        v = d.LookupValue("html", "s")
+        if !v.IsNull() {
+            self.Editor().SetHtml(v.GetString())
+        }
+        v = d.LookupValue("importance", "i")
+        if !v.IsNull() {
+            self.SetImportance(v.GetInt32())
+        }
+        v = d.LookupValue("receipt", "b")
+        if !v.IsNull() {
+            self.SetRequestReceipt(v.GetBoolean())
+        }
+        v = d.LookupValue("sign", "b")
+        if !v.IsNull() {
+            self.SetSign(v.GetBoolean())
+        }
+        v = d.LookupValue("encrypt", "b")
+        if !v.IsNull() {
+            self.SetEncrypt(v.GetBoolean())
+        }
+        self.UpdateStatus()
+        v = d.LookupValue("dirty", "b")
+        self.SetDirty(!v.IsNull() && v.GetBoolean())
+        self.EmitChangedState()
+    }
+
+    fn ScriptSet(self, what String, valueValue String) void {
+        if what == "to" {
+            self.To().Entry().SetText(valueValue)
+            self.To().Dismiss()
+        }
+        if what == "cc" {
+            self.ShowCc()
+            self.Cc().Entry().SetText(valueValue)
+        }
+        if what == "subject" {
+            self.Subject().SetText(valueValue)
+        }
+        if what == "toolbar" {
+            if !self.Ribbon().IsNone() {
+                values.Must(self.Ribbon()).SetActiveContext(valueValue)
+            }
+        }
+        self.MarkDirty()
+    }
+
+    fn FillTogether(self, m sinty.ContextMenu) void {
+        const owner = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-lettere", "Send to…"), "document-send-symbolic", fn() void capture($owner) {
+            owner.SendCopy()
+        })
+        if !self.Together().IsNull() {
+            const owner2 = self.Clone()
+            m.AddItem(i18n.TrIn("singularity-lettere", "Invite More People…"), "system-users-symbolic", fn() void capture($owner2) {
+                owner2.WriteTogether()
+            })
+            const owner3 = self.Clone()
+            m.AddItem(i18n.TrIn("singularity-lettere", "Stop Writing Together"), "process-stop-symbolic", fn() void capture($owner3) {
+                owner3.StopTogether()
+            })
+            return
+        }
+        const owner2 = self.Clone()
+        m.AddItem(i18n.TrIn("singularity-lettere", "Write Together…"), "system-users-symbolic", fn() void capture($owner2) {
+            owner2.WriteTogether()
+        })
+    }
+
+    fn SharedFields(self) cells.Map<String, String> {
+        const map = cells.TextTable()
+        map.Set("to", self.To().Entry().GetText())
+        map.Set("cc", self.Cc().Entry().GetText())
+        map.Set("subject", self.Subject().GetText())
+        return map
+    }
+
+    fn ApplyFields(self, changed cells.Map<String, Option<String>>) void {
+        for key in changed.Keys().Items() {
+            const entry = changed.At(key)
+            const valueValue = cells.Or(entry, "")
+            if key == "to" {
+                if self.To().Entry().GetText() != valueValue {
+                    self.To().Entry().SetText(valueValue)
+                }
+            }
+            if key == "cc" {
+                if valueValue != "" {
+                    self.ShowCc()
+                }
+                if self.Cc().Entry().GetText() != valueValue {
+                    self.Cc().Entry().SetText(valueValue)
+                }
+            }
+            if key == "subject" {
+                if self.Subject().GetText() != valueValue {
+                    self.Subject().SetText(valueValue)
+                }
+            }
+        }
+    }
+
+    fn FieldsEdited(self) void {
+        if !self.FieldsBinding().IsNull() {
+            self.FieldsBinding().LocalChanged()
+        }
+    }
+
+    fn SharedTitle(self) String {
+        return cells.Strip(self.Subject().GetText()) if cells.Strip(self.Subject().GetText()) != "" else i18n.TrIn("singularity-lettere", "New Message")
+    }
+
+    fn BindTogether(self, record collab.Record, title String) void {
+        const session = collab.NewSession("Mail", title, record.Base())
+        self.SetTogether(session)
+        const owner = self.Clone()
+        const owner2 = self.Clone()
+        self.SetBodyBinding(collab.NewTextBinding(record.Text("body"), collab.NewTextGetter(fn() String capture($owner) { owner.Editor().BodyHtml() }), collab.NewTextSetter(fn(html String, who String) void capture($owner2) {
+            owner2.Editor().ApplyRemoteHtml(html)
+            owner2.MarkDirty()
+        })))
+        const owner3 = self.Clone()
+        const owner4 = self.Clone()
+        self.SetFieldsBinding(collab.NewUnitsBinding(record.Document("fields"), collab.NewUnitsGetter(fn() cells.Map<String, String> capture($owner3) { owner3.SharedFields() }), collab.NewUnitsSetter(fn(changed cells.Map<String, Option<String>>, who String) void capture($owner4) {
+            owner4.ApplyFields(changed)
+            owner4.MarkDirty()
+        })))
+        const owner5 = self.Clone()
+        discard session.OnPersonJoined(fn(name String) void capture($owner5) {
+            owner5.App().EmitToast(i18n.Fill1(i18n.TrIn("singularity-lettere", "%s is writing with you"), name), .None, NoToastAction())
+            owner5.UpdateStatus()
+        })
+        const owner6 = self.Clone()
+        discard session.OnPersonLeft(fn(name String) void capture($owner6) {
+            owner6.App().EmitToast(i18n.Fill1(i18n.TrIn("singularity-lettere", "%s stopped writing"), name), .None, NoToastAction())
+            owner6.UpdateStatus()
+        })
+        const owner7 = self.Clone()
+        const session2 = session.Clone()
+        discard session.OnClosed(fn() void capture($owner7, $session2) {
+            if !owner7.Together().Same(session2) return
+            owner7.UnbindTogether()
+            owner7.App().EmitToast(i18n.TrIn("singularity-lettere", "Message no longer shared"), .None, NoToastAction())
+        })
+        if !self.PlainToggle().IsNull() {
+            self.PlainToggle().Button().SetSensitive(false)
+        }
+        self.UpdateStatus()
+    }
+
+    fn UnbindTogether(self) void {
+        self.SetTogether(collab.NoSession())
+        self.SetBodyBinding(collab.NoTextBinding())
+        self.SetFieldsBinding(collab.NoUnitsBinding())
+        if !self.PlainToggle().IsNull() {
+            self.PlainToggle().Button().SetSensitive(true)
+        }
+        self.UpdateStatus()
+    }
+
+    fn WriteTogether(self) void {
+        if self.PlainMode() {
+            self.App().EmitToast(i18n.TrIn("singularity-lettere", "Turn off Plain Text to write together"), .None, NoToastAction())
+            return
+        }
+        if self.Together().IsNull() {
+            const record = ComposerViewNewRecord(self.Editor().BodyHtml())
+            record.Document("fields").LoadValues(self.SharedFields())
+            self.BindTogether(record, self.SharedTitle())
+        }
+        const owner = self.Clone()
+        self.Together().PickAndShare(self.base().AsWidget(), collab.NewPersonPicked(fn(person collab.Person) void capture($owner) {
+            owner.App().EmitToast(i18n.Fill1(i18n.TrIn("singularity-lettere", "Invitation sent to %s"), person.Name()), .None, NoToastAction())
+        }))
+    }
+
+    fn StopTogether(self) void {
+        const session = self.Together()
+        if session.IsNull() return
+        self.UnbindTogether()
+        fibers.Start(fn() void capture($session) { session.Stop() })
+    }
+
+    fn JoinTogether(self, sessionId String, title String, snapshot String, from String) void {
+        const record = ComposerViewNewRecord("")
+        record.Load(snapshot)
+        self.Editor().ApplyRemoteHtml(record.Text("body").ToString())
+        const fields = cells.TextMap<Option<String>>(fn(value Option<String>) Option<String> { cells.CopyOption(value) })
+        const table = record.Document("fields").Values()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            fields.Set(strings.Copy(key), .Some(strings.Copy(entry)))
+        }
+        self.ApplyFields(fields)
+        self.BindTogether(record, title)
+        self.Together().Join(sessionId, from)
+        self.UpdateStatus()
+        self.Editor().FocusStart()
+    }
+
+    fn SendCopy(self) void {
+        const payload = jsondoc.NewObject()
+        payload.SetStringMember("to", self.To().Entry().GetText())
+        payload.SetStringMember("cc", self.Cc().Entry().GetText())
+        payload.SetStringMember("subject", self.Subject().GetText())
+        payload.SetStringMember("html", lettere.PlainBody(sit.TextBufferText(self.Plain().GetBuffer())) if self.PlainMode() else self.Editor().BodyHtml())
+        const owner = self.Clone()
+        collab.SendTo(self.base().AsWidget(), "Mail", self.SharedTitle(), collab.SharedEncode(payload), self.Subject().GetText(), collab.NewSent(fn(person collab.Person) void capture($owner) {
+            owner.App().EmitToast(i18n.Fill1(i18n.TrIn("singularity-lettere", "Sent to %s"), person.Name()), .None, NoToastAction())
+        }))
+    }
+
+    fn LoadReceived(self, payload jsondoc.Object) void {
+        self.To().Entry().SetText(payload.GetStringMemberWithDefault("to", ""))
+        const ccText = payload.GetStringMemberWithDefault("cc", "")
+        if ccText != "" {
+            self.ShowCc()
+            self.Cc().Entry().SetText(ccText)
+        }
+        self.Subject().SetText(payload.GetStringMemberWithDefault("subject", ""))
+        const html = payload.GetStringMemberWithDefault("html", "")
+        if html != "" {
+            self.Editor().SetHtml(html)
+        }
+        self.MarkDirty()
+    }
+
+    fn HasRecipients(self) bool {
+        return self.To().Addresses().Size() + self.Cc().Addresses().Size() + self.Bcc().Addresses().Size() > 0
+    }
+
+    fn MarkClean(self) void {
+        self.SetDirty(false)
+    }
+
+    fn MarkModified(self) void {
+        self.MarkDirty()
+    }
+
+    fn FocusFirst(self) void {
+        if self.To().Entry().GetText() == "" {
+            discard self.To().Entry().GrabFocus()
+        } else {
+            self.Editor().FocusStart()
+        }
+    }
+}
+
+fn NoComposerView() ComposerView { ComposerView { native = .None cell = cells.NullCell<composerViewData>() } }
+
+fn composerViewFields() composerViewData {
+
+    composerViewData {
+        answering = cells.Handles<lettere.MessageInfo>()
+        draft = lettere.NoMessageInfo()
+        app = NoLettereApp()
+        fromDrop = .None
+        fromList = cells.Handles<lettere.Address>()
+        fromAccounts = cells.Handles<lettere.Account>()
+        fromLabel = .None
+        to = NoAddressEntry()
+        cc = NoAddressEntry()
+        bcc = NoAddressEntry()
+        ccRow = .None
+        bccRow = .None
+        ccToggle = .None
+        subject = .None
+        editor = NoHtmlEditor()
+        plain = .None
+        bodyStack = .None
+        ribbon = .None
+        styleSelector = .None
+        fontSelector = .None
+        sizeSelector = .None
+        importanceSelector = .None
+        plainToggle = .None
+        textColor = sit.Rgba { Red = 0.10000000149011612 Green = 0.10000000149011612 Blue = 0.11999999731779099 Alpha = 1.0 }
+        highlightColor = sit.Rgba { Red = 1.0 Green = 0.949999988079071 Blue = 0.4000000059604645 Alpha = 1.0 }
+        attachBox = .None
+        files = cells.Handles<lettere.OutgoingAttachment>()
+        inReplyTo = ""
+        references = ""
+        dictation = NewDictation()
+        dictateToggle = .None
+        syncingDictate = false
+        statusLabel = .None
+        syncingFrom = false
+        together = collab.NoSession()
+        bodyBinding = collab.NoTextBinding()
+        fieldsBinding = collab.NoUnitsBinding()
+        mode = ComposeMode.New
+        account = lettere.NoAccount()
+        identity = lettere.NoAddress()
+        dirty = false
+        revision = 0
+        importance = 0
+        requestReceipt = false
+        sign = false
+        encrypt = false
+        plainMode = false
+        changedStateEvent = cells.NewSignal<bool>()
+        noticeEvent = cells.NewSignal<String>()
+    }
+}
+
+fn freshComposerView() ComposerView {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    ComposerView { native = .Some(base) cell = cells.NewCell(composerViewFields()) }
+}
+
+fn NewComposerView(app LettereApp) ComposerView {
+    const made = freshComposerView()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(10)
+    made.SetApp(app.Clone())
+    made.base().AddCssClass("lettere-composer")
+    const fields = sit.NewGrid()
+    fields.AddCssClass("lettere-compose-fields")
+    fields.SetColumnSpacing(12)
+    fields.SetRowSpacing(2)
+    var row = 0
+    fields.Attach(ComposeFieldsLabel(i18n.TrIn("singularity-lettere", "From")), 0, row, 1, 1)
+    const fromBox = sit.NewBox(sit.Orientation.Horizontal, 0)
+    made.SetFromDrop(sinty.NewChoiceButton(.None))
+    made.FromDrop().Button.SetHexpand(true)
+    made.FromDrop().Button.SetHalign(sit.Align.Start)
+    made.FromDrop().AsWidget().UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.TrIn("singularity-lettere", "From")))
+    const owner = made.Clone()
+    discard made.FromDrop().Button.OnNotify("selected", fn() void capture($owner) {
+        if owner.SyncingFrom() return
+        const i = values.IntOfU32(owner.FromDrop().Selected())
+        if i >= 0 && i < owner.FromList().Size() {
+            owner.SwitchIdentity(owner.FromAccounts().At(i), owner.FromList().At(i))
+        }
+    })
+    made.SetFromLabel(sit.NewLabel(""))
+    made.FromLabel().SetXalign(0)
+    made.FromLabel().SetMarginTop(8)
+    made.FromLabel().SetMarginBottom(8)
+    made.FromLabel().SetMarginStart(8)
+    fromBox.Append(made.FromDrop().AsWidget())
+    fromBox.Append(made.FromLabel())
+    const before = row
+    row += 1
+    fields.Attach(fromBox, 1, before, 1, 1)
+    fields.Attach(ComposeFieldsLabel(i18n.TrIn("singularity-lettere", "To")), 0, row, 1, 1)
+    const toBox = sit.NewBox(sit.Orientation.Horizontal, 6)
+    made.SetTo(NewAddressEntry(app, i18n.TrIn("singularity-lettere", "To")))
+    made.To().base().SetHexpand(true)
+    const owner2 = made.Clone()
+    discard made.To().OnEdited(fn() void capture($owner2) {
+        owner2.MarkDirty()
+        owner2.FieldsEdited()
+    })
+    toBox.Append(made.To().base())
+    made.SetCcToggle(sit.NewButtonWithLabel(i18n.TrIn("singularity-lettere", "Cc and Bcc")))
+    made.CcToggle().AddCssClass("flat")
+    made.CcToggle().SetValign(sit.Align.Center)
+    const owner3 = made.Clone()
+    discard made.CcToggle().OnClicked(fn() void capture($owner3) {
+        owner3.ShowCc()
+        discard owner3.Cc().Entry().GrabFocus()
+    })
+    toBox.Append(made.CcToggle())
+    const before2 = row
+    row += 1
+    fields.Attach(toBox, 1, before2, 1, 1)
+    made.SetCc(NewAddressEntry(app, i18n.TrIn("singularity-lettere", "Cc")))
+    made.Cc().base().SetHexpand(true)
+    const owner4 = made.Clone()
+    discard made.Cc().OnEdited(fn() void capture($owner4) {
+        owner4.MarkDirty()
+        owner4.FieldsEdited()
+    })
+    made.SetCcRow(sit.NewBox(sit.Orientation.Horizontal, 0))
+    const ccLabel = ComposeFieldsLabel(i18n.TrIn("singularity-lettere", "Cc"))
+    fields.Attach(ccLabel, 0, row, 1, 1)
+    made.CcRow().Append(made.Cc().base())
+    const before3 = row
+    row += 1
+    fields.Attach(made.CcRow(), 1, before3, 1, 1)
+    const ccRowShown = made.CcRow()
+    ccLabel.SetVisible(ccRowShown.GetVisible())
+    discard ccRowShown.OnNotify("visible", fn() void capture(ccLabel, ccRowShown) { ccLabel.SetVisible(ccRowShown.GetVisible()) })
+    made.SetBcc(NewAddressEntry(app, i18n.TrIn("singularity-lettere", "Bcc")))
+    made.Bcc().base().SetHexpand(true)
+    const owner5 = made.Clone()
+    discard made.Bcc().OnEdited(fn() void capture($owner5) {
+        owner5.MarkDirty()
+    })
+    made.SetBccRow(sit.NewBox(sit.Orientation.Horizontal, 0))
+    const bccLabel = ComposeFieldsLabel(i18n.TrIn("singularity-lettere", "Bcc"))
+    fields.Attach(bccLabel, 0, row, 1, 1)
+    made.BccRow().Append(made.Bcc().base())
+    const before4 = row
+    row += 1
+    fields.Attach(made.BccRow(), 1, before4, 1, 1)
+    const bccRowShown = made.BccRow()
+    bccLabel.SetVisible(bccRowShown.GetVisible())
+    discard bccRowShown.OnNotify("visible", fn() void capture(bccLabel, bccRowShown) { bccLabel.SetVisible(bccRowShown.GetVisible()) })
+    fields.Attach(ComposeFieldsLabel(i18n.TrIn("singularity-lettere", "Subject")), 0, row, 1, 1)
+    made.SetSubject(sit.NewEntry())
+    made.Subject().SetHexpand(true)
+    made.Subject().UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.TrIn("singularity-lettere", "Subject")))
+    const owner6 = made.Clone()
+    discard made.Subject().OnChanged(fn() void capture($owner6) {
+        owner6.MarkDirty()
+        owner6.FieldsEdited()
+    })
+    const before5 = row
+    row += 1
+    fields.Attach(made.Subject(), 1, before5, 1, 1)
+    made.base().Append(fields)
+    const card = sit.NewBox(sit.Orientation.Vertical, 0)
+    card.AddCssClass("lettere-compose-card")
+    card.SetOverflow(sit.Overflow.Hidden)
+    card.SetVexpand(true)
+    made.SetEditor(NewHtmlEditor(app))
+    const owner7 = made.Clone()
+    discard made.Editor().OnChanged(fn() void capture($owner7) {
+        owner7.MarkDirty()
+    })
+    const owner8 = made.Clone()
+    discard made.Editor().OnNotify("body-html", fn() void capture($owner8) {
+        if !owner8.BodyBinding().IsNull() {
+            owner8.BodyBinding().LocalChanged()
+        }
+    })
+    const owner10 = made.Clone()
+    discard made.Editor().OnFilesDropped(fn(list cells.List<platform.File>) void capture($owner10) {
+        for f in list.Items() {
+            const owner9 = owner10.Clone()
+            const f2 = f.Clone()
+            fibers.Start(fn() void capture($owner9, $f2) {
+                owner9.DropFile(f2)
+            })
+        }
+    })
+    const owner11 = made.Clone()
+    discard made.Editor().OnMentionChosen(fn(a lettere.Address) void capture($owner11) {
+        owner11.To().AddAddress(a)
+        owner11.MarkDirty()
+    })
+    made.SetPlain(ComposeFieldsBody())
+    const owner12 = made.Clone()
+    discard made.Plain().GetBuffer().OnChanged(fn() void capture($owner12) {
+        owner12.MarkDirty()
+    })
+    const plainScroll = sit.NewScrolledWindow()
+    const policy = plainScroll.GetPolicy()
+    plainScroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    plainScroll.SetChild(made.Plain())
+    made.SetBodyStack(sit.NewStack())
+    made.BodyStack().SetVexpand(true)
+    discard made.BodyStack().AddNamed(made.Editor().base(), "html")
+    discard made.BodyStack().AddNamed(plainScroll, "plain")
+    card.Append(made.BodyStack())
+    made.SetStatusLabel(sit.NewLabel(""))
+    made.StatusLabel().SetXalign(0)
+    made.StatusLabel().AddCssClass("caption")
+    made.StatusLabel().AddCssClass("dim-label")
+    made.StatusLabel().SetMarginStart(16)
+    made.StatusLabel().SetMarginBottom(6)
+    made.StatusLabel().SetVisible(false)
+    card.Append(made.StatusLabel())
+    made.base().Append(card)
+    made.SetAttachBox(sit.NewFlowBox())
+    made.AttachBox().SetSelectionMode(sit.SelectionMode.None)
+    made.AttachBox().SetColumnSpacing(8)
+    made.AttachBox().SetRowSpacing(8)
+    made.AttachBox().SetMaxChildrenPerLine(4)
+    made.AttachBox().SetVisible(false)
+    made.base().Append(made.AttachBox())
+    const drop = sit.NewDropTarget(sit.ContentTypeFileList(), sit.DragActionCopy())
+    const owner14 = made.Clone()
+    discard drop.OnDrop(fn(v sit.ContentValue, x f64, y f64) bool capture($owner14) {
+        for f in appcore.FilesOf(v).Items() {
+            const owner13 = owner14.Clone()
+            const f2 = f.Clone()
+            fibers.Start(fn() void capture($owner13, $f2) {
+                owner13.AddFile(f2)
+            })
+        }
+        return true
+    })
+    made.base().AddController(drop)
+    const owner15 = made.Clone()
+    discard made.OnNotify("sign", fn() void capture($owner15) {
+        owner15.UpdateStatus()
+    })
+    const owner16 = made.Clone()
+    discard made.OnNotify("encrypt", fn() void capture($owner16) {
+        owner16.UpdateStatus()
+    })
+    const owner17 = made.Clone()
+    discard made.OnNotify("importance", fn() void capture($owner17) {
+        owner17.UpdateStatus()
+    })
+    const owner18 = made.Clone()
+    discard made.OnNotify("request-receipt", fn() void capture($owner18) {
+        owner18.UpdateStatus()
+    })
+    made
+}
+
+@threadlocal
+var composerViewSwatchesKept cells.List<String> = cells.TextsOf(["#1d1d1f", "#c0392b", "#d35400", "#f1c40f", "#27ae60", "#2e86de", "#8e44ad", "#7f8c8d"])
+
+fn ComposerViewSwatches() cells.List<String> { composerViewSwatchesKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+@threadlocal
+var composerViewHighlightsKept cells.List<String> = cells.TextsOf(["#fff26b", "#b8f5a4", "#a8e1ff", "#ffc2e2", "#ffd59e"])
+
+fn ComposerViewHighlights() cells.List<String> { composerViewHighlightsKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }
+
+fn ComposerViewRgb(c sit.Rgba) String {
+    return "#" + values.Hex(values.UlongOfI32(values.IntOfF64(c.Red * 255.0)), 2) + values.Hex(values.UlongOfI32(values.IntOfF64(c.Green * 255.0)), 2) + values.Hex(values.UlongOfI32(values.IntOfF64(c.Blue * 255.0)), 2)
+}
+
+fn ComposerViewBodyOf(html String) String {
+    const low = values.Down(html)
+    const b = cells.IndexOf(low, "<body", 0)
+    if b < 0 return strings.Copy(html)
+    const s = cells.IndexOfChar(low, 62, b)
+    const e = values.LastIndexOf(low, "</body>", 0)
+    if s < 0 return strings.Copy(html)
+    return cells.Substring(html, s + 1, e - s - 1) if e > s else cells.Substring(html, s + 1, -1)
+}
+
+fn ComposerViewStripDangerous(html String) String {
+    var outs = strings.Copy(html)
+    for tag in cells.TextsOf(["script", "style", "iframe", "object", "embed", "form"]).Items() {
+        while true {
+            const low = values.Down(outs)
+            const a = cells.IndexOf(low, "<" + tag, 0)
+            if a < 0 break
+            const b = cells.IndexOf(low, "</" + tag + ">", a)
+            const end = b + cells.Length(tag) + 3 if b >= 0 else cells.IndexOfChar(low, 62, a) + 1
+            if end <= a break
+            outs = cells.Substring(outs, 0, a) + cells.Substring(outs, end, -1)
+        }
+    }
+    return outs
+}
+
+fn ComposerViewNewRecord(html String) collab.Record {
+    const r = collab.NewRecord()
+    r.Add("body", collab.NewText(html).Base())
+    r.Add("fields", collab.NewDocument().Base())
+    return r
+}

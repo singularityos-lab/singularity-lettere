@@ -1,0 +1,684 @@
+package lettere
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.streams
+import sinty.values
+import std.format
+import std.text as strings
+
+struct ewsBackendData {
+    owner weakAccountSync
+    api ApiClient
+    connected bool
+}
+
+struct EwsBackend implements cells.Handle<EwsBackend> {
+    base MailBackend
+    cell cells.Cell<ewsBackendData>
+
+    fn Clone(self) EwsBackend { EwsBackend { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other EwsBackend) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Owner(self) AccountSync { cells.Read(self.cell, fn(data ewsBackendData) AccountSync { data.owner.Get() }) }
+
+    fn SetOwner(self, value AccountSync) void { self.cell.Edit(fn(&data ewsBackendData) void capture(value) { data.owner = value.Weak() }) }
+
+    fn Api(self) ApiClient { cells.Read(self.cell, fn(data ewsBackendData) ApiClient { data.api.Clone() }) }
+
+    fn SetApi(self, value ApiClient) void { self.cell.Edit(fn(&data ewsBackendData) void capture(value) { data.api = value.Clone() }) }
+
+    fn Connected(self) bool { cells.Read(self.cell, fn(data ewsBackendData) bool { data.connected }) }
+
+    fn SetConnected(self, value bool) void { self.cell.Edit(fn(&data ewsBackendData) void capture(value) { data.connected = value }) }
+
+    fn ConcurrentBodies(self) bool {
+        return true
+    }
+
+    fn Online(self) bool {
+        return self.Connected()
+    }
+
+    fn SendsMail(self) bool {
+        return true
+    }
+
+    fn SavesSent(self) bool {
+        return true
+    }
+
+    fn SupportsRules(self) bool {
+        return true
+    }
+
+    fn SupportsAutoReply(self) bool {
+        return true
+    }
+
+    fn ProtocolName(self) String {
+        return "Exchange"
+    }
+
+    fn Url(self) String {
+        return self.base.Account().ApiUrl() if self.base.Account().ApiUrl() != "" else "https://" + DomainOf(self.base.Account().Email()) + "/EWS/Exchange.asmx"
+    }
+
+    fn Soap(self, body String) Result<XmlNode, values.Fault> {
+        const headers = cells.TextTable()
+        const got = self.Api().Raw("POST", self.Url(), .Some("text/xml; charset=utf-8"), values.OctetsOfText(values.Replaced(EwsBackendEnvelope(), "%s", body)), headers) else fault { return .Err(fault) }
+        const reply = got.Clone()
+        const got2 = XmlNodeParse(BytesToString(reply)) else fault { return .Err(fault) }
+        const root = got2.Clone()
+        const fault = root.Find("Fault")
+        if !fault.IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.SERVER", fault.Find("faultstring").Text().Text() if !fault.Find("faultstring").IsNull() else i18n.TrIn("singularity-lettere", "The Exchange server reported an error")))
+        }
+        const messages = cells.Handles<XmlNode>()
+        root.FindAll("MessageText", messages)
+        for n in root.Children().Items() {
+            const errors = cells.Handles<XmlNode>()
+            n.FindAll("ResponseCode", errors)
+            for e in errors.Items() {
+                const code = cells.Strip(e.Text().Text())
+                if code != "NoError" && code != "ErrorItemNotFound" && code != "ErrorNameResolutionNoResults" {
+                    return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.SERVER", messages.At(0).Text().Text() if messages.Size() > 0 else strings.Copy(code)))
+                }
+            }
+        }
+        return .Ok(root)
+    }
+
+    fn Connect(self) Result<bool, values.Fault> {
+        const got = self.Soap("<m:GetFolder><m:FolderShape><t:BaseShape>IdOnly</t:BaseShape></m:FolderShape><m:FolderIds><t:DistinguishedFolderId Id=\"inbox\"/></m:FolderIds></m:GetFolder>") else fault { return .Err(fault) }
+        self.SetConnected(true)
+        .Ok(true)
+    }
+
+    fn Disconnect(self) void {
+        self.SetConnected(false)
+    }
+
+    fn Collect(self, rootId String, prefix String, roles cells.Map<String, String>, into cells.List<RemoteFolder>, shared bool) Result<bool, values.Fault> {
+        const got = self.Soap("<m:FindFolder Traversal=\"Deep\"><m:FolderShape><t:BaseShape>Default</t:BaseShape><t:AdditionalProperties><t:FieldURI FieldURI=\"folder:ParentFolderId\"/><t:FieldURI FieldURI=\"folder:FolderClass\"/></t:AdditionalProperties></m:FolderShape><m:ParentFolderIds>" + EwsBackendFolderId(rootId) + "</m:ParentFolderIds></m:FindFolder>") else fault { return .Err(fault) }
+        const res = got.Clone()
+        const folders = cells.Handles<XmlNode>()
+        res.FindAll("Folder", folders)
+        const rootReal = ""
+        for f in folders.Items() {
+            const cls = f.Value("FolderClass")
+            if cls != "" && cls != "IPF.Note" continue
+            const idn = f.Child("FolderId")
+            const pn = f.Child("ParentFolderId")
+            if idn.IsNull() continue
+            const id = idn.Attr("Id")
+            const r = NewRemoteFolder()
+            r.SetPath(prefix + id)
+            r.SetName(f.Value("DisplayName"))
+            const parent = pn.Attr("Id") if !pn.IsNull() else ""
+            r.SetParent(prefix + parent if parent != "" && parent != rootReal else "")
+            r.SetRole("" if shared else cells.Or(roles.Get(id), ""))
+            r.SetShared(shared)
+            into.Add(r.Clone())
+        }
+        const ids = cells.TextSet()
+        for r in into.Items() {
+            discard ids.Add(r.Path())
+        }
+        for r2 in into.Items() {
+            if !ids.Has(r2.Parent()) {
+                r2.SetParent("")
+            }
+        }
+        .Ok(true)
+    }
+
+    fn ListFolders(self) Result<cells.List<RemoteFolder>, values.Fault> {
+        const roles = cells.TextTable()
+        const known = values.GridOf<String>(cells.TextsOf(["inbox", "inbox", "sentitems", "sent", "drafts", "drafts", "deleteditems", "trash", "junkemail", "junk", "archiveinbox", "archive"]), 2)
+        var i = 0
+        while i < known.Rows() {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = self.Soap("<m:GetFolder><m:FolderShape><t:BaseShape>IdOnly</t:BaseShape></m:FolderShape><m:FolderIds><t:DistinguishedFolderId Id=\"" + known.At(i, 0) + "\"/></m:FolderIds></m:GetFolder>") else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const res = got.Clone()
+                const idn = res.Find("FolderId")
+                if !idn.IsNull() {
+                    roles.Set(idn.Attr("Id"), known.At(i, 1))
+                }
+                break
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("Singularity.Apps.Lettere.MailError") {
+                    } else {
+                        return .Err(raised.Clone())
+                    }
+                }
+                None: {}
+            }
+            i += 1
+        }
+        const list = cells.Handles<RemoteFolder>()
+        const done = self.Collect("dist:msgfolderroot", "", roles, list, false) else fault { return .Err(fault) }
+        discard done
+        for mb in self.base.Account().SharedMailboxes().Items() {
+            var failure Option<values.Fault> = .None
+            while true {
+                const done2 = self.Collect(mb + "|dist:msgfolderroot", mb + "|", roles, list, true) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done2
+                break
+            }
+            match failure {
+                Some(e): {
+                    var failure2 Option<values.Fault> = .None
+                    while true {
+                        const inbox = NewRemoteFolder()
+                        inbox.SetPath(mb + "|dist:inbox")
+                        inbox.SetName(strings.Copy(mb))
+                        inbox.SetShared(true)
+                        const got = self.Soap("<m:GetFolder><m:FolderShape><t:BaseShape>IdOnly</t:BaseShape></m:FolderShape><m:FolderIds>" + EwsBackendFolderId(inbox.Path()) + "</m:FolderIds></m:GetFolder>") else fault {
+                            failure2 = .Some(fault)
+                            break
+                        }
+                        list.Add(inbox.Clone())
+                        break
+                    }
+                    match failure2 {
+                        Some(e2): {
+                            values.Warn("lettere: shared mailbox " + mb + ": " + e2.Message)
+                        }
+                        None: {}
+                    }
+                }
+                None: {}
+            }
+        }
+        return .Ok(list)
+    }
+
+    fn OpenShared(self, mailbox String) Result<cells.List<RemoteFolder>, values.Fault> {
+        const list = cells.Handles<RemoteFolder>()
+        const roles = cells.TextTable()
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = self.Collect(mailbox + "|dist:msgfolderroot", mailbox + "|", roles, list, true) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(e): {
+                const inbox = NewRemoteFolder()
+                inbox.SetPath(mailbox + "|dist:inbox")
+                inbox.SetName(strings.Copy(mailbox))
+                inbox.SetShared(true)
+                const got = self.Soap("<m:GetFolder><m:FolderShape><t:BaseShape>IdOnly</t:BaseShape></m:FolderShape><m:FolderIds>" + EwsBackendFolderId(inbox.Path()) + "</m:FolderIds></m:GetFolder>") else fault { return .Err(fault) }
+                list.Add(inbox.Clone())
+            }
+            None: {}
+        }
+        self.base.Account().AddSharedMailbox(mailbox)
+        return .Ok(list)
+    }
+
+    fn SyncFolder(self, f Folder, notify bool, fresh cells.List<MessageInfo>) Result<bool, values.Fault> {
+        const initial = f.SyncState() == ""
+        for round in range(0, 40, 1) {
+            const stateValue = "<m:SyncState>" + EwsBackendEsc(f.SyncState()) + "</m:SyncState>" if f.SyncState() != "" else ""
+            const got = self.Soap("<m:SyncFolderItems><m:ItemShape><t:BaseShape>IdOnly</t:BaseShape>" + EwsBackendProps() + "</m:ItemShape><m:SyncFolderId>" + EwsBackendFolderId(f.Path()) + "</m:SyncFolderId>" + stateValue + "<m:MaxChangesReturned>200</m:MaxChangesReturned><m:SyncScope>NormalItems</m:SyncScope></m:SyncFolderItems>") else fault { return .Err(fault) }
+            const res = got.Clone()
+            const changes = res.Find("Changes")
+            self.base.Store().Begin()
+            if !changes.IsNull() {
+                for c in changes.Children().Items() {
+                    var item = NoXmlNode()
+                    for k in c.Children().Items() {
+                        if k.Name() == "Message" || k.Name() == "Item" || k.Name() == "MeetingRequest" || k.Name() == "MeetingResponse" || k.Name() == "MeetingCancellation" {
+                            item = k.Clone()
+                        }
+                    }
+                    const idn = item.Child("ItemId") if !item.IsNull() else c.Child("ItemId")
+                    if idn.IsNull() continue
+                    const id = idn.Attr("Id")
+                    const local = self.base.Store().IdForRid(f.IdValue(), id)
+                    const subject = c.Name()
+                    if subject == "Delete" {
+                        if local != 0 {
+                            self.base.Store().DeleteMessage(local)
+                        }
+                    }
+                    if subject == "ReadFlagChange" {
+                        if local != 0 {
+                            const m = self.base.Store().Message(local)
+                            if !m.IsNull() {
+                                self.base.Store().SetFlagsById(local, m.Flags() | 1 if c.Value("IsRead") == "true" else m.Flags() & (~1))
+                            }
+                        }
+                    }
+                    if subject == "Update" || subject == "Create" {
+                        while true {
+                            if item.IsNull() break
+                            const flags = EwsBackendFlagsOf(item)
+                            const cats = EwsBackendCategoriesOf(item)
+                            if local != 0 {
+                                const m = self.base.Store().Message(local)
+                                const keep = m.Flags() & ((128 | 4) | 32) if !m.IsNull() else 0
+                                self.base.Store().SetState(local, flags | keep, cats)
+                                break
+                            }
+                            const conv = item.Child("ConversationId")
+                            const nid = self.base.Store().InsertMessage(f, self.base.Store().MaxUid(f.IdValue()) + 1, flags, numeric.ParseInt64(item.Value("Size")), values.OctetsOfText(EwsBackendHeaderOf(item)), IsoTime(item.Value("DateTimeReceived")), id, conv.Attr("Id") if !conv.IsNull() else "", cats)
+                            if notify && !initial && (flags & 1) == 0 {
+                                const m = self.base.Store().Message(nid)
+                                if !m.IsNull() {
+                                    fresh.Add(m.Clone())
+                                }
+                            }
+                            break
+                        }
+                    }
+                }
+            }
+            self.base.Store().Commit()
+            const sn = res.Find("SyncState")
+            if !sn.IsNull() {
+                f.SetSyncState(cells.Strip(sn.Text().Text()))
+            }
+            self.base.Store().SetFolderState(f)
+            const last = res.Find("IncludesLastItemInRange")
+            if last.IsNull() || cells.Strip(last.Text().Text()) == "true" break
+        }
+        .Ok(true)
+    }
+
+    fn Prefetch(self, f Folder, limit i32) Result<bool, values.Fault> {
+        const list = self.base.Store().MissingBodyMessages(f.IdValue(), self.base.MaxBodySize(), limit)
+        for i in range(0, list.Size(), 10) {
+            const ids = cells.Texts()
+            var k = i
+            while k < numeric.MinInt(i + 10, list.Size()) {
+                ids.Add(list.At(k).Ident())
+                k += 1
+            }
+            const got = self.Soap("<m:GetItem><m:ItemShape><t:BaseShape>IdOnly</t:BaseShape><t:IncludeMimeContent>true</t:IncludeMimeContent></m:ItemShape><m:ItemIds>" + EwsBackendItemIds(cells.Join(",", ids.Copy())) + "</m:ItemIds></m:GetItem>") else fault { return .Err(fault) }
+            const res = got.Clone()
+            const mimes = cells.Handles<XmlNode>()
+            res.FindAll("Message", mimes)
+            self.base.Store().Begin()
+            for node in mimes.Items() {
+                const idn = node.Child("ItemId")
+                const mc = node.Child("MimeContent")
+                if idn.IsNull() || mc.IsNull() continue
+                const lid = self.base.Store().IdForRid(f.IdValue(), idn.Attr("Id"))
+                if lid != 0 {
+                    self.base.Store().SetBody(lid, values.DecodeBase64(cells.Strip(mc.Text().Text())))
+                }
+            }
+            self.base.Store().Commit()
+        }
+        .Ok(true)
+    }
+
+    fn FetchBody(self, f Folder, m MessageInfo) Result<values.Octets, values.Fault> {
+        const got = self.Soap("<m:GetItem><m:ItemShape><t:BaseShape>IdOnly</t:BaseShape><t:IncludeMimeContent>true</t:IncludeMimeContent></m:ItemShape><m:ItemIds>" + EwsBackendItemIds(m.Ident()) + "</m:ItemIds></m:GetItem>") else fault { return .Err(fault) }
+        const res = got.Clone()
+        const mc = res.Find("MimeContent")
+        if mc.IsNull() return .Ok(values.NoOctets())
+        return .Ok(values.DecodeBase64(cells.Strip(mc.Text().Text())))
+    }
+
+    fn UpdateItems(self, ids String, fieldUri String, itemXml String) Result<bool, values.Fault> {
+        const sb = cells.NewWriter()
+        for id in cells.Split(ids, ",", 0).Items() {
+            if id == "" continue
+            sb.Append("<t:ItemChange><t:ItemId Id=\"" + EwsBackendEsc(id) + "\"/><t:Updates><t:SetItemField><t:FieldURI FieldURI=\"" + fieldUri + "\"/><t:Message>" + itemXml + "</t:Message></t:SetItemField></t:Updates></t:ItemChange>")
+        }
+        const got = self.Soap("<m:UpdateItem MessageDisposition=\"SaveOnly\" ConflictResolution=\"AlwaysOverwrite\"><m:ItemChanges>" + sb.Text() + "</m:ItemChanges></m:UpdateItem>") else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn SetFlags(self, f Folder, ids String, flag i32, on bool) Result<bool, values.Fault> {
+        if flag == 1 {
+            const done = self.UpdateItems(ids, "message:IsRead", "<t:IsRead>" + ("true" if on else "false") + "</t:IsRead>") else fault { return .Err(fault) }
+            discard done
+        }
+        if flag == 2 || flag == 64 {
+            const st = ("Complete" if flag == 64 else "Flagged") if on else ("Flagged" if flag == 64 else "NotFlagged")
+            const done = self.UpdateItems(ids, "item:Flag", "<t:Flag><t:FlagStatus>" + st + "</t:FlagStatus></t:Flag>") else fault { return .Err(fault) }
+            discard done
+        }
+        .Ok(true)
+    }
+
+    fn SetKeywords(self, f Folder, ids String, add cells.List<String>, remove cells.List<String>) Result<bool, values.Fault> {
+        for id in cells.Split(ids, ",", 0).Items() {
+            if id == "" continue
+            const lid = self.base.Store().IdForRid(f.IdValue(), id)
+            const m = self.base.Store().Message(lid) if lid != 0 else NoMessageInfo()
+            const sb = cells.NewWriterWith("<t:Categories>")
+            if !m.IsNull() {
+                for c in m.Categories().Items() {
+                    sb.Append("<t:String>" + EwsBackendEsc(c) + "</t:String>")
+                }
+            }
+            sb.Append("</t:Categories>")
+            const done = self.UpdateItems(id, "item:Categories", sb.Text()) else fault { return .Err(fault) }
+            discard done
+        }
+        .Ok(true)
+    }
+
+    fn Move(self, f Folder, ids String, dest Folder) Result<bool, values.Fault> {
+        const got = self.Soap("<m:MoveItem><m:ToFolderId>" + EwsBackendFolderId(dest.Path()) + "</m:ToFolderId><m:ItemIds>" + EwsBackendItemIds(ids) + "</m:ItemIds></m:MoveItem>") else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn Copy(self, f Folder, ids String, dest Folder) Result<bool, values.Fault> {
+        const got = self.Soap("<m:CopyItem><m:ToFolderId>" + EwsBackendFolderId(dest.Path()) + "</m:ToFolderId><m:ItemIds>" + EwsBackendItemIds(ids) + "</m:ItemIds></m:CopyItem>") else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn Expunge(self, f Folder, ids String) Result<bool, values.Fault> {
+        const got = self.Soap("<m:DeleteItem DeleteType=\"" + ("HardDelete" if f.Role() == "trash" else "MoveToDeletedItems") + "\"><m:ItemIds>" + EwsBackendItemIds(ids) + "</m:ItemIds></m:DeleteItem>") else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn Append(self, f Folder, flags String, raw values.Octets) Result<String, values.Fault> {
+        const read = "<t:IsRead>true</t:IsRead>" if strings.Contains(flags, "\\Seen") else "<t:IsRead>false</t:IsRead>"
+        const ext = "" if strings.Contains(flags, "\\Draft") else "<t:ExtendedProperty><t:ExtendedFieldURI PropertyTag=\"3591\" PropertyType=\"Integer\"/><t:Value>1</t:Value></t:ExtendedProperty>"
+        const got = self.Soap("<m:CreateItem MessageDisposition=\"SaveOnly\"><m:SavedItemFolderId>" + EwsBackendFolderId(f.Path()) + "</m:SavedItemFolderId><m:Items><t:Message><t:MimeContent CharacterSet=\"UTF-8\">" + values.EncodeBase64(raw) + "</t:MimeContent>" + ext + read + "</t:Message></m:Items></m:CreateItem>") else fault { return .Err(fault) }
+        const res = got.Clone()
+        const idn = res.Find("ItemId")
+        return .Ok(idn.Attr("Id") if !idn.IsNull() else "")
+    }
+
+    fn CreateFolder(self, name String, parent Folder) Result<RemoteFolder, values.Fault> {
+        const got = self.Soap("<m:CreateFolder><m:ParentFolderId>" + (EwsBackendFolderId(parent.Path()) if !parent.IsNull() else EwsBackendFolderId("dist:msgfolderroot")) + "</m:ParentFolderId><m:Folders><t:Folder><t:DisplayName>" + EwsBackendEsc(name) + "</t:DisplayName></t:Folder></m:Folders></m:CreateFolder>") else fault { return .Err(fault) }
+        const res = got.Clone()
+        const idn = res.Find("FolderId")
+        if idn.IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.SERVER", i18n.TrIn("singularity-lettere", "The server did not create the folder")))
+        }
+        const r = NewRemoteFolder()
+        const prefix = cells.Substring(parent.Path(), 0, cells.IndexOfChar(parent.Path(), 124, 0) + 1) if !parent.IsNull() && strings.Contains(parent.Path(), "|") else ""
+        r.SetPath(prefix + idn.Attr("Id"))
+        r.SetName(strings.Copy(name))
+        r.SetParent(parent.Path() if !parent.IsNull() else "")
+        return .Ok(r)
+    }
+
+    fn RenameFolder(self, f Folder, name String) Result<bool, values.Fault> {
+        const got = self.Soap("<m:UpdateFolder><m:FolderChanges><t:FolderChange>" + EwsBackendFolderId(f.Path()) + "<t:Updates><t:SetFolderField><t:FieldURI FieldURI=\"folder:DisplayName\"/><t:Folder><t:DisplayName>" + EwsBackendEsc(name) + "</t:DisplayName></t:Folder></t:SetFolderField></t:Updates></t:FolderChange></m:FolderChanges></m:UpdateFolder>") else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn DeleteFolder(self, f Folder) Result<bool, values.Fault> {
+        const got = self.Soap("<m:DeleteFolder DeleteType=\"HardDelete\"><m:FolderIds>" + EwsBackendFolderId(f.Path()) + "</m:FolderIds></m:DeleteFolder>") else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn Search(self, f Folder, q SearchQuery) Result<cells.List<String>, values.Fault> {
+        const list = cells.Texts()
+        const aqs = q.ToAqs()
+        if aqs == "" return .Ok(list)
+        const got = self.Soap("<m:FindItem Traversal=\"Shallow\"><m:ItemShape><t:BaseShape>IdOnly</t:BaseShape></m:ItemShape><m:IndexedPageItemView MaxEntriesReturned=\"200\" Offset=\"0\" BasePoint=\"Beginning\"/><m:ParentFolderIds>" + EwsBackendFolderId(f.Path()) + "</m:ParentFolderIds><m:QueryString>" + EwsBackendEsc(aqs) + "</m:QueryString></m:FindItem>") else fault { return .Err(fault) }
+        const res = got.Clone()
+        const ids = cells.Handles<XmlNode>()
+        res.FindAll("ItemId", ids)
+        for n in ids.Items() {
+            list.Add(n.Attr("Id"))
+        }
+        return .Ok(list)
+    }
+
+    fn WaitChanges(self, stop streams.Cancellable) Result<bool, values.Fault> {
+        return .Ok(false)
+    }
+
+    fn Send(self, raw values.Octets, sender String, recipients cells.List<String>) Result<bool, values.Fault> {
+        const got = self.Soap("<m:CreateItem MessageDisposition=\"SendAndSaveCopy\"><m:SavedItemFolderId><t:DistinguishedFolderId Id=\"sentitems\"/></m:SavedItemFolderId><m:Items><t:Message><t:MimeContent CharacterSet=\"UTF-8\">" + values.EncodeBase64(raw) + "</t:MimeContent></t:Message></m:Items></m:CreateItem>") else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn GetAutoReply(self) Result<AutoReply, values.Fault> {
+        const got = self.Soap("<m:GetUserOofSettingsRequest><t:Mailbox><t:Address>" + EwsBackendEsc(self.base.Account().Email()) + "</t:Address></t:Mailbox></m:GetUserOofSettingsRequest>") else fault { return .Err(fault) }
+        const res = got.Clone()
+        const r = NewAutoReply()
+        const stateValue = cells.Strip(res.Find("OofState").Text().Text()) if !res.Find("OofState").IsNull() else "Disabled"
+        r.SetEnabled(stateValue != "Disabled")
+        const internalReply = res.Find("InternalReply")
+        const externalReply = res.Find("ExternalReply")
+        if !internalReply.IsNull() {
+            r.SetMessage(ToText(internalReply.Value("Message")))
+        }
+        if !externalReply.IsNull() {
+            r.SetExternalMessage(ToText(externalReply.Value("Message")))
+        }
+        const aud = res.Find("ExternalAudience")
+        r.SetExternal(aud.IsNull() || cells.Strip(aud.Text().Text()) != "None")
+        if stateValue == "Scheduled" {
+            const d = res.Find("Duration")
+            if !d.IsNull() {
+                r.SetStart(IsoTime(d.Value("StartTime")))
+                r.SetEnd(IsoTime(d.Value("EndTime")))
+            }
+        }
+        return .Ok(r)
+    }
+
+    fn SetAutoReply(self, r AutoReply) Result<bool, values.Fault> {
+        const stateValue = "Disabled" if !r.Enabled() else ("Scheduled" if r.Start() > 0 && r.End() > 0 else "Enabled")
+        const duration = "<t:Duration><t:StartTime>" + JsIso(r.Start()) + "</t:StartTime><t:EndTime>" + JsIso(r.End()) + "</t:EndTime></t:Duration>" if r.Start() > 0 && r.End() > 0 else ""
+        const got = self.Soap("<m:SetUserOofSettingsRequest><t:Mailbox><t:Address>" + EwsBackendEsc(self.base.Account().Email()) + "</t:Address></t:Mailbox><t:UserOofSettings><t:OofState>" + stateValue + "</t:OofState><t:ExternalAudience>" + ("All" if r.External() else "None") + "</t:ExternalAudience>" + duration + "<t:InternalReply><t:Message>" + EwsBackendEsc(FromText(r.Message())) + "</t:Message></t:InternalReply><t:ExternalReply><t:Message>" + EwsBackendEsc(FromText(r.ExternalMessage() if r.ExternalMessage() != "" else r.Message())) + "</t:Message></t:ExternalReply></t:UserOofSettings></m:SetUserOofSettingsRequest>") else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn UploadRules(self, rules RuleStore) Result<bool, values.Fault> {
+        const got = self.Soap("<m:GetInboxRules><m:MailboxSmtpAddress>" + EwsBackendEsc(self.base.Account().Email()) + "</m:MailboxSmtpAddress></m:GetInboxRules>") else fault { return .Err(fault) }
+        const existing = got.Clone()
+        const ops = cells.NewWriter()
+        const known = cells.Or(self.base.Store().GetValue(self.base.Account().IdValue(), "ews-rules"), "")
+        const ours = cells.TextSet()
+        for s in cells.Split(known, "\n", 0).Items() {
+            if s != "" {
+                discard ours.Add(strings.Copy(s))
+            }
+        }
+        const ruleNodes = cells.Handles<XmlNode>()
+        existing.FindAll("Rule", ruleNodes)
+        for rn in ruleNodes.Items() {
+            const rid = rn.Value("RuleId")
+            if ours.Has(rn.Value("DisplayName")) {
+                ops.Append("<t:DeleteRuleOperation><t:RuleId>" + EwsBackendEsc(rid) + "</t:RuleId></t:DeleteRuleOperation>")
+            }
+        }
+        const names = cells.Texts()
+        var priority = 1
+        for r in rules.Rules().Items() {
+            if !r.Enabled() || !r.OnServer() || r.Account() != "" && r.Account() != self.base.Account().IdValue() continue
+            const name = r.Name() if r.Name() != "" else i18n.Fill1(i18n.TrIn("singularity-lettere", "Rule %d"), format.I32(priority))
+            names.Add(strings.Copy(name))
+            const cond = cells.NewWriter()
+            for c in r.Conditions().Items() {
+                const subject = c.Field()
+                if subject == "from" {
+                    cond.Append("<t:FromAddresses><t:Address><t:EmailAddress>" + EwsBackendEsc(c.Value()) + "</t:EmailAddress></t:Address></t:FromAddresses>")
+                }
+                if subject == "subject" {
+                    cond.Append("<t:ContainsSubjectStrings><t:String>" + EwsBackendEsc(c.Value()) + "</t:String></t:ContainsSubjectStrings>")
+                }
+                if subject == "body" {
+                    cond.Append("<t:ContainsBodyStrings><t:String>" + EwsBackendEsc(c.Value()) + "</t:String></t:ContainsBodyStrings>")
+                }
+                if subject == "to" || subject == "recipients" {
+                    cond.Append("<t:ContainsRecipientStrings><t:String>" + EwsBackendEsc(c.Value()) + "</t:String></t:ContainsRecipientStrings>")
+                }
+                if subject == "has-attachment" {
+                    cond.Append("<t:HasAttachments>true</t:HasAttachments>")
+                }
+                if subject == "importance" {
+                    cond.Append("<t:Importance>" + ("High" if c.Value() == "high" else ("Low" if c.Value() == "low" else "Normal")) + "</t:Importance>")
+                }
+            }
+            const act = cells.NewWriter()
+            for a in r.Actions().Items() {
+                const subject = a.Kind()
+                if subject == "move" || subject == "copy" {
+                    const dest = self.base.Store().FolderByPath(self.base.Account().IdValue(), a.Value())
+                    if !dest.IsNull() {
+                        act.Append("<t:" + ("MoveToFolder" if a.Kind() == "move" else "CopyToFolder") + ">" + EwsBackendFolderId(dest.Path()) + "</t:" + ("MoveToFolder" if a.Kind() == "move" else "CopyToFolder") + ">")
+                    }
+                }
+                if subject == "read" {
+                    act.Append("<t:MarkAsRead>true</t:MarkAsRead>")
+                }
+                if subject == "delete" {
+                    act.Append("<t:Delete>true</t:Delete>")
+                }
+                if subject == "category" {
+                    act.Append("<t:AssignCategories><t:String>" + EwsBackendEsc(a.Value()) + "</t:String></t:AssignCategories>")
+                }
+                if subject == "flag" {
+                    act.Append("<t:FlagMessage>true</t:FlagMessage>")
+                }
+                if subject == "forward" {
+                    act.Append("<t:ForwardToRecipients><t:Address><t:EmailAddress>" + EwsBackendEsc(a.Value()) + "</t:EmailAddress></t:Address></t:ForwardToRecipients>")
+                }
+                if subject == "redirect" {
+                    act.Append("<t:RedirectToRecipients><t:Address><t:EmailAddress>" + EwsBackendEsc(a.Value()) + "</t:EmailAddress></t:Address></t:RedirectToRecipients>")
+                }
+            }
+            if r.Stop() {
+                act.Append("<t:StopProcessingRules>true</t:StopProcessingRules>")
+            }
+            const before = priority
+            priority += 1
+            ops.Append("<t:CreateRuleOperation><t:Rule><t:DisplayName>" + EwsBackendEsc(name) + "</t:DisplayName><t:Priority>" + format.I32(before) + "</t:Priority><t:IsEnabled>true</t:IsEnabled><t:Conditions>" + cond.Text() + "</t:Conditions><t:Exceptions/><t:Actions>" + act.Text() + "</t:Actions></t:Rule></t:CreateRuleOperation>")
+        }
+        if ops.Len() > 0 {
+            const got2 = self.Soap("<m:UpdateInboxRules><m:MailboxSmtpAddress>" + EwsBackendEsc(self.base.Account().Email()) + "</m:MailboxSmtpAddress><m:RemoveOutlookRuleBlob>true</m:RemoveOutlookRuleBlob><m:Operations>" + ops.Text() + "</m:Operations></m:UpdateInboxRules>") else fault { return .Err(fault) }
+        }
+        self.base.Store().SetValue(self.base.Account().IdValue(), "ews-rules", .Some(cells.Join("\n", names.Copy())))
+        .Ok(true)
+    }
+}
+
+fn NoEwsBackend() EwsBackend { EwsBackend { base = NoMailBackend() cell = cells.NullCell<ewsBackendData>() } }
+
+fn ewsBackendFields() ewsBackendData {
+
+    ewsBackendData {
+        owner = NoAccountSync().Weak()
+        api = NoApiClient()
+        connected = false
+    }
+}
+
+fn freshEwsBackend() EwsBackend {
+    const cell0 = cells.NewCell(ewsBackendFields())
+    EwsBackend { base = MailBackend { cell = cells.NewCell(mailBackendFields()) sort = .EwsBackend(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewEwsBackend(owner AccountSync) EwsBackend {
+    const made = freshEwsBackend()
+    made.SetOwner(owner.Clone())
+    made.base.SetAccount(owner.Account())
+    made.base.SetStore(owner.Store())
+    made.SetApi(NewApiClient(owner, owner.Account().AuthMechanism() == "ntlm"))
+    made
+}
+
+fn EwsBackendEnvelope() String { "<?xml version=\"1.0\" encoding=\"utf-8\"?><soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\" xmlns:t=\"http://schemas.microsoft.com/exchange/services/2006/types\" xmlns:m=\"http://schemas.microsoft.com/exchange/services/2006/messages\"><soap:Header><t:RequestServerVersion Version=\"Exchange2013\"/></soap:Header><soap:Body>%s</soap:Body></soap:Envelope>" }
+
+fn EwsBackendProps() String { "<t:AdditionalProperties><t:FieldURI FieldURI=\"item:Subject\"/><t:FieldURI FieldURI=\"message:From\"/><t:FieldURI FieldURI=\"message:ToRecipients\"/><t:FieldURI FieldURI=\"message:CcRecipients\"/><t:FieldURI FieldURI=\"item:DateTimeReceived\"/><t:FieldURI FieldURI=\"message:InternetMessageId\"/><t:FieldURI FieldURI=\"item:ConversationId\"/><t:FieldURI FieldURI=\"message:IsRead\"/><t:FieldURI FieldURI=\"item:Flag\"/><t:FieldURI FieldURI=\"item:HasAttachments\"/><t:FieldURI FieldURI=\"item:Categories\"/><t:FieldURI FieldURI=\"item:Importance\"/><t:FieldURI FieldURI=\"item:Size\"/><t:FieldURI FieldURI=\"item:InReplyTo\"/><t:FieldURI FieldURI=\"message:References\"/></t:AdditionalProperties>" }
+
+fn EwsBackendEsc(s String) String {
+    return cells.EscapeMarkup(s)
+}
+
+fn EwsBackendFolderId(path String) String {
+    const bar = cells.IndexOfChar(path, 124, 0)
+    const id = cells.Substring(path, bar + 1, -1) if bar > 0 else strings.Copy(path)
+    if strings.StartsWith(id, "dist:") {
+        const mailbox = "<t:Mailbox><t:EmailAddress>" + EwsBackendEsc(cells.Substring(path, 0, bar)) + "</t:EmailAddress></t:Mailbox>" if bar > 0 else ""
+        return "<t:DistinguishedFolderId Id=\"" + cells.Substring(id, 5, -1) + "\">" + mailbox + "</t:DistinguishedFolderId>"
+    }
+    return "<t:FolderId Id=\"" + EwsBackendEsc(id) + "\"/>"
+}
+
+fn EwsBackendItemIds(ids String) String {
+    const sb = cells.NewWriter()
+    for id in cells.Split(ids, ",", 0).Items() {
+        if id != "" {
+            sb.Append("<t:ItemId Id=\"" + EwsBackendEsc(id) + "\"/>")
+        }
+    }
+    return sb.Text()
+}
+
+fn EwsBackendMailboxText(mb XmlNode) String {
+    if mb.IsNull() return ""
+    return NewAddress(mb.Value("Name"), mb.Value("EmailAddress")).ToHeader()
+}
+
+fn EwsBackendMailboxes(list XmlNode) String {
+    if list.IsNull() return ""
+    const parts = cells.Texts()
+    for mb in list.All("Mailbox").Items() {
+        parts.Add(EwsBackendMailboxText(mb))
+    }
+    return cells.Join(", ", parts.Copy())
+}
+
+fn EwsBackendFlagsOf(item XmlNode) i32 {
+    var flags = 0
+    if item.Value("IsRead") == "true" {
+        flags = flags | 1
+    }
+    const flag = item.Child("Flag")
+    if !flag.IsNull() {
+        const st = flag.Value("FlagStatus")
+        if st == "Flagged" {
+            flags = flags | 2
+        }
+        if st == "Complete" {
+            flags = flags | (2 | 64)
+        }
+    }
+    return flags
+}
+
+fn EwsBackendCategoriesOf(item XmlNode) String {
+    const c = item.Child("Categories")
+    if c.IsNull() return ""
+    const parts = cells.Texts()
+    for s in c.All("String").Items() {
+        parts.Add(s.Text().Text())
+    }
+    return cells.Join(cells.CharText(31), parts.Copy())
+}
+
+fn EwsBackendHeaderOf(item XmlNode) String {
+    const imp = item.Value("Importance")
+    var extra = "Importance: high\r\n" if imp == "High" else ("Importance: low\r\n" if imp == "Low" else "")
+    if item.Value("HasAttachments") == "true" {
+        extra += "Content-Type: multipart/mixed\r\n"
+    }
+    const from = item.Child("From")
+    return MailBackendSynthHeader(EwsBackendMailboxText(from.Child("Mailbox")) if !from.IsNull() else "", EwsBackendMailboxes(item.Child("ToRecipients")), EwsBackendMailboxes(item.Child("CcRecipients")), item.Value("Subject"), IsoTime(item.Value("DateTimeReceived")), item.Value("InternetMessageId"), item.Value("InReplyTo"), item.Value("References"), extra)
+}

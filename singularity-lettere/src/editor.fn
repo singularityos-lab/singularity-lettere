@@ -1,0 +1,701 @@
+package main
+
+import sinty.appcore
+import sinty.cells
+import sinty.collections as col
+import sinty.fibers
+import sinty.i18n
+import lettere
+import sinty.numeric
+import sinty.platform
+import sinty.jsondoc
+import sinty.values
+import sinty.webview
+import sit
+import sit.gio
+import std.format
+import std.text as strings
+
+struct sourceFuncData {
+    run fn() bool
+}
+
+struct SourceFunc implements cells.Handle<SourceFunc> {
+    cell cells.Cell<sourceFuncData>
+
+    fn Clone(self) SourceFunc { SourceFunc { cell = self.cell.Clone() } }
+
+    fn Same(self, other SourceFunc) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) bool { cells.Read(self.cell, fn(data sourceFuncData) bool { runSourceFunc(data.run) }) }
+}
+
+fn NoSourceFunc() SourceFunc { SourceFunc { cell = cells.NullCell<sourceFuncData>() } }
+
+fn NewSourceFunc($run fn() bool) SourceFunc { SourceFunc { cell = cells.NewCell<sourceFuncData>(sourceFuncData { run = run }) } }
+
+fn runSourceFunc(call fn() bool) bool { call() }
+
+struct htmlEditorData {
+    web Option<webview.WebView>
+    languages cells.List<String>
+    mentionAddresses cells.List<lettere.Address>
+    app LettereApp
+    ready bool
+    pendingHtml Option<String>
+    mentionPopover Option<sit.Popover>
+    mentionList Option<sit.ListBox>
+    mentionQuery String
+    mentioning bool
+    bodyHtml String
+    changedEvent cells.Signal<bool>
+    filesDroppedEvent cells.Signal<cells.List<platform.File>>
+    mentionChosenEvent cells.Signal<lettere.Address>
+    noticeEvent cells.Signal<String>
+}
+
+struct HtmlEditor implements cells.Handle<HtmlEditor> {
+    native Option<sit.Box>
+    cell cells.Cell<htmlEditorData>
+
+    fn Clone(self) HtmlEditor { HtmlEditor { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other HtmlEditor) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Web(self) webview.WebView { cells.Read(self.cell, fn(data htmlEditorData) webview.WebView { values.Must(data.web) }) }
+
+    fn SetWeb(self, value webview.WebView) void { self.cell.Edit(fn(&data htmlEditorData) void capture(value) { data.web = .Some(value) }) }
+
+    /// Returns the page as the widget that shows it.
+    fn View(self) webview.WebView { self.Web() }
+
+    fn Languages(self) cells.List<String> { cells.Read(self.cell, fn(data htmlEditorData) cells.List<String> { data.languages.Clone() }) }
+
+    /// Turns spell checking on or off.
+    fn SetSpellChecking(self, enabled bool) void { self.Web().Context().SetSpellChecking(enabled, languageList(self.Languages())) }
+
+    fn MentionAddresses(self) cells.List<lettere.Address> { cells.Read(self.cell, fn(data htmlEditorData) cells.List<lettere.Address> { data.mentionAddresses.Clone() }) }
+
+    fn App(self) LettereApp { cells.Read(self.cell, fn(data htmlEditorData) LettereApp { data.app.Clone() }) }
+
+    fn SetApp(self, value LettereApp) void { self.cell.Edit(fn(&data htmlEditorData) void capture(value) { data.app = value.Clone() }) }
+
+    fn Ready(self) bool { cells.Read(self.cell, fn(data htmlEditorData) bool { data.ready }) }
+
+    fn SetReady(self, value bool) void { self.cell.Edit(fn(&data htmlEditorData) void capture(value) { data.ready = value }) }
+
+    fn PendingHtml(self) Option<String> { cells.Read(self.cell, fn(data htmlEditorData) Option<String> { cells.CopyOption(data.pendingHtml) }) }
+
+    fn SetPendingHtml(self, value Option<String>) void { self.cell.Edit(fn(&data htmlEditorData) void capture(value) { data.pendingHtml = cells.CopyOption(value) }) }
+
+    fn MentionPopover(self) sit.Popover { cells.Read(self.cell, fn(data htmlEditorData) sit.Popover { values.Must(data.mentionPopover) }) }
+
+    fn SetMentionPopover(self, value sit.Popover) void { self.cell.Edit(fn(&data htmlEditorData) void capture(value) { data.mentionPopover = .Some(value) }) }
+
+    fn MentionList(self) sit.ListBox { cells.Read(self.cell, fn(data htmlEditorData) sit.ListBox { values.Must(data.mentionList) }) }
+
+    fn SetMentionList(self, value sit.ListBox) void { self.cell.Edit(fn(&data htmlEditorData) void capture(value) { data.mentionList = .Some(value) }) }
+
+    fn MentionQuery(self) String { cells.Read(self.cell, fn(data htmlEditorData) String { strings.Copy(data.mentionQuery) }) }
+
+    fn SetMentionQuery(self, value String) void { self.cell.Edit(fn(&data htmlEditorData) void capture(value) { data.mentionQuery = strings.Copy(value) }) }
+
+    fn Mentioning(self) bool { cells.Read(self.cell, fn(data htmlEditorData) bool { data.mentioning }) }
+
+    fn SetMentioning(self, value bool) void { self.cell.Edit(fn(&data htmlEditorData) void capture(value) { data.mentioning = value }) }
+
+    fn BodyHtml(self) String { cells.Read(self.cell, fn(data htmlEditorData) String { strings.Copy(data.bodyHtml) }) }
+
+    fn SetBodyHtml(self, value String) void {
+        if self.BodyHtml() == value return
+        self.cell.Edit(fn(&data htmlEditorData) void capture(value) { data.bodyHtml = strings.Copy(value) })
+        self.EmitNotice("body-html")
+    }
+
+    fn OnChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data htmlEditorData) cells.Signal<bool> { data.changedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitChanged(self) void { cells.Read(self.cell, fn(data htmlEditorData) cells.Signal<bool> { data.changedEvent.Clone() }).Emit(true) }
+
+    fn ForgetChanged(self, id u64) void { cells.Read(self.cell, fn(data htmlEditorData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id) }
+
+    fn OnFilesDropped(self, $handler fn(cells.List<platform.File>) void) u64 { cells.Read(self.cell, fn(data htmlEditorData) cells.Signal<cells.List<platform.File>> { data.filesDroppedEvent.Clone() }).Connect($handler) }
+
+    fn EmitFilesDropped(self, files cells.List<platform.File>) void { cells.Read(self.cell, fn(data htmlEditorData) cells.Signal<cells.List<platform.File>> { data.filesDroppedEvent.Clone() }).Emit(files) }
+
+    fn ForgetFilesDropped(self, id u64) void { cells.Read(self.cell, fn(data htmlEditorData) cells.Signal<cells.List<platform.File>> { data.filesDroppedEvent.Clone() }).Disconnect(id) }
+
+    fn OnMentionChosen(self, $handler fn(lettere.Address) void) u64 { cells.Read(self.cell, fn(data htmlEditorData) cells.Signal<lettere.Address> { data.mentionChosenEvent.Clone() }).Connect($handler) }
+
+    fn EmitMentionChosen(self, a lettere.Address) void { cells.Read(self.cell, fn(data htmlEditorData) cells.Signal<lettere.Address> { data.mentionChosenEvent.Clone() }).Emit(a) }
+
+    fn ForgetMentionChosen(self, id u64) void { cells.Read(self.cell, fn(data htmlEditorData) cells.Signal<lettere.Address> { data.mentionChosenEvent.Clone() }).Disconnect(id) }
+
+    fn OnNotice(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data htmlEditorData) cells.Signal<String> { data.noticeEvent.Clone() }).Connect($handler) }
+
+    fn EmitNotice(self, property String) void { cells.Read(self.cell, fn(data htmlEditorData) cells.Signal<String> { data.noticeEvent.Clone() }).Emit(property) }
+
+    fn ForgetNotice(self, id u64) void { cells.Read(self.cell, fn(data htmlEditorData) cells.Signal<String> { data.noticeEvent.Clone() }).Disconnect(id) }
+
+    /// Calls the handler each time this property is set.
+    fn OnNotify(self, name String, $handler fn() void) u64 {
+        const wanted = strings.Copy(name)
+        self.OnNotice(fn(property String) void capture($handler, $wanted) { if property == wanted { handler() } })
+    }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data htmlEditorData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data htmlEditorData) cells.Signal<cells.List<platform.File>> { data.filesDroppedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data htmlEditorData) cells.Signal<lettere.Address> { data.mentionChosenEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data htmlEditorData) cells.Signal<String> { data.noticeEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Dispose(self) void {
+        const popover = self.cell.Edit(fn(&data htmlEditorData) Option<sit.Popover> { replace data.mentionPopover with .None }) else { return }
+        popover.Unparent()
+    }
+
+    fn LoadEmpty(self) void {
+        self.SetReady(false)
+        self.SetBodyHtml("")
+        self.Web().LoadHtml("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>" + HtmlEditorBaseStyle() + "</style></head><body></body></html>", .Some("about:blank"))
+    }
+
+    fn Js(self, code String) void { self.Web().Run(code) }
+
+    fn SetHtml(self, html String) void {
+        if !self.Ready() {
+            self.SetPendingHtml(.Some(strings.Copy(html)))
+            return
+        }
+        self.Js("document.body.innerHTML = " + HtmlEditorJsString(html) + "; var r = document.createRange (); r.setStart (document.body, 0); r.collapse (true); var s = window.getSelection (); s.removeAllRanges (); s.addRange (r);")
+    }
+
+    fn ApplyRemoteHtml(self, html String) void {
+        if !self.Ready() {
+            self.SetPendingHtml(.Some(strings.Copy(html)))
+            return
+        }
+        self.SetBodyHtml(strings.Copy(html))
+        self.Js("(function (html) {\n  var body = document.body;\n  if (body.innerHTML === html) return;\n  var sel = window.getSelection ();\n  var caret = -1;\n  var before = body.innerText;\n  if (sel.rangeCount > 0 && body.contains (sel.anchorNode)) {\n    var r = document.createRange ();\n    r.setStart (body, 0);\n    r.setEnd (sel.anchorNode, sel.anchorOffset);\n    caret = r.toString ().length;\n  }\n  body.innerHTML = html;\n  if (caret < 0) return;\n  var after = body.innerText;\n  var same = 0;\n  while (same < before.length && same < after.length && before[same] === after[same]) same++;\n  if (caret > same) caret = Math.max (same, caret + after.length - before.length);\n  var walker = document.createTreeWalker (body, NodeFilter.SHOW_TEXT);\n  var node, left = caret;\n  while ((node = walker.nextNode ())) {\n    if (left <= node.length) {\n      var place = document.createRange ();\n      place.setStart (node, left);\n      place.collapse (true);\n      sel.removeAllRanges ();\n      sel.addRange (place);\n      return;\n    }\n    left -= node.length;\n  }\n}) (" + HtmlEditorJsString(html) + ");")
+    }
+
+    fn GetHtml(self) String { evaluateText(self.Web(), "document.body.innerHTML") }
+
+    fn WaitReady(self) void {
+        while !self.Ready() || !self.PendingHtml().IsNone() || self.Web().IsLoading() {
+            const waiting = fibers.Current()
+            const resume2 = NewSourceFunc(fn() bool capture($waiting) {
+                waiting.Resume()
+                false
+            })
+            const resume = resume2.Clone()
+            discard sit.AddTimeout(0, 16, fn() bool capture($resume) { resume.Call() })
+            fibers.Pause()
+        }
+        self.SetBodyHtml(self.GetHtml())
+    }
+
+    fn GetText(self) String { evaluateText(self.Web(), "document.body.innerText") }
+
+    fn GetBody(self, &html String, &text String) Result<bool, values.Fault> {
+        html = ""
+        text = ""
+        if !self.Ready() || !self.PendingHtml().IsNone() {
+            return .Err(values.NewFault("GLib.IOError.PENDING", i18n.TrIn("singularity-lettere", "The message editor is still loading")))
+        }
+        const found = evaluate(self.Web(), "[document.body.innerHTML, document.body.innerText]", .None) else fault { return .Err(fault) }
+        const both = jsondoc.Parse(found.Json) else problem { return .Err(values.NewFault("Json.ParserError.PARSE", problem)) }
+        const parts = both.GetArray()
+        html = parts.GetStringElement(0)
+        text = parts.GetStringElement(1)
+        .Ok(true)
+    }
+
+    fn SelectionHtml(self) String { evaluateText(self.Web(), "(function () { var s = window.getSelection (); if (!s.rangeCount) return ''; var d = document.createElement ('div'); d.appendChild (s.getRangeAt (0).cloneContents ()); return d.innerHTML; }) ()") }
+
+    fn Command(self, name String, arg Option<String>) void {
+        if !arg.IsNone() {
+            self.Web().ExecuteWith(name, cells.OrEmpty(arg))
+        } else {
+            self.Web().Execute(name)
+        }
+        self.EmitChanged()
+    }
+
+    fn InsertHtml(self, html String) void {
+        discard self.View().GrabFocus()
+        self.Web().ExecuteWith("InsertHTML", html)
+        self.EmitChanged()
+    }
+
+    fn InsertText(self, text String) void {
+        discard self.View().GrabFocus()
+        self.Web().ExecuteWith("InsertText", text)
+        self.EmitChanged()
+    }
+
+    fn SetSignature(self, html String) void {
+        self.Js("(function () { var s = document.querySelector ('.lettere-signature'); var h = " + HtmlEditorJsString(html) + "; if (s) { if (h == '') s.remove (); else s.innerHTML = h; } else if (h != '') { var d = document.createElement ('div'); d.className = 'lettere-signature'; d.innerHTML = h; var q = document.querySelector ('.lettere-quote'); if (q) document.body.insertBefore (d, q); else document.body.appendChild (d); } }) ()")
+        self.EmitChanged()
+    }
+
+    fn FocusStart(self) void {
+        discard self.View().GrabFocus()
+        self.Js("var r = document.createRange (); r.setStart (document.body, 0); r.collapse (true); var s = window.getSelection (); s.removeAllRanges (); s.addRange (r);")
+    }
+
+    fn InsertImage(self, f platform.File) void {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = platform.QueryInfo(f, true) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const info = got.Clone()
+            const data = f.LoadContents() else fault {
+                failure = .Some(fault)
+                break
+            }
+            const found = gio.ContentTypeGetMimeType(cells.Or(info.GetContentType(), "image/png"))
+            const ct = strings.Copy(found) if found != "" else "image/png"
+            self.InsertImageData(data, ct, info.GetDisplayName())
+            break
+        }
+        match failure {
+            Some(e): {
+                self.App().EmitToast(i18n.Fill1(i18n.TrIn("singularity-lettere", "Can't insert the image: %s"), e.Message), .None, NoToastAction())
+            }
+            None: {}
+        }
+    }
+
+    fn InsertImageData(self, data values.Octets, contentType String, name String) void {
+        self.InsertHtml("<img src=\"data:" + contentType + ";base64," + values.EncodeBase64(data) + "\" alt=\"" + lettere.Attr(name) + "\" data-name=\"" + lettere.Attr(name) + "\">")
+    }
+
+    fn InsertTable(self, rows i32, cols i32) void {
+        const sb = cells.NewWriterWith("<table><tbody>")
+        for r in range(0, rows, 1) {
+            sb.Append("<tr>")
+            for c in range(0, cols, 1) {
+                sb.Append("<th><br></th>" if r == 0 else "<td><br></td>")
+            }
+            sb.Append("</tr>")
+        }
+        sb.Append("</tbody></table><p><br></p>")
+        self.InsertHtml(sb.Text())
+    }
+
+    fn OnKey(self, keyval u32, code u32, stateValue u32) bool {
+        const ctrl = (stateValue & sit.ModifierTypeControlMask()) != 0
+        if self.MentionPopover().GetVisible() {
+            const sel = self.MentionList().GetSelectedRow()
+            if keyval == sit.KeyDown() {
+                const next = self.MentionList().GetRowAtIndex(0) if sel.IsNone() else self.MentionList().GetRowAtIndex(values.Must(sel).GetIndex() + 1)
+                if !next.IsNone() {
+                    self.MentionList().SelectRow(values.Must(next))
+                }
+                return true
+            }
+            if keyval == sit.KeyUp() {
+                if !sel.IsNone() && values.Must(sel).GetIndex() > 0 {
+                    self.MentionList().SelectRow(values.Must(self.MentionList().GetRowAtIndex(values.Must(sel).GetIndex() - 1)))
+                }
+                return true
+            }
+            if keyval == sit.KeyReturn() || keyval == sit.KeyKP_Enter() || keyval == sit.KeyTab() {
+                if !sel.IsNone() {
+                    self.AcceptMention(values.Must(sel))
+                    return true
+                }
+            }
+            if keyval == sit.KeyEscape() {
+                self.EndMention()
+                return true
+            }
+        }
+        if ctrl && keyval == sit.Keyv() {
+            const owner = self.Clone()
+            fibers.Start(fn() void capture($owner) {
+                owner.Paste()
+            })
+            return true
+        }
+        if ctrl {
+            if keyval == sit.Keyb() {
+                self.Command("Bold", .None)
+                return true
+            }
+            if keyval == sit.Keyi() {
+                self.Command("Italic", .None)
+                return true
+            }
+            if keyval == sit.Keyu() {
+                self.Command("Underline", .None)
+                return true
+            }
+        }
+        const ch = sit.KeyvalToUnicode(keyval)
+        if ch == 64 && !ctrl {
+            self.SetMentioning(true)
+            self.SetMentionQuery("")
+            self.EmitChanged()
+            return false
+        }
+        if self.Mentioning() {
+            if keyval == sit.KeyBackSpace() {
+                if cells.Length(self.MentionQuery()) == 0 {
+                    self.EndMention()
+                } else {
+                    self.SetMentionQuery(cells.Substring(self.MentionQuery(), 0, cells.Length(self.MentionQuery()) - 1))
+                }
+                const owner = self.Clone()
+                fibers.Start(fn() void capture($owner) {
+                    owner.RefreshMentions()
+                })
+            } else {
+                if ch != 0 && (cells.IsAlphanumeric(ch) || ch == 46 || ch == 45 || ch == 95) {
+                    self.SetMentionQuery(self.MentionQuery() + cells.CharText(ch))
+                    const owner = self.Clone()
+                    fibers.Start(fn() void capture($owner) {
+                        owner.RefreshMentions()
+                    })
+                } else {
+                    if ch != 0 || keyval == sit.KeyEscape() {
+                        self.EndMention()
+                    }
+                }
+            }
+        }
+        if ch != 0 || keyval == sit.KeyBackSpace() || keyval == sit.KeyDelete() || keyval == sit.KeyReturn() {
+            self.EmitChanged()
+        }
+        return false
+    }
+
+    fn EndMention(self) void {
+        self.SetMentioning(false)
+        self.SetMentionQuery("")
+        self.MentionPopover().Popdown()
+    }
+
+    fn RefreshMentions(self) void {
+        var c Option<sit.WidgetRef> = .None
+        while true {
+            c = self.MentionList().GetFirstChild()
+            if !(!c.IsNone()) break
+            self.MentionList().Remove(values.Must(c))
+        }
+        if cells.Length(self.MentionQuery()) < 1 {
+            self.MentionPopover().Popdown()
+            return
+        }
+        const seen = cells.TextSet()
+        const found = cells.Handles<lettere.Address>()
+        for a in self.App().Contacts().Match(self.MentionQuery(), 6).Items() {
+            if seen.Add(values.Down(a.Email())) {
+                found.Add(a.Clone())
+            }
+        }
+        for a2 in self.App().Store().Suggest(self.MentionQuery(), 6).Items() {
+            if found.Size() < 6 && seen.Add(values.Down(a2.Email())) {
+                found.Add(a2.Clone())
+            }
+        }
+        if found.Size() == 0 {
+            self.MentionPopover().Popdown()
+            return
+        }
+        self.MentionAddresses().Clear()
+        for a3 in found.Items() {
+            const row = sit.NewListBoxRow()
+            self.MentionAddresses().Add(a3.Clone())
+            const l = sit.NewLabel(a3.Name() + "  " + a3.Email() if a3.Name() != "" else a3.Email())
+            l.SetXalign(0)
+            l.SetMarginStart(6)
+            l.SetMarginEnd(6)
+            l.SetMarginTop(3)
+            l.SetMarginBottom(3)
+            row.SetChild(l)
+            self.MentionList().Append(row)
+        }
+        self.MentionList().SelectRow(values.Must(self.MentionList().GetRowAtIndex(0)))
+        const where = evaluateText(self.Web(), "(function () { var s = window.getSelection (); if (!s.rangeCount) return '0,0'; var r = s.getRangeAt (0).getBoundingClientRect (); return Math.round (r.left) + ',' + Math.round (r.bottom); }) ()")
+        const p = cells.Split(where, ",", 0)
+        if p.Size() == 2 {
+            self.MentionPopover().SetPointingTo(.Some(sit.Rectangle { X = numeric.ParseInt(p.At(0)) Y = numeric.ParseInt(p.At(1)) Width = 1 Height = 1 }))
+        }
+        self.MentionPopover().Popup()
+    }
+
+    fn AcceptMention(self, row sit.ListBoxRow) void {
+        const a = self.MentionAddresses().At(row.GetIndex())
+        const n = cells.Length(self.MentionQuery()) + 1
+        const name = a.Name() if a.Name() != "" else a.Email()
+        self.Js("(function () { var s = window.getSelection (); for (var i = 0; i < " + format.I32(n) + "; i++) s.modify ('extend', 'backward', 'character'); }) ()")
+        self.Web().ExecuteWith("InsertHTML", "<a class=\"mention\" href=\"mailto:" + lettere.Attr(a.Email()) + "\">@" + lettere.HtmlEscape(name) + "</a>&nbsp;")
+        self.EndMention()
+        self.EmitMentionChosen(a)
+        self.EmitChanged()
+    }
+
+    fn Paste(self) void {
+        const cb = self.base().GetClipboard()
+        const formats = cb.GetFormats()
+        if formats.ContainGtype(sit.ContentTypeTexture()) && !formats.ContainMimeType("text/html") {
+            const picture = fibers.Await<Option<sit.Texture>>(fn(answer fibers.Answer<Option<sit.Texture>>) void capture(cb) {
+                const given = answer.Clone()
+                cb.ReadTexture(fn(found Option<sit.Texture>) void capture($given) { given.Give(found) })
+            })
+            match picture {
+                Some(texture): {
+                    const saved = texture.SaveToPngBytes()
+                    match saved {
+                        Ok(data): {
+                            self.InsertImageData(values.OctetsOfBytes(data), "image/png", i18n.TrIn("singularity-lettere", "Pasted Image.png"))
+                            return
+                        }
+                        Err(_): {}
+                    }
+                }
+                None: {}
+            }
+        }
+        if formats.ContainGtype(sit.ContentTypeFileList()) {
+            const files = appcore.ClipboardFiles(cb)
+            if files.Size() > 0 {
+                self.EmitFilesDropped(files)
+                return
+            }
+        }
+        self.Web().Execute("Paste")
+        self.EmitChanged()
+    }
+}
+
+fn NoHtmlEditor() HtmlEditor { HtmlEditor { native = .None cell = cells.NullCell<htmlEditorData>() } }
+
+fn htmlEditorFields() htmlEditorData {
+
+    htmlEditorData {
+        web = .None
+        languages = cells.Texts()
+        mentionAddresses = cells.Handles<lettere.Address>()
+        app = NoLettereApp()
+        ready = false
+        pendingHtml = .None
+        mentionPopover = .None
+        mentionList = .None
+        mentionQuery = ""
+        mentioning = false
+        bodyHtml = ""
+        changedEvent = cells.NewSignal<bool>()
+        filesDroppedEvent = cells.NewSignal<cells.List<platform.File>>()
+        mentionChosenEvent = cells.NewSignal<lettere.Address>()
+        noticeEvent = cells.NewSignal<String>()
+    }
+}
+
+fn freshHtmlEditor() HtmlEditor {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    HtmlEditor { native = .Some(base) cell = cells.NewCell(htmlEditorFields()) }
+}
+
+fn NewHtmlEditor(app LettereApp) HtmlEditor {
+    const made = freshHtmlEditor()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.SetApp(app.Clone())
+    const ws = webview.NewWebSettings()
+    setFlags(ws, cells.TextsOf(["enable-javascript", "javascript-can-access-clipboard"]), true)
+    setFlags(ws, cells.TextsOf(["enable-javascript-markup", "enable-developer-extras", "enable-html5-database", "enable-html5-local-storage", "enable-page-cache", "enable-webgl", "enable-media", "allow-modal-dialogs", "javascript-can-open-windows-automatically"]), false)
+    ws.SetText("default-charset", "utf-8")
+    const content = webview.NewWebContent()
+    const top = webview.WebContentTarget { AllFrames = false World = "" Allowed = col.NewVec<String>() Blocked = col.NewVec<String>() }
+    const editing = made.Clone()
+    discard content.OnMessage("edited", "", fn(_message webview.WebMessage) void capture($editing) { editing.EmitChanged() })
+    discard content.AddScript("document.addEventListener ('input', function () { window.webkit.messageHandlers.edited.postMessage (''); }, true);", webview.WebScriptTime.DocumentEnd, top)
+    const mirroring = made.Clone()
+    discard content.OnMessage("body", "", fn(message webview.WebMessage) void capture($mirroring) { mirroring.SetBodyHtml(message.Value.Text) })
+    discard content.AddScript("new MutationObserver (function () { window.webkit.messageHandlers.body.postMessage (document.body.innerHTML); }).observe (document.body, { childList: true, subtree: true, characterData: true, attributes: true });", webview.WebScriptTime.DocumentEnd, top)
+    var options = webview.NewWebViewOptions()
+    options.Session = webview.NewEphemeralWebSession()
+    options.Settings = ws
+    options.Content = content
+    made.SetWeb(webview.NewWebViewWith(options))
+    made.Web().SetEditable(true)
+    made.View().SetVexpand(true)
+    made.View().SetHexpand(true)
+    made.View().UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.TrIn("singularity-lettere", "Message")))
+    const langs = made.Languages()
+    for l in values.LanguageNames().Items() {
+        if strings.Contains(l, ".") || strings.Contains(l, "@") || l == "C" || l == "POSIX" continue
+        langs.Add(strings.Copy(l))
+        if langs.Size() >= 2 break
+    }
+    if langs.Size() == 0 {
+        langs.Add("en_US")
+    }
+    made.SetSpellChecking(app.Settings().GetBoolean("spell-check"))
+    const loading = made.Clone()
+    discard made.Web().OnLoad(fn(event webview.WebLoadEvent) void capture($loading) {
+        if event != webview.WebLoadEvent.Finished return
+        loading.SetReady(true)
+        match loading.PendingHtml() {
+            Some(h): {
+                loading.SetPendingHtml(.None)
+                loading.SetHtml(h)
+            }
+            None: {}
+        }
+    })
+    discard made.Web().OnPolicy(fn(request webview.WebPolicyRequest) webview.WebPolicy {
+        if request.Kind == webview.WebPolicyKind.Response return .Undecided
+        if request.Navigation.Uri == "about:blank" return .Use
+        .Ignore
+    })
+    discard made.Web().OnContextMenu(fn(&menu webview.WebContextMenu) bool {
+        var at = 0
+        while at < menu.Len(0) {
+            if editorKeeps(menu.Action(0, at)) { at += 1 } else { menu.Remove(0, at) }
+        }
+        true
+    })
+    const keys = sit.NewEventControllerKey()
+    keys.SetPropagationPhase(sit.PropagationPhase.Capture)
+    const owner = made.Clone()
+    discard keys.OnKeyPressed(fn(value1 u32, value2 u32, value3 u32) bool capture($owner) { owner.OnKey(value1, value2, value3) })
+    made.View().AddController(keys)
+    const drop = sit.NewDropTarget(sit.ContentTypeFileList(), sit.DragActionCopy())
+    const owner2 = made.Clone()
+    discard drop.OnDrop(fn(v sit.ContentValue, x f64, y f64) bool capture($owner2) {
+        owner2.EmitFilesDropped(appcore.FilesOf(v))
+        return true
+    })
+    made.View().AddController(drop)
+    made.base().Append(made.View())
+    made.SetMentionList(sit.NewListBox())
+    made.MentionList().SetSelectionMode(sit.SelectionMode.Browse)
+    made.MentionList().AddCssClass("navigation-sidebar")
+    const owner3 = made.Clone()
+    discard made.MentionList().OnRowActivated(fn(row sit.ListBoxRow) void capture($owner3) {
+        owner3.AcceptMention(row)
+    })
+    made.SetMentionPopover(sit.NewPopover())
+    made.MentionPopover().SetHasArrow(false)
+    made.MentionPopover().SetAutohide(false)
+    made.MentionPopover().SetCanFocus(false)
+    made.MentionPopover().SetChild(made.MentionList())
+    made.MentionPopover().SetParent(made.View())
+    const mapped = values.NewFlagVar(false)
+    const showing = made.Clone()
+    discard made.View().OnMap(fn() void capture($mapped, $showing) {
+        if mapped.Get() return
+        mapped.Set(true)
+        showing.LoadEmpty()
+    })
+    made
+}
+
+fn editorKeeps(entry webview.WebMenuAction) bool {
+    match entry {
+        SpellingGuess: true
+        IgnoreSpelling: true
+        LearnSpelling: true
+        Cut: true
+        Copy: true
+        Paste: true
+        NoGuesses: true
+        _: false
+    }
+}
+
+fn HtmlEditorBaseStyle() String { "body{font-family:sans-serif;font-size:15px;line-height:1.45;margin:14px 16px;min-height:300px;outline:none;word-wrap:break-word;}blockquote{margin:0 0 0 8px;padding-left:10px;border-left:3px solid #c9c9cf;color:#55555c;}table{border-collapse:collapse;}td,th{border:1px solid #b0b0b8;padding:4px 8px;min-width:40px;}img{max-width:100%;}.lettere-signature{color:#555;}a.mention{background:#e8f0fd;border-radius:4px;padding:0 2px;text-decoration:none;}" }
+
+fn HtmlEditorJsString(s String) String {
+    const sb = cells.NewWriterWith("\"")
+    var c u32 = 0
+    var i = 0
+    while cells.NextChar(s, &i, &c) {
+        if c == 92 {
+            sb.Append("\\\\")
+        }
+        if c == 34 {
+            sb.Append("\\\"")
+        }
+        if c == 10 {
+            sb.Append("\\n")
+        }
+        if c == 13 {
+            sb.Append("\\r")
+        }
+        if c == 9 {
+            sb.Append("\\t")
+        }
+        if c == 60 {
+            sb.Append("\\u003c")
+        }
+        if c == 0x2028 {
+            sb.Append("\\u2028")
+        }
+        if c == 0x2029 {
+            sb.Append("\\u2029")
+        }
+        if c != 92 && c != 34 && c != 10 && c != 13 && c != 9 && c != 60 && c != 0x2028 && c != 0x2029 {
+            sb.AppendChar(c)
+        }
+    }
+    sb.Append("\"")
+    return sb.Text()
+}
+
+fn HtmlEditorExtractImages(html String, &outHtml String, images cells.List<lettere.OutgoingAttachment>, domain String) void {
+    const sb = cells.NewWriter()
+    var pos = 0
+    var n = 0
+    while true {
+        const at = cells.IndexOf(html, "src=\"data:", pos)
+        if at < 0 break
+        const start = at + 5
+        const end = cells.IndexOfChar(html, 34, start)
+        if end < 0 break
+        const uri = cells.Substring(html, start, end - start)
+        const semi = cells.IndexOf(uri, ";base64,", 0)
+        if semi < 0 {
+            sb.Append(cells.Substring(html, pos, end - pos))
+            pos = end
+            continue
+        }
+        const ct = cells.Substring(uri, 5, semi - 5)
+        const data = values.DecodeBase64(cells.Substring(uri, semi + 8, -1))
+        n += 1
+        const cid = "img" + format.I32(n) + "." + cells.Substring(values.NewUuid(), 0, 8) + "@" + domain
+        const ext = cells.Substring(ct, cells.IndexOfChar(ct, 47, 0) + 1, -1) if strings.Contains(ct, "/") else "png"
+        const att = lettere.NewOutgoingAttachment("image" + format.I32(n) + "." + ext, ct, data.Copy())
+        att.SetContentId(strings.Copy(cid))
+        images.Add(att.Clone())
+        sb.Append(cells.Substring(html, pos, start - pos))
+        sb.Append("cid:" + cid)
+        pos = end
+    }
+    sb.Append(cells.Substring(html, pos, -1))
+    outHtml = sb.Text()
+}
+
+fn HtmlEditorInlineImagesBack(html String, parts cells.Map<String, lettere.Attachment>) String {
+    return lettere.InlineCids(html, parts)
+}
+
+fn HtmlEditorWrapDocument(body String) String {
+    return "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>" + values.Replaced(HtmlEditorBaseStyle(), "min-height:300px;", "") + "</style></head><body>" + body + "</body></html>"
+}

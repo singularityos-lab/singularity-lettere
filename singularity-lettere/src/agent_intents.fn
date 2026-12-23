@@ -1,0 +1,555 @@
+package main
+
+import sinty
+import sinty.fibers
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import lettere
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+struct lettereIntentsData {
+    made bool
+}
+
+struct LettereIntents implements cells.Handle<LettereIntents> {
+    cell cells.Cell<lettereIntentsData>
+
+    fn Clone(self) LettereIntents { LettereIntents { cell = self.cell.Clone() } }
+
+    fn Same(self, other LettereIntents) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+}
+
+fn NoLettereIntents() LettereIntents { LettereIntents { cell = cells.NullCell<lettereIntentsData>() } }
+
+fn lettereIntentsFields() lettereIntentsData {
+
+    lettereIntentsData {
+        made = true
+    }
+}
+
+fn freshLettereIntents() LettereIntents {
+
+    LettereIntents { cell = cells.NewCell(lettereIntentsFields()) }
+}
+
+fn NewLettereIntents() LettereIntents {
+    const made = freshLettereIntents()
+    made
+}
+
+fn LettereIntentsText(args jsondoc.Object, key String) String {
+    return args.GetStringMember(key) if args.HasMember(key) else ""
+}
+
+fn LettereIntentsMsgNode(m lettere.MessageInfo, full bool) jsondoc.Node {
+    const b = jsondoc.NewBuilder()
+    b.BeginObject()
+    b.SetMemberName("id")
+    b.AddIntValue(m.IdValue())
+    b.SetMemberName("account")
+    b.AddStringValue(m.Account())
+    b.SetMemberName("folder")
+    b.AddIntValue(m.Folder())
+    b.SetMemberName("subject")
+    b.AddStringValue(m.Subject())
+    b.SetMemberName("from")
+    b.AddStringValue(m.SenderName() + " <" + m.SenderEmail() + ">" if m.SenderName() != "" else m.SenderEmail())
+    b.SetMemberName("date")
+    b.AddStringValue(platform.DateTimeFromUnixLocal(m.Date()).FormatIso8601())
+    b.SetMemberName("unread")
+    b.AddBooleanValue((m.Flags() & 1) == 0)
+    b.SetMemberName("flagged")
+    b.AddBooleanValue((m.Flags() & 2) != 0)
+    b.SetMemberName("attachments")
+    b.AddBooleanValue(m.HasAttachment())
+    if full {
+        b.SetMemberName("to")
+        b.AddStringValue(m.ToList())
+        b.SetMemberName("cc")
+        b.AddStringValue(m.CcList())
+    } else {
+        b.SetMemberName("preview")
+        b.AddStringValue(m.Preview())
+    }
+    b.EndObject()
+    return b.GetRoot()
+}
+
+fn LettereIntentsIdList(args jsondoc.Object) Result<cells.List<i64>, values.Fault> {
+    if !args.HasMember("ids") {
+        return .Err(values.NewFault("GLib.IOError.INVALID_ARGUMENT", "ids is required"))
+    }
+    const arr = args.GetArrayMember("ids")
+    const outIds = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+    var i u32 = 0
+    while i < arr.GetLength() {
+        outIds.Add(arr.GetIntElement(i))
+        i = values.AddU32(i, 1)
+    }
+    return .Ok(outIds)
+}
+
+fn LettereIntentsResolveFolder(app LettereApp, args jsondoc.Object, key String) lettere.Folder {
+    if args.HasMember(key) && args.GetMember(key).GetValueKind() == jsondoc.ValueKind.Int return app.Store().Folder(args.GetIntMember(key))
+    const role = LettereIntentsText(args, key) if LettereIntentsText(args, key) != "" else "inbox"
+    for a in app.Accounts().Accounts().Items() {
+        if LettereIntentsText(args, "account") != "" && a.IdValue() != LettereIntentsText(args, "account") continue
+        const f = app.Store().FolderByRole(a.IdValue(), role)
+        if !f.IsNull() return f.Clone()
+    }
+    return lettere.NoFolder()
+}
+
+fn LettereIntentsDone(n jsondoc.Node, ok bool) jsondoc.Node {
+    n.GetObject().SetBooleanMember("verified", ok)
+    return n.Clone()
+}
+
+fn LettereIntentsTrashAll(app LettereApp, byAccount cells.Map<String, cells.List<lettere.MessageInfo>>) Result<jsondoc.Node, values.Fault> {
+    var moved = 0
+    var total = 0
+    const b = jsondoc.NewBuilder()
+    b.BeginObject()
+    b.SetMemberName("folders")
+    b.BeginArray()
+    for key in byAccount.Keys().Items() {
+        const entry = byAccount.At(key)
+        const sync = values.ValueOr<lettere.AccountSync>(app.Syncs().Get(key), lettere.NoAccountSync())
+        var trash = app.Store().FolderByRole(key, "trash")
+        if trash.IsNull() {
+            trash = sync.EnsureFolder("trash", i18n.TrIn("singularity-lettere", "Trash"))
+        }
+        if trash.IsNull() {
+            return .Err(values.NewFault("GLib.IOError.NOT_FOUND", "the account " + key + " has no Trash folder"))
+        }
+        const keys = cells.TextSet()
+        for m in entry.Items() {
+            discard keys.Add(m.Subject() + "|" + m.MessageId())
+        }
+        total += entry.Size()
+        sync.Move(entry, trash)
+        const tids = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+        tids.Add(trash.IdValue())
+        for m2 in app.Store().List(tids, false, cells.NullList<i64>(), 5000, lettere.NoListOptions()).Items() {
+            if keys.Has(m2.Subject() + "|" + m2.MessageId()) {
+                moved += 1
+            }
+        }
+        b.AddStringValue(trash.Path())
+    }
+    b.EndArray()
+    b.SetMemberName("requested")
+    b.AddIntValue(i64.From(total))
+    b.SetMemberName("in_trash")
+    b.AddIntValue(i64.From(moved))
+    b.EndObject()
+    return .Ok(LettereIntentsDone(b.GetRoot(), moved >= total))
+}
+
+fn LettereIntentsInstall(app LettereApp) void {
+    addIntent(app, "mail_folders", "List the mail accounts and their folders with id, path, role, unread and total counts.",
+        "{\"type\":\"object\",\"properties\":{}}", sinty.IntentRisk.Read, fn(app LettereApp, args jsondoc.Object) Result<jsondoc.Node, values.Fault> { intentFolders(app, args) })
+    addIntent(app, "mail_list", "List the newest messages of a folder (a folder id from mail_folders, or a role such as inbox, sent, archive), newest first.",
+        "{\"type\":\"object\",\"properties\":{\"folder\":{},\"account\":{\"type\":\"string\"},\"limit\":{\"type\":\"integer\"},\"unread_only\":{\"type\":\"boolean\"}}}", sinty.IntentRisk.Read, fn(app LettereApp, args jsondoc.Object) Result<jsondoc.Node, values.Fault> { intentList(app, args) })
+    addIntent(app, "mail_read", "Read one message: headers, text and attachment names.",
+        "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"}},\"required\":[\"id\"]}", sinty.IntentRisk.Read, fn(app LettereApp, args jsondoc.Object) Result<jsondoc.Node, values.Fault> { intentRead(app, args) })
+    addIntent(app, "mail_search", "Search every downloaded message by words, sender or subject.",
+        "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"},\"limit\":{\"type\":\"integer\"}},\"required\":[\"query\"]}", sinty.IntentRisk.Read, fn(app LettereApp, args jsondoc.Object) Result<jsondoc.Node, values.Fault> { intentSearch(app, args) })
+    addIntent(app, "mail_senders", "Summarise a folder: who writes most, by sender and by domain, with counts, unread counts and the message ids, so a whole folder can be read without listing every message.",
+        "{\"type\":\"object\",\"properties\":{\"folder\":{},\"account\":{\"type\":\"string\"},\"scan\":{\"type\":\"integer\"}}}", sinty.IntentRisk.Read, fn(app LettereApp, args jsondoc.Object) Result<jsondoc.Node, values.Fault> { intentSenders(app, args) })
+    addIntent(app, "mail_folder_create", "Create a folder in an account, optionally inside another folder (parent id). Answers with the new folder id.",
+        "{\"type\":\"object\",\"properties\":{\"account\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"},\"parent\":{\"type\":\"integer\"}},\"required\":[\"name\"]}", sinty.IntentRisk.Undoable, fn(app LettereApp, args jsondoc.Object) Result<jsondoc.Node, values.Fault> { intentFolderCreate(app, args) })
+    addIntent(app, "mail_move", "Move messages by id into a folder (folder id). Moving is undone by moving them back.",
+        "{\"type\":\"object\",\"properties\":{\"ids\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"}},\"folder\":{\"type\":\"integer\"}},\"required\":[\"ids\",\"folder\"]}", sinty.IntentRisk.Undoable, fn(app LettereApp, args jsondoc.Object) Result<jsondoc.Node, values.Fault> { intentMove(app, args) })
+    addIntent(app, "mail_delete", "Move messages by id to the Trash of their account. Undo by moving them back with mail_move.",
+        "{\"type\":\"object\",\"properties\":{\"ids\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"}}},\"required\":[\"ids\"]}", sinty.IntentRisk.Undoable, fn(app LettereApp, args jsondoc.Object) Result<jsondoc.Node, values.Fault> { intentDelete(app, args) })
+    addIntent(app, "mail_rule_create", "Create a mail rule. conditions are {field, op, value} with field from, to, cc, recipients, subject, body, list-id, has-attachment, importance, size-larger, size-smaller or all, and op contains, not-contains, is, starts, ends or regex. actions are {kind, value} with kind move, copy (value is a folder id or path), read, unread, flag, category, delete, junk, archive, forward or redirect (value is an address). It runs on new mail; run_now applies it to the inbox at once.",
+        "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"account\":{\"type\":\"string\"},\"match_all\":{\"type\":\"boolean\"},\"stop\":{\"type\":\"boolean\"},\"conditions\":{\"type\":\"array\",\"items\":{\"type\":\"object\"}},\"actions\":{\"type\":\"array\",\"items\":{\"type\":\"object\"}},\"run_now\":{\"type\":\"boolean\"}},\"required\":[\"name\",\"conditions\",\"actions\"]}", sinty.IntentRisk.Undoable, fn(app LettereApp, args jsondoc.Object) Result<jsondoc.Node, values.Fault> { intentRuleCreate(app, args) })
+    addIntent(app, "mail_flag", "Mark messages by id as read or unread (flag seen) or flagged for follow-up (flag flagged).",
+        "{\"type\":\"object\",\"properties\":{\"ids\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"}},\"flag\":{\"type\":\"string\",\"enum\":[\"seen\",\"flagged\"]},\"on\":{\"type\":\"boolean\"}},\"required\":[\"ids\",\"flag\"]}", sinty.IntentRisk.Undoable, fn(app LettereApp, args jsondoc.Object) Result<jsondoc.Node, values.Fault> { intentFlag(app, args) })
+    addIntent(app, "mail_prepare", "Prepare a message without sending it. The person reads it, edits it if needed and sends it from the card shown with the answer.",
+        "{\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\"},\"cc\":{\"type\":\"string\"},\"subject\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"},\"account\":{\"type\":\"string\"}},\"required\":[\"to\"]}", sinty.IntentRisk.Read, fn(app LettereApp, args jsondoc.Object) Result<jsondoc.Node, values.Fault> { intentPrepare(app, args) })
+}
+
+/// Adds an intent whose work may wait; the answer goes out when the work returns.
+fn addIntent(app LettereApp, name String, description String, schema String, risk sinty.IntentRisk, $work fn(LettereApp, jsondoc.Object) Result<jsondoc.Node, values.Fault>) void {
+    const app2 = app.Weak()
+    const held = cells.NewCell<intentWork>(intentWork { run = work })
+    const host = sinty.AppHost { Application = app.base() }
+    host.AddIntent(name, description, schema, risk, fn(call sinty.AgentCall) void capture($app2, $held) {
+        const kept = sinty.KeepAgentCall(call)
+        const app3 = app2.Get()
+        const held2 = held.Clone()
+        fibers.Start(fn() void capture($kept, $app3, $held2) {
+            const args = decodeShared(kept.Arguments)
+            const outcome = held2.With(fn(work intentWork) Result<jsondoc.Node, values.Fault> capture(app3, args) { callIntent(work.run, app3, args) })
+            match outcome {
+                Ok(node): { sinty.ReplyIntent(kept, nodeText(node)) }
+                Err(fault): { sinty.FailIntent(kept, intentFailure(fault), fault.Message) }
+            }
+        })
+    })
+}
+
+struct intentWork {
+    run fn(LettereApp, jsondoc.Object) Result<jsondoc.Node, values.Fault>
+}
+
+fn callIntent(run fn(LettereApp, jsondoc.Object) Result<jsondoc.Node, values.Fault>, app LettereApp, args jsondoc.Object) Result<jsondoc.Node, values.Fault> { run(app, args) }
+
+fn intentFailure(fault values.Fault) sinty.IntentFailure {
+    if strings.EndsWith(fault.Code, ".NOT_FOUND") return .NotFound
+    if strings.EndsWith(fault.Code, ".INVALID_ARGUMENT") return .InvalidArgument
+    if strings.EndsWith(fault.Code, ".NOT_CONNECTED") return .NotSupported
+    .Failed
+}
+
+fn nodeText(node jsondoc.Node) String {
+    const generator = jsondoc.NewGenerator()
+    generator.SetRoot(node)
+    generator.ToData()
+}
+
+fn missing(message String) values.Fault { values.NewFault("GLib.IOError.NOT_FOUND", message) }
+
+fn invalid(message String) values.Fault { values.NewFault("GLib.IOError.INVALID_ARGUMENT", message) }
+
+fn clamped(value i64, low i64, high i64) i32 {
+    const inside = low if value < low else (high if value > high else value)
+    values.IntOfI64(inside)
+}
+
+fn writeWord(b jsondoc.Builder, name String, value String) void {
+    b.SetMemberName(name)
+    b.AddStringValue(value)
+}
+
+fn writeCount(b jsondoc.Builder, name String, value i64) void {
+    b.SetMemberName(name)
+    b.AddIntValue(value)
+}
+
+fn oneLong(value i64) cells.List<i64> {
+    const list = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+    list.Add(value)
+    list
+}
+
+fn intentFolders(app LettereApp, args jsondoc.Object) Result<jsondoc.Node, values.Fault> {
+    discard args
+    const b = jsondoc.NewBuilder()
+    b.BeginArray()
+    for a in app.Accounts().Accounts().Items() {
+        b.BeginObject()
+        writeWord(b, "account", a.IdValue())
+        writeWord(b, "address", a.Address().ToString())
+        b.SetMemberName("folders")
+        b.BeginArray()
+        for f in app.Store().Folders(a.IdValue()).Items() {
+            app.Store().CountFolder(f)
+            b.BeginObject()
+            writeCount(b, "id", f.IdValue())
+            writeWord(b, "path", f.Path())
+            writeWord(b, "name", f.Name())
+            writeWord(b, "role", f.Role())
+            writeCount(b, "unread", i64.From(f.Unread()))
+            writeCount(b, "total", i64.From(f.Total()))
+            b.EndObject()
+        }
+        b.EndArray()
+        b.EndObject()
+    }
+    b.EndArray()
+    .Ok(b.GetRoot())
+}
+
+fn intentList(app LettereApp, args jsondoc.Object) Result<jsondoc.Node, values.Fault> {
+    const f = LettereIntentsResolveFolder(app, args, "folder")
+    if f.IsNull() return .Err(missing("no such folder; list them with mail_folders"))
+    const limit = clamped(args.GetIntMember("limit"), 1, 500) if args.HasMember("limit") else 50
+    const opts = lettere.NewListOptions()
+    opts.SetLimit(limit)
+    if args.HasMember("unread_only") && args.GetBooleanMember("unread_only") { opts.SetFilter(lettere.ListFilterFromId("unread")) }
+    const arr = jsondoc.NewArray()
+    for m in app.Store().List(oneLong(f.IdValue()), false, cells.NullList<i64>(), limit, opts).Items() { arr.AddElement(LettereIntentsMsgNode(m, false)) }
+    const b = jsondoc.NewBuilder()
+    b.BeginObject()
+    writeWord(b, "folder", f.Path())
+    b.EndObject()
+    const n = b.GetRoot()
+    n.GetObject().SetArrayMember("messages", arr)
+    .Ok(n)
+}
+
+fn intentRead(app LettereApp, args jsondoc.Object) Result<jsondoc.Node, values.Fault> {
+    const m = app.Store().Message(args.GetIntMember("id"))
+    if m.IsNull() return .Err(missing("no message " + format.I64(args.GetIntMember("id"))))
+    const n = LettereIntentsMsgNode(m, true)
+    const raw = app.Store().Body(m.IdValue())
+    if raw.IsNull() {
+        n.GetObject().SetStringMember("text", m.Preview())
+        n.GetObject().SetBooleanMember("downloaded", false)
+        return .Ok(n)
+    }
+    const mime = lettere.NewMimeMessage(raw)
+    var body = mime.BodyText()
+    if cells.Length(body) > 20000 { body = values.ValidText(cells.Substring(body, 0, 20000)) }
+    n.GetObject().SetStringMember("text", body)
+    const att = jsondoc.NewArray()
+    for a in mime.Attachments().Items() { att.AddStringElement(a.Filename()) }
+    n.GetObject().SetArrayMember("attachment_names", att)
+    .Ok(n)
+}
+
+fn intentSearch(app LettereApp, args jsondoc.Object) Result<jsondoc.Node, values.Fault> {
+    const limit = clamped(args.GetIntMember("limit"), 1, 200) if args.HasMember("limit") else 30
+    const hits = app.Store().Search(LettereIntentsText(args, "query"))
+    const list = cells.Handles<lettere.MessageInfo>()
+    for id in hits.Items() {
+        const m = app.Store().Message(id)
+        if !m.IsNull() { list.Add(m.Clone()) }
+    }
+    list.Sort(fn(a lettere.MessageInfo, b lettere.MessageInfo) i32 { -1 if a.Date() > b.Date() else (1 if a.Date() < b.Date() else 0) })
+    const arr = jsondoc.NewArray()
+    var i = 0
+    while i < list.Size() && i < limit {
+        arr.AddElement(LettereIntentsMsgNode(list.At(i), false))
+        i += 1
+    }
+    const b = jsondoc.NewBuilder()
+    b.BeginObject()
+    writeCount(b, "found", i64.From(hits.Size()))
+    b.EndObject()
+    const n = b.GetRoot()
+    n.GetObject().SetArrayMember("messages", arr)
+    .Ok(n)
+}
+
+fn intentSenders(app LettereApp, args jsondoc.Object) Result<jsondoc.Node, values.Fault> {
+    const f = LettereIntentsResolveFolder(app, args, "folder")
+    if f.IsNull() return .Err(missing("no such folder; list them with mail_folders"))
+    const scan = clamped(args.GetIntMember("scan"), 50, 5000) if args.HasMember("scan") else 1500
+    const opts = lettere.NewListOptions()
+    opts.SetLimit(scan)
+    const bySender = cells.TextMap<cells.List<lettere.MessageInfo>>(fn(value cells.List<lettere.MessageInfo>) cells.List<lettere.MessageInfo> { value.Clone() })
+    const byDomain = cells.TextMap<i32>(fn(value i32) i32 { value })
+    var total = 0
+    for m in app.Store().List(oneLong(f.IdValue()), false, cells.NullList<i64>(), scan, opts).Items() {
+        total += 1
+        const key = values.Down(m.SenderEmail())
+        if !bySender.Has(key) { bySender.Set(strings.Copy(key), cells.Handles<lettere.MessageInfo>()) }
+        bySender.At(key).Add(m.Clone())
+        const at = cells.IndexOf(key, "@", 0)
+        const dom = cells.Substring(key, at + 1, -1) if at >= 0 else strings.Copy(key)
+        const before = byDomain.At(dom) if byDomain.Has(dom) else 0
+        byDomain.Set(strings.Copy(dom), before + 1)
+    }
+    const senders = bySender.Keys().Copy()
+    const counted = bySender.Clone()
+    senders.Sort(fn(a String, b String) i32 capture($counted) { counted.At(b).Size() - counted.At(a).Size() })
+    const b = jsondoc.NewBuilder()
+    b.BeginObject()
+    writeWord(b, "folder", f.Path())
+    writeCount(b, "scanned", i64.From(total))
+    b.SetMemberName("senders")
+    b.BeginArray()
+    var i = 0
+    while i < senders.Size() && i < 80 {
+        const list = bySender.At(senders.At(i))
+        var unread = 0
+        for m in list.Items() { if (m.Flags() & 1) == 0 { unread += 1 } }
+        b.BeginObject()
+        writeWord(b, "sender", senders.At(i))
+        writeWord(b, "name", list.At(0).SenderName())
+        writeCount(b, "count", i64.From(list.Size()))
+        writeCount(b, "unread", i64.From(unread))
+        writeWord(b, "example_subject", list.At(0).Subject())
+        b.SetMemberName("ids")
+        b.BeginArray()
+        for m2 in list.Items() { b.AddIntValue(m2.IdValue()) }
+        b.EndArray()
+        b.EndObject()
+        i += 1
+    }
+    b.EndArray()
+    const domains = byDomain.Keys().Copy()
+    const tally = byDomain.Clone()
+    domains.Sort(fn(a String, c String) i32 capture($tally) { tally.At(c) - tally.At(a) })
+    b.SetMemberName("domains")
+    b.BeginObject()
+    var d = 0
+    while d < domains.Size() && d < 40 {
+        writeCount(b, domains.At(d), i64.From(byDomain.At(domains.At(d))))
+        d += 1
+    }
+    b.EndObject()
+    b.EndObject()
+    .Ok(b.GetRoot())
+}
+
+fn intentFolderCreate(app LettereApp, args jsondoc.Object) Result<jsondoc.Node, values.Fault> {
+    var acc = LettereIntentsText(args, "account")
+    if acc == "" && app.Accounts().Accounts().Size() > 0 { acc = app.Accounts().Accounts().At(0).IdValue() }
+    if !app.Syncs().Has(acc) return .Err(missing("no account " + acc))
+    const parent = app.Store().Folder(args.GetIntMember("parent")) if args.HasMember("parent") else lettere.NoFolder()
+    const f = app.Syncs().At(acc).CreateFolder(LettereIntentsText(args, "name"), parent) else fault { return .Err(fault) }
+    if f.IsNull() return .Err(values.NewFault("GLib.IOError.FAILED", "the server did not create the folder"))
+    const b = jsondoc.NewBuilder()
+    b.BeginObject()
+    writeCount(b, "id", f.IdValue())
+    writeWord(b, "path", f.Path())
+    b.EndObject()
+    .Ok(LettereIntentsDone(b.GetRoot(), !app.Store().Folder(f.IdValue()).IsNull()))
+}
+
+fn intentMove(app LettereApp, args jsondoc.Object) Result<jsondoc.Node, values.Fault> {
+    const ids = LettereIntentsIdList(args) else fault { return .Err(fault) }
+    const dest = app.Store().Folder(args.GetIntMember("folder"))
+    if dest.IsNull() return .Err(missing("no folder " + format.I64(args.GetIntMember("folder"))))
+    if !app.Syncs().Has(dest.Account()) return .Err(missing("the account of that folder is not running"))
+    const list = cells.Handles<lettere.MessageInfo>()
+    for id in ids.Items() {
+        const m = app.Store().Message(id)
+        if !m.IsNull() && m.Account() == dest.Account() { list.Add(m.Clone()) }
+    }
+    if list.Size() == 0 return .Err(missing("none of these messages belongs to the account of that folder"))
+    const subjects = cells.TextSet()
+    for m2 in list.Items() { discard subjects.Add(m2.Subject() + "|" + m2.MessageId()) }
+    app.Syncs().At(dest.Account()).Move(list, dest)
+    var there = 0
+    for m3 in app.Store().List(oneLong(dest.IdValue()), false, cells.NullList<i64>(), 5000, lettere.NoListOptions()).Items() {
+        if subjects.Has(m3.Subject() + "|" + m3.MessageId()) { there += 1 }
+    }
+    const b = jsondoc.NewBuilder()
+    b.BeginObject()
+    writeCount(b, "requested", i64.From(list.Size()))
+    writeCount(b, "in_folder", i64.From(there))
+    writeWord(b, "folder", dest.Path())
+    b.EndObject()
+    .Ok(LettereIntentsDone(b.GetRoot(), there >= list.Size()))
+}
+
+fn intentDelete(app LettereApp, args jsondoc.Object) Result<jsondoc.Node, values.Fault> {
+    const byAccount = messagesByAccount()
+    const ids = LettereIntentsIdList(args) else fault { return .Err(fault) }
+    for id in ids.Items() {
+        const m = app.Store().Message(id)
+        if m.IsNull() return .Err(missing("no message " + format.I64(id)))
+        if !app.Syncs().Has(m.Account()) return .Err(missing("the account of message " + format.I64(id) + " is not running"))
+        if !byAccount.Has(m.Account()) { byAccount.Set(m.Account(), cells.Handles<lettere.MessageInfo>()) }
+        byAccount.At(m.Account()).Add(m.Clone())
+    }
+    LettereIntentsTrashAll(app, byAccount)
+}
+
+fn messagesByAccount() cells.Map<String, cells.List<lettere.MessageInfo>> {
+    cells.TextMap<cells.List<lettere.MessageInfo>>(fn(value cells.List<lettere.MessageInfo>) cells.List<lettere.MessageInfo> { value.Clone() })
+}
+
+fn intentRuleCreate(app LettereApp, args jsondoc.Object) Result<jsondoc.Node, values.Fault> {
+    const fields = cells.TextsOf(["from", "to", "cc", "recipients", "subject", "body", "list-id", "has-attachment", "importance", "size-larger", "size-smaller", "all"])
+    const ops = cells.TextsOf(["contains", "not-contains", "is", "starts", "ends", "regex"])
+    const kinds = cells.TextsOf(["move", "copy", "read", "unread", "flag", "category", "delete", "junk", "archive", "forward", "redirect", "pin"])
+    const rule = lettere.NewRule()
+    rule.SetName(LettereIntentsText(args, "name"))
+    rule.SetAccount(LettereIntentsText(args, "account"))
+    rule.SetMatchAll(!args.HasMember("match_all") || args.GetBooleanMember("match_all"))
+    rule.SetStop(args.HasMember("stop") && args.GetBooleanMember("stop"))
+    for node in args.GetArrayMember("conditions").GetElements().Items() {
+        const c = node.GetObject()
+        const field = LettereIntentsText(c, "field")
+        const op = LettereIntentsText(c, "op") if LettereIntentsText(c, "op") != "" else "contains"
+        if !fields.Contains(field) return .Err(invalid("unknown condition field " + field))
+        if !ops.Contains(op) return .Err(invalid("unknown condition op " + op))
+        rule.Conditions().Add(lettere.NewRuleCondition(field, op, LettereIntentsText(c, "value")))
+    }
+    for node2 in args.GetArrayMember("actions").GetElements().Items() {
+        const a = node2.GetObject()
+        const kind = LettereIntentsText(a, "kind")
+        if !kinds.Contains(kind) return .Err(invalid("unknown action " + kind))
+        var value = ""
+        if a.HasMember("value") {
+            const v = a.GetMember("value")
+            if v.GetValueKind() == jsondoc.ValueKind.Int {
+                const f = app.Store().Folder(v.GetInt())
+                if f.IsNull() return .Err(missing("no folder " + format.I64(v.GetInt())))
+                value = f.Path()
+                if rule.Account() == "" { rule.SetAccount(f.Account()) }
+            } else {
+                value = cells.OrEmpty(v.GetString())
+            }
+        }
+        if (kind == "move" || kind == "copy" || kind == "forward" || kind == "redirect") && value == "" return .Err(invalid(kind + " needs a value"))
+        rule.Actions().Add(lettere.NewRuleAction(kind, value))
+    }
+    if rule.Conditions().Size() == 0 || rule.Actions().Size() == 0 return .Err(invalid("a rule needs at least one condition and one action"))
+    app.Rules().Add(rule)
+    if args.HasMember("run_now") && args.GetBooleanMember("run_now") {
+        for acc in app.Accounts().Accounts().Items() {
+            if rule.Account() != "" && acc.IdValue() != rule.Account() continue
+            const inbox = app.Store().FolderByRole(acc.IdValue(), "inbox")
+            if !inbox.IsNull() {
+                const app2 = app.Clone()
+                const inbox2 = inbox.Clone()
+                fibers.Start(fn() void capture($app2, $inbox2) { discard app2.RunRulesNow(inbox2) })
+            }
+        }
+    }
+    const made = rule.ToJson()
+    made.GetObject().SetStringMember("summary", rule.Describe())
+    .Ok(LettereIntentsDone(made, !app.Rules().Find(rule.IdValue()).IsNull()))
+}
+
+fn intentFlag(app LettereApp, args jsondoc.Object) Result<jsondoc.Node, values.Fault> {
+    const ids = LettereIntentsIdList(args) else fault { return .Err(fault) }
+    const flag = 2 if LettereIntentsText(args, "flag") == "flagged" else 1
+    const on = !args.HasMember("on") || args.GetBooleanMember("on")
+    const byAccount = messagesByAccount()
+    for id in ids.Items() {
+        const m = app.Store().Message(id)
+        if m.IsNull() || !app.Syncs().Has(m.Account()) continue
+        if !byAccount.Has(m.Account()) { byAccount.Set(m.Account(), cells.Handles<lettere.MessageInfo>()) }
+        byAccount.At(m.Account()).Add(m.Clone())
+    }
+    if byAccount.Size() == 0 return .Err(missing("no such messages"))
+    for acc in byAccount.Keys().Items() { app.Syncs().At(acc).SetFlag(byAccount.At(acc), flag, on) }
+    var ok = 0
+    for id2 in ids.Items() {
+        const m2 = app.Store().Message(id2)
+        if !m2.IsNull() && ((m2.Flags() & flag) != 0) == on { ok += 1 }
+    }
+    const b = jsondoc.NewBuilder()
+    b.BeginObject()
+    writeCount(b, "changed", i64.From(ok))
+    b.EndObject()
+    .Ok(LettereIntentsDone(b.GetRoot(), ok == ids.Size()))
+}
+
+fn intentPrepare(app LettereApp, args jsondoc.Object) Result<jsondoc.Node, values.Fault> {
+    if app.MailService().IsNull() return .Err(values.NewFault("GLib.IOError.NOT_CONNECTED", "mail service unavailable"))
+    const a = app.MailService().SendingAccount(LettereIntentsText(args, "account"))
+    if a.IsNull() return .Err(missing("no mail account can send messages"))
+    const b = jsondoc.NewBuilder()
+    b.BeginObject()
+    b.SetMemberName("private")
+    b.BeginObject()
+    writeWord(b, "token", app.MailService().Prepare(a))
+    b.EndObject()
+    writeWord(b, "account", a.IdValue())
+    writeWord(b, "from", a.Address().ToString())
+    writeWord(b, "to", LettereIntentsText(args, "to"))
+    writeWord(b, "cc", LettereIntentsText(args, "cc"))
+    writeWord(b, "subject", LettereIntentsText(args, "subject"))
+    writeWord(b, "body", LettereIntentsText(args, "body"))
+    b.EndObject()
+    .Ok(b.GetRoot())
+}

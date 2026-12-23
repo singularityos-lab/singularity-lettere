@@ -1,0 +1,335 @@
+package lettere
+
+import sinty.cells
+import sinty.i18n
+import sinty.platform
+import sinty.values
+import std.text as strings
+
+struct mergeTableData {
+    columns cells.List<String>
+    rows cells.List<cells.Map<String, String>>
+}
+
+struct MergeTable implements cells.Handle<MergeTable> {
+    cell cells.Cell<mergeTableData>
+
+    fn Clone(self) MergeTable { MergeTable { cell = self.cell.Clone() } }
+
+    fn Same(self, other MergeTable) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Columns(self) cells.List<String> { cells.Read(self.cell, fn(data mergeTableData) cells.List<String> { data.columns.Clone() }) }
+
+    fn SetColumns(self, value cells.List<String>) void { self.cell.Edit(fn(&data mergeTableData) void capture(value) { data.columns = value.Clone() }) }
+
+    fn Rows(self) cells.List<cells.Map<String, String>> { cells.Read(self.cell, fn(data mergeTableData) cells.List<cells.Map<String, String>> { data.rows.Clone() }) }
+
+    fn SetRows(self, value cells.List<cells.Map<String, String>>) void { self.cell.Edit(fn(&data mergeTableData) void capture(value) { data.rows = value.Clone() }) }
+
+    fn EmailColumn(self) String {
+        for c in self.Columns().Items() {
+            const l = values.Down(c)
+            if l == "email" || l == "e-mail" || l == "mail" || l == "email address" || l == "indirizzo email" || l == "posta elettronica" return l
+        }
+        for r in self.Rows().Items() {
+            for key in r.Keys().Items() {
+                const entry = r.At(key)
+                if strings.Contains(entry, "@") && !strings.Contains(entry, " ") return key
+            }
+        }
+        return ""
+    }
+}
+
+fn NoMergeTable() MergeTable { MergeTable { cell = cells.NullCell<mergeTableData>() } }
+
+fn mergeTableFields() mergeTableData {
+
+    mergeTableData {
+        columns = cells.Texts()
+        rows = cells.Handles<cells.Map<String, String>>()
+    }
+}
+
+fn freshMergeTable() MergeTable {
+
+    MergeTable { cell = cells.NewCell(mergeTableFields()) }
+}
+
+fn NewMergeTable() MergeTable {
+    const made = freshMergeTable()
+    made
+}
+
+fn MergeTableParseCsv(text String) cells.List<cells.List<String>> {
+    const outb = cells.Handles<cells.List<String>>()
+    var row = cells.Texts()
+    const field = cells.NewWriter()
+    var quoted = false
+    var sep u8 = 44
+    const firstNl = cells.IndexOfChar(text, 10, 0)
+    const head = cells.Substring(text, 0, firstNl) if firstNl > 0 else strings.Copy(text)
+    if cells.Split(head, ";", 0).Size() > cells.Split(head, ",", 0).Size() {
+        sep = 59
+    } else {
+        if cells.Split(head, "\t", 0).Size() > cells.Split(head, ",", 0).Size() {
+            sep = 9
+        }
+    }
+    var i = 0
+    while i < cells.Length(text) {
+        const c = cells.ByteAt(text, i)
+        if quoted {
+            if c == 34 {
+                if i + 1 < cells.Length(text) && cells.ByteAt(text, i + 1) == 34 {
+                    field.AppendChar(34)
+                    i += 1
+                } else {
+                    quoted = false
+                }
+            } else {
+                field.Append(values.ByteText(c))
+            }
+            i += 1
+            continue
+        }
+        if c == 34 {
+            quoted = true
+        } else {
+            if c == sep {
+                row.Add(field.Text())
+                field.Truncate(0)
+            } else {
+                if c == 10 || c == 13 {
+                    if c == 13 && i + 1 < cells.Length(text) && cells.ByteAt(text, i + 1) == 10 {
+                        i += 1
+                    }
+                    row.Add(field.Text())
+                    field.Truncate(0)
+                    var empty = true
+                    for f in row.Items() {
+                        if cells.Strip(f) != "" {
+                            empty = false
+                        }
+                    }
+                    if !empty {
+                        outb.Add(row.Clone())
+                    }
+                    row = cells.Texts()
+                } else {
+                    field.Append(values.ByteText(c))
+                }
+            }
+        }
+        i += 1
+    }
+    if field.Len() > 0 || row.Size() > 0 {
+        row.Add(field.Text())
+        var empty = true
+        for f in row.Items() {
+            if cells.Strip(f) != "" {
+                empty = false
+            }
+        }
+        if !empty {
+            outb.Add(row.Clone())
+        }
+    }
+    return outb
+}
+
+fn MergeTableFromCsv(text String) MergeTable {
+    const t = NewMergeTable()
+    const lines = MergeTableParseCsv(cells.Substring(text, 3, -1) if strings.StartsWith(text, "﻿") else strings.Copy(text))
+    if lines.Size() == 0 return t
+    for c in lines.At(0).Items() {
+        t.Columns().Add(cells.Strip(c))
+    }
+    for i in range(1, lines.Size(), 1) {
+        const map = cells.TextTable()
+        var k = 0
+        while k < t.Columns().Size() && k < lines.At(i).Size() {
+            map.Set(values.Down(t.Columns().At(k)), cells.Strip(lines.At(i).At(k)))
+            k += 1
+        }
+        t.Rows().Add(map.Clone())
+    }
+    return t
+}
+
+fn MergeTableFill(template String, row cells.Map<String, String>, html bool) String {
+    const sb = cells.NewWriter()
+    var i = 0
+    while i < cells.Length(template) {
+        const a = cells.IndexOf(template, "{{", i)
+        if a < 0 {
+            sb.Append(cells.Substring(template, i, -1))
+            break
+        }
+        const b = cells.IndexOf(template, "}}", a + 2)
+        if b < 0 {
+            sb.Append(cells.Substring(template, i, -1))
+            break
+        }
+        sb.Append(cells.Substring(template, i, a - i))
+        const key = values.Down(cells.Strip(DecodeEntities(cells.Substring(template, a + 2, b - a - 2))))
+        const valueValue = cells.Or(row.Get(key), "")
+        sb.Append(HtmlEscape(valueValue) if html else strings.Copy(valueValue))
+        i = b + 2
+    }
+    return sb.Text()
+}
+
+struct unsubscribeTargetData {
+    mailto String
+    url String
+    oneClick bool
+}
+
+struct UnsubscribeTarget implements cells.Handle<UnsubscribeTarget> {
+    cell cells.Cell<unsubscribeTargetData>
+
+    fn Clone(self) UnsubscribeTarget { UnsubscribeTarget { cell = self.cell.Clone() } }
+
+    fn Same(self, other UnsubscribeTarget) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Mailto(self) String { cells.Read(self.cell, fn(data unsubscribeTargetData) String { strings.Copy(data.mailto) }) }
+
+    fn SetMailto(self, value String) void { self.cell.Edit(fn(&data unsubscribeTargetData) void capture(value) { data.mailto = strings.Copy(value) }) }
+
+    fn Url(self) String { cells.Read(self.cell, fn(data unsubscribeTargetData) String { strings.Copy(data.url) }) }
+
+    fn SetUrl(self, value String) void { self.cell.Edit(fn(&data unsubscribeTargetData) void capture(value) { data.url = strings.Copy(value) }) }
+
+    fn OneClick(self) bool { cells.Read(self.cell, fn(data unsubscribeTargetData) bool { data.oneClick }) }
+
+    fn SetOneClick(self, value bool) void { self.cell.Edit(fn(&data unsubscribeTargetData) void capture(value) { data.oneClick = value }) }
+}
+
+fn NoUnsubscribeTarget() UnsubscribeTarget { UnsubscribeTarget { cell = cells.NullCell<unsubscribeTargetData>() } }
+
+fn unsubscribeTargetFields() unsubscribeTargetData {
+
+    unsubscribeTargetData {
+        mailto = ""
+        url = ""
+        oneClick = false
+    }
+}
+
+fn freshUnsubscribeTarget() UnsubscribeTarget {
+
+    UnsubscribeTarget { cell = cells.NewCell(unsubscribeTargetFields()) }
+}
+
+fn NewUnsubscribeTarget() UnsubscribeTarget {
+    const made = freshUnsubscribeTarget()
+    made
+}
+
+fn Mdn(a Account, m MessageInfo, subjectPrefix String) values.Octets {
+    const boundary = "=_lettere_mdn_" + values.Replaced(values.NewUuid(), "-", "")
+    const sb = cells.NewWriter()
+    sb.Append("Date: " + FormatDate(platform.DateTimeNowLocal()) + "\r\n")
+    sb.Append("From: " + a.Address().ToHeader() + "\r\n")
+    sb.Append("To: " + m.ReceiptTo() + "\r\n")
+    sb.Append("Subject: " + EncodeWords(subjectPrefix + " " + m.Subject()) + "\r\n")
+    sb.Append("Message-ID: <" + NewMessageId(a.Email()) + ">\r\n")
+    if m.MessageId() != "" {
+        sb.Append("In-Reply-To: <" + m.MessageId() + ">\r\n")
+    }
+    sb.Append("MIME-Version: 1.0\r\n")
+    sb.Append("Content-Type: multipart/report; report-type=disposition-notification; boundary=\"" + boundary + "\"\r\n\r\n")
+    sb.Append("--" + boundary + "\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n")
+    sb.Append(EncodeQp(i18n.Fill2(i18n.TrIn("singularity-lettere", "The message \"%s\" sent on %s was displayed."), m.Subject(), FormatDatePlain(m.Date()))) + "\r\n")
+    sb.Append("--" + boundary + "\r\nContent-Type: message/disposition-notification\r\n\r\n")
+    sb.Append("Reporting-UA: Lettere; Singularity\r\n")
+    sb.Append("Final-Recipient: rfc822;" + a.Email() + "\r\n")
+    if m.MessageId() != "" {
+        sb.Append("Original-Message-ID: <" + m.MessageId() + ">\r\n")
+    }
+    sb.Append("Disposition: manual-action/MDN-sent-manually; displayed\r\n\r\n")
+    sb.Append("--" + boundary + "--\r\n")
+    return values.OctetsOfText(sb.Text())
+}
+
+fn FormatDatePlain(t i64) String {
+    return platform.DateTimeFromUnixLocal(t).Format("%Y-%m-%d %H:%M")
+}
+
+fn Redirect(original values.Octets, a Account, to cells.List<Address>) values.Octets {
+    const sb = cells.NewWriter()
+    sb.Append("Resent-From: " + a.Address().ToHeader() + "\r\n")
+    sb.Append("Resent-To: " + FormatAddresses(to) + "\r\n")
+    sb.Append("Resent-Date: " + FormatDate(platform.DateTimeNowLocal()) + "\r\n")
+    sb.Append("Resent-Message-ID: <" + NewMessageId(a.Email()) + ">\r\n")
+    const b = values.NewOctets(0)
+    b.AddAll(values.OctetsOfText(sb.Text()))
+    b.AddAll(original)
+    return b.Clone()
+}
+
+fn UnsubscribeOf(header String) UnsubscribeTarget {
+    const t = NewUnsubscribeTarget()
+    const halves = cells.Split(header, cells.CharText(31), 0)
+    const list = halves.At(0)
+    t.SetOneClick(halves.Size() > 1 && strings.Contains(values.Down(halves.At(1)), "one-click"))
+    var pos = 0
+    while true {
+        pos = cells.IndexOfChar(list, 60, pos)
+        if !(pos >= 0) break
+        const end = cells.IndexOfChar(list, 62, pos)
+        if end < 0 break
+        const v = cells.Strip(cells.Substring(list, pos + 1, end - pos - 1))
+        if strings.StartsWith(values.Down(v), "mailto:") && t.Mailto() == "" {
+            t.SetMailto(strings.Copy(v))
+        } else {
+            if strings.StartsWith(values.Down(v), "https:") && t.Url() == "" {
+                t.SetUrl(strings.Copy(v))
+            } else {
+                if strings.StartsWith(values.Down(v), "http:") && t.Url() == "" {
+                    t.SetUrl(strings.Copy(v))
+                }
+            }
+        }
+        pos = end + 1
+    }
+    return t
+}
+
+fn MailtoParts(uri String, &to String, &subject String, &body String) void {
+    const s = cells.Substring(uri, 7, -1) if strings.StartsWith(uri, "mailto:") else strings.Copy(uri)
+    to = strings.Copy(s)
+    subject = ""
+    body = ""
+    const q = cells.IndexOfChar(s, 63, 0)
+    if q >= 0 {
+        to = cells.Substring(s, 0, q)
+        for kv in cells.Split(cells.Substring(s, q + 1, -1), "&", 0).Items() {
+            const eq = cells.IndexOfChar(kv, 61, 0)
+            if eq <= 0 continue
+            const k = values.Down(cells.Substring(kv, 0, eq))
+            const v = cells.Or(platform.UriUnescape(values.Replaced(cells.Substring(kv, eq + 1, -1), "+", " "), ""), "")
+            if k == "subject" {
+                subject = strings.Copy(v)
+            } else {
+                if k == "body" {
+                    body = strings.Copy(v)
+                } else {
+                    if k == "to" {
+                        if strings.IsEmpty(to) { to = strings.Copy(v) } else { to = strings.Copy(to) + "," + v }
+                    }
+                }
+            }
+        }
+    }
+    to = cells.Or(platform.UriUnescape(to, ""), to)
+}

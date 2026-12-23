@@ -1,0 +1,222 @@
+package main
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.numeric
+import sinty.streams
+import sinty.values
+import sit
+import std.text as strings
+
+struct testScriptData {
+    app LettereApp
+    lines cells.List<String>
+    index i32
+}
+
+struct TestScript implements cells.Handle<TestScript> {
+    cell cells.Cell<testScriptData>
+
+    fn Clone(self) TestScript { TestScript { cell = self.cell.Clone() } }
+
+    fn Same(self, other TestScript) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn App(self) LettereApp { cells.Read(self.cell, fn(data testScriptData) LettereApp { data.app.Clone() }) }
+
+    fn SetApp(self, value LettereApp) void { self.cell.Edit(fn(&data testScriptData) void capture(value) { data.app = value.Clone() }) }
+
+    fn Lines(self) cells.List<String> { cells.Read(self.cell, fn(data testScriptData) cells.List<String> { data.lines.Clone() }) }
+
+    fn SetLines(self, value cells.List<String>) void { self.cell.Edit(fn(&data testScriptData) void capture(value) { data.lines = value.Clone() }) }
+
+    fn Index(self) i32 { cells.Read(self.cell, fn(data testScriptData) i32 { data.index }) }
+
+    fn SetIndex(self, value i32) void { self.cell.Edit(fn(&data testScriptData) void capture(value) { data.index = value }) }
+
+    fn Step(self) void {
+        while self.Index() < self.Lines().Size() {
+            const before = self.Index()
+            self.SetIndex(self.Index() + 1)
+            const line = cells.Strip(self.Lines().At(before))
+            if line == "" || strings.StartsWith(line, "#") continue
+            var wait u32 = 600
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = self.Run(line) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                wait = got
+                break
+            }
+            match failure {
+                Some(e): {
+                    values.PrintError("script: " + line + " failed: " + e.Message + "\n")
+                }
+                None: {}
+            }
+            values.PrintError("script: ok " + line + "\n")
+            const owner = self.Clone()
+            discard sit.AddTimeout(0, wait, fn() bool capture($owner) {
+                owner.Step()
+                return false
+            })
+            return
+        }
+        values.PrintError("script: finished\n")
+    }
+
+    fn Top(self) Option<sit.Window> {
+        const list = self.App().base().Native.GetWindows()
+        return list.At(0, fn(value sit.Window) sit.Window { value })
+    }
+
+    fn Run(self, line String) Result<u32, values.Fault> {
+        const a = cells.Split(line, " ", 2)
+        const arg = a.At(1) if a.Size() > 1 else ""
+        const w = self.App().MainWindow()
+        const subject = a.At(0)
+        if subject == "sleep" return .Ok(values.UintOfI32(numeric.ParseInt(arg)))
+        if subject == "shot" {
+            const dir = cells.Or(values.EnvironmentText("LETTERE_SHOTS"), values.TemporaryDirectory())
+            const picture = streams.NewSubprocess(cells.TextsOf(["grim", values.JoinPath([dir, arg + ".png"])]), 0) else fault { return .Err(fault) }
+            const taken = picture.Wait(streams.NoCancellable()) else fault { return .Err(fault) }
+            discard taken
+            return .Ok(300)
+        }
+        if subject == "action" {
+            if strings.StartsWith(arg, "app.") {
+                self.App().base().Native.ActivateAction(cells.Substring(arg, 4, -1), .None)
+                return .Ok(1200)
+            }
+            const act = values.Must(w.base().Window.AsApplicationWindow()).LookupAction(cells.Substring(arg, 4, -1) if strings.StartsWith(arg, "win.") else strings.Copy(arg))
+            if act.IsNone() {
+                values.PrintError("script: no action " + arg + "\n")
+            } else {
+                if !values.Must(act).GetEnabled() {
+                    values.PrintError("script: action " + arg + " is disabled\n")
+                } else {
+                    values.Must(act).Activate(.None)
+                }
+            }
+            return .Ok(1200)
+        }
+        if subject == "action-string" {
+            const p = cells.Split(arg, " ", 2)
+            const sa = values.Must(w.base().Window.AsApplicationWindow()).LookupAction(cells.Substring(p.At(0), 4, -1) if strings.StartsWith(p.At(0), "win.") else p.At(0))
+            if !sa.IsNone() {
+                values.Must(sa).Activate(appcore.PlainVariant(appcore.VariantString(p.At(1) if p.Size() > 1 else "")))
+            }
+            return .Ok(1200)
+        }
+        if subject == "top-action" {
+            const t = self.Top()
+            if !t.IsNone() {
+                discard values.Must(t).ActivateAction(arg, .None)
+            }
+            return .Ok(1200)
+        }
+        if subject == "respond" {
+            const open = cells.NewList<sit.Window>(fn(value sit.Window) sit.Window { value }, fn(left sit.Window, right sit.Window) bool { false })
+            const found = self.App().base().Native.GetWindows()
+            const each = cells.NewList<sit.Window>(fn(value sit.Window) sit.Window { value })
+            for at in range(0, found.Len()) {
+                const taken = found.At(at, fn(value sit.Window) sit.Window { value }) else { break }
+                each.Add(taken)
+            }
+            for win in each.Items() {
+                open.Add(win)
+            }
+            for win2 in open.Items() {
+                sinty.AnswerConfirmDialog(win2, sinty.ConfirmResponse.Primary if arg == "primary" else sinty.ConfirmResponse.Cancel)
+            }
+            return .Ok(1200)
+        }
+        if subject == "setting" {
+            const p = cells.Split(arg, " ", 2)
+            const v = self.App().Settings().GetValue(p.At(0))
+            if v.IsOfType("b") {
+                discard self.App().Settings().SetBoolean(p.At(0), p.At(1) == "true")
+            } else {
+                if v.IsOfType("i") {
+                    discard self.App().Settings().SetInt(p.At(0), numeric.ParseInt(p.At(1)))
+                } else {
+                    if v.IsOfType("as") {
+                        discard self.App().Settings().SetStrv(p.At(0), cells.Split(p.At(1), "|", 0))
+                    } else {
+                        discard self.App().Settings().SetString(p.At(0), p.At(1))
+                    }
+                }
+            }
+            return .Ok(1000)
+        }
+        w.Script(a.At(0), arg)
+        return .Ok(1500)
+    }
+}
+
+fn NoTestScript() TestScript { TestScript { cell = cells.NullCell<testScriptData>() } }
+
+fn testScriptFields() testScriptData {
+
+    testScriptData {
+        app = NoLettereApp()
+        lines = cells.NullList<String>()
+        index = 0
+    }
+}
+
+fn freshTestScript() TestScript {
+
+    TestScript { cell = cells.NewCell(testScriptFields()) }
+}
+
+fn NewTestScript() TestScript {
+    const made = freshTestScript()
+    made
+}
+
+@threadlocal
+var testScriptStartedKept bool = false
+
+fn TestScriptStarted() bool { testScriptStartedKept.With(fn(value bool) bool { value }) }
+
+fn SetTestScriptStarted(fresh bool) void {
+    testScriptStartedKept.Edit(fn(&value bool) void capture(fresh) { value = fresh })
+}
+
+fn TestScriptMaybeRun(app LettereApp) void {
+    const path = values.EnvironmentText("LETTERE_TEST_SCRIPT")
+    if path.IsNone() || TestScriptStarted() return
+    SetTestScriptStarted(true)
+    var text Option<String> = .None
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = values.ReadFile(cells.OrEmpty(path)) else fault {
+            failure = .Some(fault)
+            break
+        }
+        text = .Some(got.Text())
+        break
+    }
+    match failure {
+        Some(e): {
+            values.PrintError("script: " + e.Message + "\n")
+            return
+        }
+        None: {}
+    }
+    const s = NewTestScript()
+    s.SetApp(app.Clone())
+    s.SetLines(cells.Split(cells.OrEmpty(text), "\n", 0))
+    const s2 = s.Clone()
+    discard sit.AddTimeout(0, 1500, fn() bool capture($s2) {
+        s2.Step()
+        return false
+    })
+}

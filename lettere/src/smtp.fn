@@ -1,0 +1,461 @@
+package lettere
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.streams
+import sinty.values
+import sit.gio as gio
+import std.format
+import std.text as strings
+
+struct smtpReplyData {
+    code i32
+    lines cells.List<String>
+}
+
+struct SmtpReply implements cells.Handle<SmtpReply> {
+    cell cells.Cell<smtpReplyData>
+
+    fn Clone(self) SmtpReply { SmtpReply { cell = self.cell.Clone() } }
+
+    fn Same(self, other SmtpReply) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Code(self) i32 { cells.Read(self.cell, fn(data smtpReplyData) i32 { data.code }) }
+
+    fn SetCode(self, value i32) void { self.cell.Edit(fn(&data smtpReplyData) void capture(value) { data.code = value }) }
+
+    fn Lines(self) cells.List<String> { cells.Read(self.cell, fn(data smtpReplyData) cells.List<String> { data.lines.Clone() }) }
+
+    fn SetLines(self, value cells.List<String>) void { self.cell.Edit(fn(&data smtpReplyData) void capture(value) { data.lines = value.Clone() }) }
+
+    fn Text(self) String {
+        return cells.Join(" ", self.Lines().Copy())
+    }
+}
+
+fn NoSmtpReply() SmtpReply { SmtpReply { cell = cells.NullCell<smtpReplyData>() } }
+
+fn smtpReplyFields() smtpReplyData {
+
+    smtpReplyData {
+        code = 0
+        lines = cells.Texts()
+    }
+}
+
+fn freshSmtpReply() SmtpReply {
+
+    SmtpReply { cell = cells.NewCell(smtpReplyFields()) }
+}
+
+fn NewSmtpReply() SmtpReply {
+    const made = freshSmtpReply()
+    made
+}
+
+struct smtpClientData {
+    extensions cells.Set<String>
+    authMethods cells.Set<String>
+    tlsFailure CertificateTrust
+    socketConn streams.IOStream
+    stream streams.IOStream
+    input streams.InputStream
+    output streams.OutputStream
+    cancel streams.Cancellable
+    heloName String
+}
+
+struct SmtpClient implements cells.Handle<SmtpClient> {
+    cell cells.Cell<smtpClientData>
+
+    fn Clone(self) SmtpClient { SmtpClient { cell = self.cell.Clone() } }
+
+    fn Same(self, other SmtpClient) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Extensions(self) cells.Set<String> { cells.Read(self.cell, fn(data smtpClientData) cells.Set<String> { data.extensions.Clone() }) }
+
+    fn SetExtensions(self, value cells.Set<String>) void { self.cell.Edit(fn(&data smtpClientData) void capture(value) { data.extensions = value.Clone() }) }
+
+    fn AuthMethods(self) cells.Set<String> { cells.Read(self.cell, fn(data smtpClientData) cells.Set<String> { data.authMethods.Clone() }) }
+
+    fn SetAuthMethods(self, value cells.Set<String>) void { self.cell.Edit(fn(&data smtpClientData) void capture(value) { data.authMethods = value.Clone() }) }
+
+    fn TlsFailure(self) CertificateTrust { cells.Read(self.cell, fn(data smtpClientData) CertificateTrust { data.tlsFailure.Clone() }) }
+
+    fn SetTlsFailure(self, value CertificateTrust) void { self.cell.Edit(fn(&data smtpClientData) void capture(value) { data.tlsFailure = value.Clone() }) }
+
+    fn SocketConn(self) streams.IOStream { cells.Read(self.cell, fn(data smtpClientData) streams.IOStream { data.socketConn.Clone() }) }
+
+    fn SetSocketConn(self, value streams.IOStream) void { self.cell.Edit(fn(&data smtpClientData) void capture(value) { data.socketConn = value.Clone() }) }
+
+    fn Stream(self) streams.IOStream { cells.Read(self.cell, fn(data smtpClientData) streams.IOStream { data.stream.Clone() }) }
+
+    fn SetStream(self, value streams.IOStream) void { self.cell.Edit(fn(&data smtpClientData) void capture(value) { data.stream = value.Clone() }) }
+
+    fn Input(self) streams.InputStream { cells.Read(self.cell, fn(data smtpClientData) streams.InputStream { data.input.Clone() }) }
+
+    fn SetInput(self, value streams.InputStream) void { self.cell.Edit(fn(&data smtpClientData) void capture(value) { data.input = value.Clone() }) }
+
+    fn Output(self) streams.OutputStream { cells.Read(self.cell, fn(data smtpClientData) streams.OutputStream { data.output.Clone() }) }
+
+    fn SetOutput(self, value streams.OutputStream) void { self.cell.Edit(fn(&data smtpClientData) void capture(value) { data.output = value.Clone() }) }
+
+    fn Cancel(self) streams.Cancellable { cells.Read(self.cell, fn(data smtpClientData) streams.Cancellable { data.cancel.Clone() }) }
+
+    fn SetCancel(self, value streams.Cancellable) void { self.cell.Edit(fn(&data smtpClientData) void capture(value) { data.cancel = value.Clone() }) }
+
+    fn HeloName(self) String { cells.Read(self.cell, fn(data smtpClientData) String { strings.Copy(data.heloName) }) }
+
+    fn SetHeloName(self, value String) void { self.cell.Edit(fn(&data smtpClientData) void capture(value) { data.heloName = strings.Copy(value) }) }
+
+    fn ReadReply(self) Result<SmtpReply, values.Fault> {
+        const raw = cells.Texts()
+        while true {
+            var len u64 = 0
+            const got = self.Input().ReadLine(self.Cancel()) else fault { return .Err(fault) }
+            const line = cells.CopyOption(got)
+            if line.IsNone() {
+                return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.CLOSED", i18n.TrIn("singularity-lettere", "The server closed the connection")))
+            }
+            raw.Add(cells.OrEmpty(line))
+            if cells.Length(cells.OrEmpty(line)) < 4 || cells.ByteAt(cells.OrEmpty(line), 3) != 45 break
+        }
+        const got = SmtpClientParseReply(raw) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn Write(self, s String) Result<bool, values.Fault> {
+        var w u64 = 0
+        var count i64 = 0
+        const got = self.Output().WriteAll(values.OctetsOfText(s), &count, self.Cancel()) else fault { return .Err(fault) }
+        w = values.UlongOfI64(count)
+        const got2 = self.Output().Flush(self.Cancel()) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn Command(self, line String, expect i32) Result<SmtpReply, values.Fault> {
+        const done = self.Write(line + "\r\n") else fault { return .Err(fault) }
+        discard done
+        const got = self.ReadReply() else fault { return .Err(fault) }
+        const r = got.Clone()
+        if r.Code() / 100 != expect {
+            if r.Code() == 535 || r.Code() == 534 || r.Code() == 530 {
+                return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.AUTH", r.Text()))
+            }
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.SERVER", format.I32(r.Code()) + " " + r.Text()))
+        }
+        return .Ok(r)
+    }
+
+    fn SetStreams(self) void {
+        if !self.Input().IsNull() {
+            discard self.Input().IsNull()
+        }
+        self.SetInput(self.Stream().Input().Clone())
+        self.Input().SetNewlineType(streams.Newline.Any)
+        self.SetOutput(self.Stream().Output())
+    }
+
+    fn Ehlo(self) Result<bool, values.Fault> {
+        var r = NoSmtpReply()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Command("EHLO " + self.HeloName(), 2) else fault {
+                failure = .Some(fault)
+                break
+            }
+            r = got.Clone()
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Lettere.MailError") {
+                    const e = raised.Clone()
+                    const got = self.Command("HELO " + self.HeloName(), 2) else fault { return .Err(fault) }
+                    self.Extensions().Clear()
+                    return .Ok(true)
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        self.Extensions().Clear()
+        self.AuthMethods().Clear()
+        for i in range(1, r.Lines().Size(), 1) {
+            const l = values.Up(cells.Strip(r.Lines().At(i)))
+            const parts = cells.Split(l, " ", 0)
+            discard self.Extensions().Add(parts.At(0))
+            if parts.At(0) == "AUTH" || parts.At(0) == "AUTH=" {
+                for k in range(1, parts.Size(), 1) {
+                    discard self.AuthMethods().Add(parts.At(k))
+                }
+            }
+        }
+        .Ok(true)
+    }
+
+    fn Open(self, host String, port u16, security Security, trustedFingerprint String) Result<bool, values.Fault> {
+        var client = streams.NewSocketClient()
+        client.Timeout = 30
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = client.ConnectToHost(host, port, self.Cancel()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            self.SetSocketConn(got.Clone())
+            break
+        }
+        match failure {
+            Some(e): {
+                return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.OFFLINE", i18n.Fill2(i18n.TrIn("singularity-lettere", "Can't reach %s: %s"), host, e.Message)))
+            }
+            None: {}
+        }
+        self.SetStream(self.SocketConn())
+        if security == Security.Tls {
+            const outcome = NewOutcome()
+            var failure2 Option<values.Fault> = .None
+            while true {
+                const got = Wrap(self.SocketConn(), host, port, trustedFingerprint, outcome, self.Cancel()) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                self.SetStream(got.Clone())
+                break
+            }
+            match failure2 {
+                Some(e): {
+                    self.SetTlsFailure(outcome.Failure())
+                    return .Err(e.Clone())
+                }
+                None: {}
+            }
+        }
+        self.SetStreams()
+        const got = self.ReadReply() else fault { return .Err(fault) }
+        const greet = got.Clone()
+        if greet.Code() != 220 {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.SERVER", format.I32(greet.Code()) + " " + greet.Text()))
+        }
+        const done = self.Ehlo() else fault { return .Err(fault) }
+        discard done
+        if security == Security.Starttls {
+            if !self.Extensions().Has("STARTTLS") {
+                return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.TLS", i18n.Fill1(i18n.TrIn("singularity-lettere", "%s does not offer STARTTLS"), host)))
+            }
+            const got2 = self.Command("STARTTLS", 2) else fault { return .Err(fault) }
+            const outcome = NewOutcome()
+            var failure2 Option<values.Fault> = .None
+            while true {
+                const got3 = Wrap(self.SocketConn(), host, port, trustedFingerprint, outcome, self.Cancel()) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                self.SetStream(got3.Clone())
+                break
+            }
+            match failure2 {
+                Some(e): {
+                    self.SetTlsFailure(outcome.Failure())
+                    return .Err(e.Clone())
+                }
+                None: {}
+            }
+            self.SetStreams()
+            const done2 = self.Ehlo() else fault { return .Err(fault) }
+            discard done2
+        }
+        .Ok(true)
+    }
+
+    fn Login(self, user String, password String) Result<bool, values.Fault> {
+        if self.AuthMethods().Has("PLAIN") || self.AuthMethods().Size() == 0 {
+            const got = self.Command("AUTH PLAIN " + ImapClientSaslPlain(user, password), 2) else fault { return .Err(fault) }
+            return .Ok(true)
+        }
+        if self.AuthMethods().Has("LOGIN") {
+            const got = self.Command("AUTH LOGIN", 3) else fault { return .Err(fault) }
+            const got2 = self.Command(values.EncodeBase64(values.OctetsOfText(user)), 3) else fault { return .Err(fault) }
+            const got3 = self.Command(values.EncodeBase64(values.OctetsOfText(password)), 2) else fault { return .Err(fault) }
+            return .Ok(true)
+        }
+        return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.AUTH", i18n.TrIn("singularity-lettere", "The server offers no sign-in method Lettere supports")))
+    }
+
+    fn LoginXoauth2(self, response String) Result<bool, values.Fault> {
+        const done = self.Write("AUTH XOAUTH2 " + response + "\r\n") else fault { return .Err(fault) }
+        discard done
+        const got = self.ReadReply() else fault { return .Err(fault) }
+        var r = got.Clone()
+        if r.Code() == 334 {
+            const done2 = self.Write("\r\n") else fault { return .Err(fault) }
+            discard done2
+            const got2 = self.ReadReply() else fault { return .Err(fault) }
+            r = got2.Clone()
+        }
+        if r.Code() / 100 == 2 return .Ok(true)
+        if r.Code() == 535 || r.Code() == 534 || r.Code() == 530 {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.AUTH", r.Text()))
+        }
+        return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.SERVER", format.I32(r.Code()) + " " + r.Text()))
+    }
+
+    fn Send(self, from String, recipients cells.List<String>, message values.Octets) Result<bool, values.Fault> {
+        const size = " SIZE=" + format.I32(message.Size()) if self.Extensions().Has("SIZE") else ""
+        const got = self.Command("MAIL FROM:<" + from + ">" + size, 2) else fault { return .Err(fault) }
+        var accepted = 0
+        var lastError = ""
+        for rcpt in recipients.Items() {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got2 = self.Command("RCPT TO:<" + rcpt + ">", 2) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                accepted += 1
+                break
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("Singularity.Apps.Lettere.MailError") {
+                        const e = raised.Clone()
+                        lastError = strings.Copy(e.Message)
+                    } else {
+                        return .Err(raised.Clone())
+                    }
+                }
+                None: {}
+            }
+        }
+        if accepted == 0 {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got2 = self.Command("RSET", 2) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                break
+            }
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.SERVER", i18n.Fill1(i18n.TrIn("singularity-lettere", "No recipient was accepted: %s"), lastError)))
+        }
+        const got2 = self.Command("DATA", 3) else fault { return .Err(fault) }
+        var w u64 = 0
+        var count i64 = 0
+        const got3 = self.Output().WriteAll(SmtpClientDotStuff(message), &count, self.Cancel()) else fault { return .Err(fault) }
+        w = values.UlongOfI64(count)
+        const got4 = self.Output().Flush(self.Cancel()) else fault { return .Err(fault) }
+        const got5 = self.ReadReply() else fault { return .Err(fault) }
+        const r = got5.Clone()
+        if r.Code() / 100 != 2 {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.SERVER", format.I32(r.Code()) + " " + r.Text()))
+        }
+        .Ok(true)
+    }
+
+    fn Quit(self) void {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Command("QUIT", 2) else fault {
+                failure = .Some(fault)
+                break
+            }
+            break
+        }
+        var failure2 Option<values.Fault> = .None
+        while true {
+            if !self.Stream().IsNull() {
+                const got = self.Stream().Close(streams.NoCancellable()) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+            }
+            break
+        }
+    }
+}
+
+fn NoSmtpClient() SmtpClient { SmtpClient { cell = cells.NullCell<smtpClientData>() } }
+
+fn smtpClientFields() smtpClientData {
+
+    smtpClientData {
+        extensions = cells.TextSet()
+        authMethods = cells.TextSet()
+        tlsFailure = NoCertificateTrust()
+        socketConn = streams.NoIOStream()
+        stream = streams.NoIOStream()
+        input = streams.NoInputStream()
+        output = streams.NoOutputStream()
+        cancel = streams.NewCancellable()
+        heloName = ""
+    }
+}
+
+fn freshSmtpClient() SmtpClient {
+
+    SmtpClient { cell = cells.NewCell(smtpClientFields()) }
+}
+
+fn NewSmtpClient() SmtpClient {
+    const made = freshSmtpClient()
+    made.SetHeloName(gio.GetHostName())
+    if made.HeloName() == "" || made.HeloName() == "localhost" {
+        made.SetHeloName("localhost.localdomain")
+    }
+    made
+}
+
+fn SmtpClientDotStuff(message values.Octets) values.Octets {
+    const b = values.NewOctets(0)
+    var lineStart = true
+    const n = message.Size()
+    for i in range(0, n, 1) {
+        const c = message.At(i)
+        if i32.From(c) == 10 && (i == 0 || i32.From(message.At(i - 1)) != 13) {
+            b.AddAll(values.OctetsOfText("\r\n"))
+            lineStart = true
+            continue
+        }
+        if i32.From(c) == 13 && (i + 1 >= n || i32.From(message.At(i + 1)) != 10) {
+            b.AddAll(values.OctetsOfText("\r\n"))
+            lineStart = true
+            continue
+        }
+        if lineStart && i32.From(c) == 46 {
+            b.AddAll(values.OctetsOfInts([46]))
+        }
+        b.AddAll(values.OctetsOfInts([i32.From(c)]))
+        lineStart = i32.From(c) == 10
+    }
+    if b.Size() < 2 || i32.From(b.At(b.Size() - 2)) != 13 || i32.From(b.At(b.Size() - 1)) != 10 {
+        b.AddAll(values.OctetsOfText("\r\n"))
+    }
+    b.AddAll(values.OctetsOfText(".\r\n"))
+    return b.Clone()
+}
+
+fn SmtpClientParseReply(raw cells.List<String>) Result<SmtpReply, values.Fault> {
+    const r = NewSmtpReply()
+    for line in raw.Items() {
+        if cells.Length(line) < 3 {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", i18n.TrIn("singularity-lettere", "Unexpected reply from the mail server")))
+        }
+        r.SetCode(numeric.ParseInt(cells.Substring(line, 0, 3)))
+        r.Lines().Add(cells.Substring(line, 4, -1) if cells.Length(line) > 4 else "")
+    }
+    if r.Code() < 200 || r.Code() > 599 {
+        return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", i18n.TrIn("singularity-lettere", "Unexpected reply from the mail server")))
+    }
+    return .Ok(r)
+}

@@ -1,0 +1,1514 @@
+package main
+
+import gvariant
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import lettere
+import sinty.numeric
+import sinty.platform
+import sinty.printing
+import sinty.services
+import sinty.values
+import sinty.webview
+import texts
+import sit
+import sit.gio
+import std.format
+import std.text as strings
+
+struct readerViewActionRequested {
+    actionValue String
+    m lettere.MessageInfo
+}
+
+struct loadedMessageData {
+    info lettere.MessageInfo
+    mime lettere.MimeMessage
+    crypto lettere.CryptoResult
+    error String
+    translation String
+    images bool
+}
+
+struct LoadedMessage implements cells.Handle<LoadedMessage> {
+    cell cells.Cell<loadedMessageData>
+
+    fn Clone(self) LoadedMessage { LoadedMessage { cell = self.cell.Clone() } }
+
+    fn Same(self, other LoadedMessage) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Info(self) lettere.MessageInfo { cells.Read(self.cell, fn(data loadedMessageData) lettere.MessageInfo { data.info.Clone() }) }
+
+    fn SetInfo(self, value lettere.MessageInfo) void { self.cell.Edit(fn(&data loadedMessageData) void capture(value) { data.info = value.Clone() }) }
+
+    fn Mime(self) lettere.MimeMessage { cells.Read(self.cell, fn(data loadedMessageData) lettere.MimeMessage { data.mime.Clone() }) }
+
+    fn SetMime(self, value lettere.MimeMessage) void { self.cell.Edit(fn(&data loadedMessageData) void capture(value) { data.mime = value.Clone() }) }
+
+    fn Crypto(self) lettere.CryptoResult { cells.Read(self.cell, fn(data loadedMessageData) lettere.CryptoResult { data.crypto.Clone() }) }
+
+    fn SetCrypto(self, value lettere.CryptoResult) void { self.cell.Edit(fn(&data loadedMessageData) void capture(value) { data.crypto = value.Clone() }) }
+
+    fn Error(self) String { cells.Read(self.cell, fn(data loadedMessageData) String { strings.Copy(data.error) }) }
+
+    fn SetError(self, value String) void { self.cell.Edit(fn(&data loadedMessageData) void capture(value) { data.error = strings.Copy(value) }) }
+
+    fn Translation(self) String { cells.Read(self.cell, fn(data loadedMessageData) String { strings.Copy(data.translation) }) }
+
+    fn SetTranslation(self, value String) void { self.cell.Edit(fn(&data loadedMessageData) void capture(value) { data.translation = strings.Copy(value) }) }
+
+    fn Images(self) bool { cells.Read(self.cell, fn(data loadedMessageData) bool { data.images }) }
+
+    fn SetImages(self, value bool) void { self.cell.Edit(fn(&data loadedMessageData) void capture(value) { data.images = value }) }
+}
+
+fn NoLoadedMessage() LoadedMessage { LoadedMessage { cell = cells.NullCell<loadedMessageData>() } }
+
+fn loadedMessageFields() loadedMessageData {
+
+    loadedMessageData {
+        info = lettere.NoMessageInfo()
+        mime = lettere.NoMimeMessage()
+        crypto = lettere.NoCryptoResult()
+        error = ""
+        translation = ""
+        images = false
+    }
+}
+
+fn freshLoadedMessage() LoadedMessage {
+
+    LoadedMessage { cell = cells.NewCell(loadedMessageFields()) }
+}
+
+fn NewLoadedMessage(info lettere.MessageInfo) LoadedMessage {
+    const made = freshLoadedMessage()
+    made.SetInfo(info.Clone())
+    made
+}
+
+struct readerViewData {
+    app LettereApp
+    subject Option<sit.Label>
+    chips Option<sit.FlowBox>
+    notice Option<sit.Box>
+    receiptNotice Option<sit.Box>
+    security Option<sit.Box>
+    securityIcon Option<sit.Image>
+    securityLabel Option<sit.Label>
+    unsubscribeBox Option<sit.Box>
+    inviteSlot Option<sit.Box>
+    web Option<webview.WebView>
+    paper Option<sit.Box>
+    bodyStack Option<sit.Stack>
+    failure Option<sinty.StatusPage>
+    failureRetry Option<sit.Button>
+    attachments Option<sit.Box>
+    attachmentsScroll Option<sit.ScrolledWindow>
+    loaded cells.List<LoadedMessage>
+    shownAttachments cells.List<lettere.Attachment>
+    sync lettere.AccountSync
+    serial u32
+    fileMode bool
+    fileMessage lettere.MimeMessage
+    fileTitle String
+    fitting i32
+    zoomFactor f64
+    current lettere.MessageInfo
+    mime lettere.MimeMessage
+    imagesLoaded bool
+    imagesAllowed bool
+    crypto lettere.CryptoResult
+    messageShownEvent cells.Signal<lettere.MessageInfo>
+    openUriEvent cells.Signal<String>
+    toastEvent cells.Signal<String>
+    actionRequestedEvent cells.Signal<readerViewActionRequested>
+    noticeEvent cells.Signal<String>
+}
+
+struct ReaderView implements cells.Handle<ReaderView> {
+    native Option<sit.Box>
+    cell cells.Cell<readerViewData>
+
+    fn Clone(self) ReaderView { ReaderView { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other ReaderView) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn App(self) LettereApp { cells.Read(self.cell, fn(data readerViewData) LettereApp { data.app.Clone() }) }
+
+    fn SetApp(self, value LettereApp) void { self.cell.Edit(fn(&data readerViewData) void capture(value) { data.app = value.Clone() }) }
+
+    fn Subject(self) sit.Label { cells.Read(self.cell, fn(data readerViewData) sit.Label { values.Must(data.subject) }) }
+
+    fn SetSubject(self, value sit.Label) void { self.cell.Edit(fn(&data readerViewData) void capture(value) { data.subject = .Some(value) }) }
+
+    fn Chips(self) sit.FlowBox { cells.Read(self.cell, fn(data readerViewData) sit.FlowBox { values.Must(data.chips) }) }
+
+    fn SetChips(self, value sit.FlowBox) void { self.cell.Edit(fn(&data readerViewData) void capture(value) { data.chips = .Some(value) }) }
+
+    fn Notice(self) sit.Box { cells.Read(self.cell, fn(data readerViewData) sit.Box { values.Must(data.notice) }) }
+
+    fn SetNotice(self, value sit.Box) void { self.cell.Edit(fn(&data readerViewData) void capture(value) { data.notice = .Some(value) }) }
+
+    fn ReceiptNotice(self) sit.Box { cells.Read(self.cell, fn(data readerViewData) sit.Box { values.Must(data.receiptNotice) }) }
+
+    fn SetReceiptNotice(self, value sit.Box) void { self.cell.Edit(fn(&data readerViewData) void capture(value) { data.receiptNotice = .Some(value) }) }
+
+    fn Security(self) sit.Box { cells.Read(self.cell, fn(data readerViewData) sit.Box { values.Must(data.security) }) }
+
+    fn SetSecurity(self, value sit.Box) void { self.cell.Edit(fn(&data readerViewData) void capture(value) { data.security = .Some(value) }) }
+
+    fn SecurityIcon(self) sit.Image { cells.Read(self.cell, fn(data readerViewData) sit.Image { values.Must(data.securityIcon) }) }
+
+    fn SetSecurityIcon(self, value sit.Image) void { self.cell.Edit(fn(&data readerViewData) void capture(value) { data.securityIcon = .Some(value) }) }
+
+    fn SecurityLabel(self) sit.Label { cells.Read(self.cell, fn(data readerViewData) sit.Label { values.Must(data.securityLabel) }) }
+
+    fn SetSecurityLabel(self, value sit.Label) void { self.cell.Edit(fn(&data readerViewData) void capture(value) { data.securityLabel = .Some(value) }) }
+
+    fn UnsubscribeBox(self) sit.Box { cells.Read(self.cell, fn(data readerViewData) sit.Box { values.Must(data.unsubscribeBox) }) }
+
+    fn SetUnsubscribeBox(self, value sit.Box) void { self.cell.Edit(fn(&data readerViewData) void capture(value) { data.unsubscribeBox = .Some(value) }) }
+
+    fn InviteSlot(self) sit.Box { cells.Read(self.cell, fn(data readerViewData) sit.Box { values.Must(data.inviteSlot) }) }
+
+    fn SetInviteSlot(self, value sit.Box) void { self.cell.Edit(fn(&data readerViewData) void capture(value) { data.inviteSlot = .Some(value) }) }
+
+    fn Web(self) webview.WebView { cells.Read(self.cell, fn(data readerViewData) webview.WebView { values.Must(data.web) }) }
+
+    fn SetWeb(self, value webview.WebView) void { self.cell.Edit(fn(&data readerViewData) void capture(value) { data.web = .Some(value) }) }
+
+    fn Paper(self) sit.Box { cells.Read(self.cell, fn(data readerViewData) sit.Box { values.Must(data.paper) }) }
+
+    fn SetPaper(self, value sit.Box) void { self.cell.Edit(fn(&data readerViewData) void capture(value) { data.paper = .Some(value) }) }
+
+    fn BodyStack(self) sit.Stack { cells.Read(self.cell, fn(data readerViewData) sit.Stack { values.Must(data.bodyStack) }) }
+
+    fn SetBodyStack(self, value sit.Stack) void { self.cell.Edit(fn(&data readerViewData) void capture(value) { data.bodyStack = .Some(value) }) }
+
+    fn Failure(self) sinty.StatusPage { cells.Read(self.cell, fn(data readerViewData) sinty.StatusPage { values.Must(data.failure) }) }
+
+    fn SetFailure(self, value sinty.StatusPage) void { self.cell.Edit(fn(&data readerViewData) void capture(value) { data.failure = .Some(value) }) }
+
+    fn FailureRetry(self) sit.Button { cells.Read(self.cell, fn(data readerViewData) sit.Button { values.Must(data.failureRetry) }) }
+
+    fn SetFailureRetry(self, value sit.Button) void { self.cell.Edit(fn(&data readerViewData) void capture(value) { data.failureRetry = .Some(value) }) }
+
+    fn Attachments(self) sit.Box { cells.Read(self.cell, fn(data readerViewData) sit.Box { values.Must(data.attachments) }) }
+
+    fn SetAttachments(self, value sit.Box) void { self.cell.Edit(fn(&data readerViewData) void capture(value) { data.attachments = .Some(value) }) }
+
+    fn AttachmentsScroll(self) sit.ScrolledWindow { cells.Read(self.cell, fn(data readerViewData) sit.ScrolledWindow { values.Must(data.attachmentsScroll) }) }
+
+    fn SetAttachmentsScroll(self, value sit.ScrolledWindow) void { self.cell.Edit(fn(&data readerViewData) void capture(value) { data.attachmentsScroll = .Some(value) }) }
+
+    fn Loaded(self) cells.List<LoadedMessage> { cells.Read(self.cell, fn(data readerViewData) cells.List<LoadedMessage> { data.loaded.Clone() }) }
+
+    fn SetLoaded(self, value cells.List<LoadedMessage>) void { self.cell.Edit(fn(&data readerViewData) void capture(value) { data.loaded = value.Clone() }) }
+
+    fn ShownAttachments(self) cells.List<lettere.Attachment> { cells.Read(self.cell, fn(data readerViewData) cells.List<lettere.Attachment> { data.shownAttachments.Clone() }) }
+
+    fn SetShownAttachments(self, value cells.List<lettere.Attachment>) void { self.cell.Edit(fn(&data readerViewData) void capture(value) { data.shownAttachments = value.Clone() }) }
+
+    fn Sync(self) lettere.AccountSync { cells.Read(self.cell, fn(data readerViewData) lettere.AccountSync { data.sync.Clone() }) }
+
+    fn SetSync(self, value lettere.AccountSync) void { self.cell.Edit(fn(&data readerViewData) void capture(value) { data.sync = value.Clone() }) }
+
+    fn Serial(self) u32 { cells.Read(self.cell, fn(data readerViewData) u32 { data.serial }) }
+
+    fn SetSerial(self, value u32) void { self.cell.Edit(fn(&data readerViewData) void capture(value) { data.serial = value }) }
+
+    fn FileMode(self) bool { cells.Read(self.cell, fn(data readerViewData) bool { data.fileMode }) }
+
+    fn SetFileMode(self, value bool) void { self.cell.Edit(fn(&data readerViewData) void capture(value) { data.fileMode = value }) }
+
+    fn FileMessage(self) lettere.MimeMessage { cells.Read(self.cell, fn(data readerViewData) lettere.MimeMessage { data.fileMessage.Clone() }) }
+
+    fn SetFileMessage(self, value lettere.MimeMessage) void { self.cell.Edit(fn(&data readerViewData) void capture(value) { data.fileMessage = value.Clone() }) }
+
+    fn FileTitle(self) String { cells.Read(self.cell, fn(data readerViewData) String { strings.Copy(data.fileTitle) }) }
+
+    fn SetFileTitle(self, value String) void { self.cell.Edit(fn(&data readerViewData) void capture(value) { data.fileTitle = strings.Copy(value) }) }
+
+    fn Fitting(self) i32 { cells.Read(self.cell, fn(data readerViewData) i32 { data.fitting }) }
+
+    fn SetFitting(self, value i32) void { self.cell.Edit(fn(&data readerViewData) void capture(value) { data.fitting = value }) }
+
+    fn ZoomFactor(self) f64 { cells.Read(self.cell, fn(data readerViewData) f64 { data.zoomFactor }) }
+
+    fn SetZoomFactor(self, value f64) void { self.cell.Edit(fn(&data readerViewData) void capture(value) { data.zoomFactor = value }) }
+
+    fn Current(self) lettere.MessageInfo { cells.Read(self.cell, fn(data readerViewData) lettere.MessageInfo { data.current.Clone() }) }
+
+    fn SetCurrent(self, value lettere.MessageInfo) void { self.cell.Edit(fn(&data readerViewData) void capture(value) { data.current = value.Clone() }) }
+
+    fn Mime(self) lettere.MimeMessage { cells.Read(self.cell, fn(data readerViewData) lettere.MimeMessage { data.mime.Clone() }) }
+
+    fn SetMime(self, value lettere.MimeMessage) void { self.cell.Edit(fn(&data readerViewData) void capture(value) { data.mime = value.Clone() }) }
+
+    fn ImagesLoaded(self) bool { cells.Read(self.cell, fn(data readerViewData) bool { data.imagesLoaded }) }
+
+    fn SetImagesLoaded(self, value bool) void {
+        if self.ImagesLoaded() == value return
+        self.cell.Edit(fn(&data readerViewData) void capture(value) { data.imagesLoaded = value })
+        self.EmitNotice("images-loaded")
+    }
+
+    fn ImagesAllowed(self) bool { cells.Read(self.cell, fn(data readerViewData) bool { data.imagesAllowed }) }
+
+    fn SetImagesAllowed(self, value bool) void { self.cell.Edit(fn(&data readerViewData) void capture(value) { data.imagesAllowed = value }) }
+
+    fn Crypto(self) lettere.CryptoResult { cells.Read(self.cell, fn(data readerViewData) lettere.CryptoResult { data.crypto.Clone() }) }
+
+    fn SetCrypto(self, value lettere.CryptoResult) void { self.cell.Edit(fn(&data readerViewData) void capture(value) { data.crypto = value.Clone() }) }
+
+    fn OnMessageShown(self, $handler fn(lettere.MessageInfo) void) u64 { cells.Read(self.cell, fn(data readerViewData) cells.Signal<lettere.MessageInfo> { data.messageShownEvent.Clone() }).Connect($handler) }
+
+    fn EmitMessageShown(self, m lettere.MessageInfo) void { cells.Read(self.cell, fn(data readerViewData) cells.Signal<lettere.MessageInfo> { data.messageShownEvent.Clone() }).Emit(m) }
+
+    fn ForgetMessageShown(self, id u64) void { cells.Read(self.cell, fn(data readerViewData) cells.Signal<lettere.MessageInfo> { data.messageShownEvent.Clone() }).Disconnect(id) }
+
+    fn OnOpenUri(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data readerViewData) cells.Signal<String> { data.openUriEvent.Clone() }).Connect($handler) }
+
+    fn EmitOpenUri(self, uri String) void { cells.Read(self.cell, fn(data readerViewData) cells.Signal<String> { data.openUriEvent.Clone() }).Emit(uri) }
+
+    fn ForgetOpenUri(self, id u64) void { cells.Read(self.cell, fn(data readerViewData) cells.Signal<String> { data.openUriEvent.Clone() }).Disconnect(id) }
+
+    fn OnToast(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data readerViewData) cells.Signal<String> { data.toastEvent.Clone() }).Connect($handler) }
+
+    fn EmitToast(self, text String) void { cells.Read(self.cell, fn(data readerViewData) cells.Signal<String> { data.toastEvent.Clone() }).Emit(text) }
+
+    fn ForgetToast(self, id u64) void { cells.Read(self.cell, fn(data readerViewData) cells.Signal<String> { data.toastEvent.Clone() }).Disconnect(id) }
+
+    fn OnActionRequested(self, $handler fn(String, lettere.MessageInfo) void) u64 { cells.Read(self.cell, fn(data readerViewData) cells.Signal<readerViewActionRequested> { data.actionRequestedEvent.Clone() }).Connect(fn(value readerViewActionRequested) void capture($handler) { handler(value.actionValue, value.m) }) }
+
+    fn EmitActionRequested(self, actionValue String, m lettere.MessageInfo) void { cells.Read(self.cell, fn(data readerViewData) cells.Signal<readerViewActionRequested> { data.actionRequestedEvent.Clone() }).Emit(readerViewActionRequested { actionValue = strings.Copy(actionValue) m = m.Clone() }) }
+
+    fn ForgetActionRequested(self, id u64) void { cells.Read(self.cell, fn(data readerViewData) cells.Signal<readerViewActionRequested> { data.actionRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn OnNotice(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data readerViewData) cells.Signal<String> { data.noticeEvent.Clone() }).Connect($handler) }
+
+    fn EmitNotice(self, property String) void { cells.Read(self.cell, fn(data readerViewData) cells.Signal<String> { data.noticeEvent.Clone() }).Emit(property) }
+
+    fn ForgetNotice(self, id u64) void { cells.Read(self.cell, fn(data readerViewData) cells.Signal<String> { data.noticeEvent.Clone() }).Disconnect(id) }
+
+    /// Calls the handler each time this property is set.
+    fn OnNotify(self, name String, $handler fn() void) u64 {
+        const wanted = strings.Copy(name)
+        self.OnNotice(fn(property String) void capture($handler, $wanted) { if property == wanted { handler() } })
+    }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data readerViewData) cells.Signal<lettere.MessageInfo> { data.messageShownEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data readerViewData) cells.Signal<String> { data.openUriEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data readerViewData) cells.Signal<String> { data.toastEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data readerViewData) cells.Signal<readerViewActionRequested> { data.actionRequestedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data readerViewData) cells.Signal<String> { data.noticeEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Zoom(self) f64 {
+        return self.ZoomFactor()
+    }
+
+    fn SetZoom(self, valueValue f64) void {
+        const z = numeric.Clamp(valueValue, 0.5, 3.0)
+        if z == self.ZoomFactor() return
+        self.SetZoomFactor(z)
+        self.Web().SetZoom(z)
+    }
+
+    fn Restyle(self) void {
+        if self.Loaded().Size() > 0 || self.FileMode() {
+            self.RenderAll()
+        }
+        self.SyncPaper()
+    }
+
+    /// Leaves in the menu of a page what makes sense for mail: the link, the selection and Select All.
+    fn fillMenu(self, &menu webview.WebContextMenu) void {
+        var at = 0
+        while at < menu.Len(0) {
+            if menu.Hit.IsSelection && menu.Action(0, at) == webview.WebMenuAction.Copy && at == 0 { at += 1 } else { menu.Remove(0, at) }
+        }
+        if menu.Hit.IsLink {
+            const uri = strings.Copy(menu.Hit.LinkUri)
+            const opening = self.Clone()
+            menu.Insert(0, 0, i18n.TrIn("singularity-lettere", "Open Link"), fn() void capture($opening, $uri) { opening.EmitOpenUri(uri) })
+            const copied = strings.Copy(menu.Hit.LinkUri)
+            const copying = self.Clone()
+            menu.Insert(0, 1, i18n.TrIn("singularity-lettere", "Copy Link"), fn() void capture($copying, $copied) { copying.base().GetClipboard().SetText(copied) })
+        }
+        const selecting = self.Clone()
+        menu.Append(0, i18n.TrIn("singularity-lettere", "Select All"), fn() void capture($selecting) { selecting.Web().Execute("SelectAll") })
+    }
+
+    fn SyncPaper(self) void {
+        self.Web().SetTransparent(true)
+    }
+
+    fn ThemeColor(self, name String, fallback String) sit.Rgba {
+        match self.base().LookupColor(name) {
+            Some(color): { return color }
+            None: {}
+        }
+        match sit.ParseRgba(fallback) {
+            Some(color): color
+            None: sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+        }
+    }
+
+    fn Infos(self) cells.List<lettere.MessageInfo> {
+        const list = cells.Handles<lettere.MessageInfo>()
+        for l in self.Loaded().Items() {
+            list.Add(l.Info())
+        }
+        return list
+    }
+
+    fn OnPolicy(self, request webview.WebPolicyRequest) webview.WebPolicy {
+        if request.Kind == webview.WebPolicyKind.Response return .Undecided
+        const uri = strings.Copy(request.Navigation.Uri)
+        if uri == "about:blank" || uri == "about:srcdoc" return .Use
+        if strings.StartsWith(uri, "lettere:") {
+            self.HandleAction(cells.Substring(uri, 8, -1))
+            return .Ignore
+        }
+        if request.Navigation.IsUserGesture && (strings.StartsWith(uri, "http:") || strings.StartsWith(uri, "https:") || strings.StartsWith(uri, "mailto:")) {
+            self.EmitOpenUri(uri)
+        }
+        .Ignore
+    }
+
+    fn Find(self, id i64) LoadedMessage {
+        for l in self.Loaded().Items() {
+            if l.Info().IdValue() == id return l.Clone()
+        }
+        return NoLoadedMessage()
+    }
+
+    fn HandleAction(self, spec String) void {
+        const slash = cells.IndexOfChar(spec, 47, 0)
+        if slash < 0 return
+        const verb = cells.Substring(spec, 0, slash)
+        const rest = cells.Substring(spec, slash + 1, -1)
+        const parts = cells.Split(rest, "/", 0)
+        const l = self.Find(numeric.ParseInt64(parts.At(0)))
+        if l.IsNull() return
+        if verb == "attach" && parts.Size() > 1 && !l.Mime().IsNull() {
+            const idx = numeric.ParseInt(parts.At(1))
+            if idx >= 0 && idx < l.Mime().Attachments().Size() {
+                self.OpenAttachment(l.Mime().Attachments().At(idx))
+            }
+            return
+        }
+        if verb == "original" {
+            l.SetTranslation("")
+            self.RenderAll()
+            return
+        }
+        self.FocusMessage(l, false)
+        self.EmitActionRequested(verb, l.Info())
+    }
+
+    fn OnScript(self, msg String) void {
+        if strings.StartsWith(msg, "focus:") || strings.StartsWith(msg, "open:") {
+            const l = self.Find(numeric.ParseInt64(cells.Substring(msg, cells.IndexOfChar(msg, 58, 0) + 1, -1)))
+            if !l.IsNull() && (self.Current().IsNull() || self.Current().IdValue() != l.Info().IdValue()) {
+                self.FocusMessage(l, false)
+            }
+        }
+    }
+
+    fn FitScript(self) String {
+        const label = values.Replaced(values.Replaced(i18n.TrIn("singularity-lettere", "Show or hide quoted text"), "\\", "\\\\"), "'", "\\'")
+        return values.Replaced(ReaderViewFitScript(), "}) (%s);", "}) ('" + label + "');")
+    }
+
+    fn Probe(self) void {
+        if values.EnvironmentText("LETTERE_TEST_SCRIPT").IsNone() return
+        const owner = self.Clone()
+        fibers.Start(fn() void capture($owner) {
+            const v = evaluate(owner.Web(), "document.body ? document.body.innerText.length + ' ' + document.querySelectorAll ('iframe').length : 'nobody'", .None) else fault {
+                values.PrintError("reader: probe " + fault.Message + "\n")
+                return
+            }
+            values.PrintError("reader: text " + v.Text + " size " + format.I32(owner.Web().GetWidth()) + "x" + format.I32(owner.Web().GetHeight()) + "\n")
+        })
+    }
+
+    fn Fit(self) void {
+        self.Probe()
+        const first = self.Clone()
+        fibers.Start(fn() void capture($first) { first.runFit() })
+        self.SetFitting(self.Fitting() + 1)
+        const owner = self.Clone()
+        discard sit.AddTimeout(0, 400, fn() bool capture($owner) {
+            const again = owner.Clone()
+            fibers.Start(fn() void capture($again) {
+                again.runFit()
+                again.SetFitting(again.Fitting() - 1)
+            })
+            false
+        })
+    }
+
+    /// Fits the frames to their mail and waits for the script.
+    fn runFit(self) void {
+        const world Option<String> = .Some("lettere")
+        match evaluate(self.Web(), self.FitScript(), world) {
+            Ok(_): {}
+            Err(_): {}
+        }
+    }
+
+    fn WaitRendered(self) void {
+        while self.BodyStack().GetVisibleChildName() == "loading" || self.Web().IsLoading() || self.Fitting() > 0 {
+            const waiting = fibers.Current()
+            const resume2 = NewSourceFunc(fn() bool capture($waiting) {
+                waiting.Resume()
+                false
+            })
+            const resume = resume2.Clone()
+            discard sit.AddTimeout(0, 16, fn() bool capture($resume) { resume.Call() })
+            fibers.Pause()
+        }
+    }
+
+    fn Clear(self) void {
+        self.SetSerial(values.AddU32(self.Serial(), 1))
+        self.SetCurrent(lettere.NoMessageInfo())
+        self.SetMime(lettere.NoMimeMessage())
+        self.SetCrypto(lettere.NoCryptoResult())
+        self.SetLoaded(cells.Handles<LoadedMessage>())
+        self.SetFileMode(false)
+        self.InviteSlotClear()
+    }
+
+    fn InviteSlotClear(self) void {
+        var c Option<sit.WidgetRef> = .None
+        while true {
+            c = self.InviteSlot().GetFirstChild()
+            if !(!c.IsNone()) break
+            self.InviteSlot().Remove(values.Must(c))
+        }
+    }
+
+    fn ShowConversation(self, messages cells.List<lettere.MessageInfo>, focus lettere.MessageInfo, sync lettere.AccountSync) void {
+        self.SetSync(sync.Clone())
+        self.SetFileMode(false)
+        self.SetSerial(values.AddU32(self.Serial(), 1))
+        const my = self.Serial()
+        self.SetLoaded(cells.Handles<LoadedMessage>())
+        const target = values.NewVar<LoadedMessage>(NoLoadedMessage(), fn(value LoadedMessage) LoadedMessage { value.Clone() })
+        for m in messages.Items() {
+            const l = NewLoadedMessage(m)
+            self.Loaded().Add(l.Clone())
+            if m.IdValue() == focus.IdValue() {
+                target.Set(l.Clone())
+            }
+        }
+        if target.Get().IsNull() {
+            target.Set(NewLoadedMessage(focus))
+            self.Loaded().Add(target.Get())
+        }
+        self.SetCurrent(focus.Clone())
+        self.SetMime(lettere.NoMimeMessage())
+        self.SetCrypto(lettere.NoCryptoResult())
+        self.SetImagesLoaded(false)
+        self.Subject().SetLabel(focus.Subject() if focus.Subject() != "" else i18n.TrIn("singularity-lettere", "(No Subject)"))
+        self.ClearAttachments()
+        self.InviteSlotClear()
+        self.Notice().SetVisible(false)
+        self.Security().SetVisible(false)
+        self.ReceiptNotice().SetVisible(false)
+        self.UnsubscribeBox().SetVisible(false)
+        self.UpdateChips()
+        self.BodyStack().SetVisibleChildName("loading")
+        const owner = self.Clone()
+        const target2 = target.Clone()
+        fibers.Start(fn() void capture($owner, my, $target2) {
+            owner.LoadAll(my, target2.Get())
+        })
+    }
+
+    fn LoadOne(self, l LoadedMessage) void {
+        const cached = self.App().Store().Body(l.Info().IdValue())
+        var raw = cached.Copy()
+        if raw.IsNull() {
+            const s = values.ValueOr<lettere.AccountSync>(self.App().Syncs().Get(l.Info().Account()), lettere.NoAccountSync())
+            if s.IsNull() {
+                l.SetError(i18n.TrIn("singularity-lettere", "This message was not saved on this computer."))
+                return
+            }
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = s.LoadBody(l.Info()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                raw = got.Clone()
+                break
+            }
+            match failure {
+                Some(e): {
+                    l.SetError(i18n.Fill1(i18n.TrIn("singularity-lettere", "Download failed: offline or no reply from the server. %s"), e.Message))
+                    return
+                }
+                None: {}
+            }
+            if raw.IsNull() {
+                l.SetError(i18n.TrIn("singularity-lettere", "Message deleted on the server."))
+                return
+            }
+        }
+        const result = lettere.Open(raw, .Some(self.App().base().Native))
+        l.SetCrypto(result.Clone())
+        l.SetMime(result.Message())
+    }
+
+    fn LoadAll(self, my u32, target LoadedMessage) void {
+        self.LoadOne(target)
+        if my != self.Serial() return
+        if target.Mime().IsNull() {
+            self.ShowFailure(target.Error())
+            return
+        }
+        self.FocusMessage(target, true)
+        self.RenderAll()
+        for l in self.Loaded().Items() {
+            if l.Same(target) continue
+            self.LoadOne(l)
+            if my != self.Serial() return
+            self.RenderAll()
+        }
+    }
+
+    fn ShowFile(self, msg lettere.MimeMessage, title String) void {
+        self.Clear()
+        self.SetSync(lettere.NoAccountSync())
+        self.SetFileMode(true)
+        self.SetFileMessage(msg.Clone())
+        self.SetFileTitle(strings.Copy(title))
+        self.Subject().SetLabel(msg.Subject() if msg.Subject() != "" else strings.Copy(title))
+        const info = lettere.NewMessageInfo()
+        info.SetIdValue(-1)
+        const from = msg.From()
+        info.SetSenderName(from.At(0).Name() if from.Size() > 0 else "")
+        info.SetSenderEmail(from.At(0).Email() if from.Size() > 0 else "")
+        info.SetToList(lettere.FormatAddresses(msg.To()))
+        info.SetCcList(lettere.FormatAddresses(msg.Cc()))
+        info.SetSubject(msg.Subject())
+        const d = msg.Date()
+        info.SetDate(d.ToUnix() if !d.IsNull() else 0)
+        const l = NewLoadedMessage(info)
+        l.SetMime(msg.Clone())
+        self.Loaded().Add(l.Clone())
+        self.SetCurrent(lettere.NoMessageInfo())
+        self.SetMime(msg.Clone())
+        self.ClearAttachments()
+        for a in msg.Attachments().Items() {
+            self.AddAttachment(a)
+        }
+        self.FinishAttachments()
+        self.Chips().SetVisible(false)
+        self.Security().SetVisible(false)
+        self.ReceiptNotice().SetVisible(false)
+        self.UnsubscribeBox().SetVisible(false)
+        self.RenderAll()
+        self.ShowInvite(msg, lettere.NoMessageInfo())
+    }
+
+    fn ShowFailure(self, text String) void {
+        self.Failure().SetDescription(text)
+        self.FailureRetry().SetVisible(!self.Sync().IsNull() && !self.Current().IsNull())
+        self.BodyStack().SetVisibleChildName("failure")
+    }
+
+    fn SenderTrusted(self, email String) bool {
+        if email == "" return false
+        for s in self.App().Settings().GetStrv("image-senders").Items() {
+            if values.Down(s) == values.Down(email) return true
+        }
+        return false
+    }
+
+    fn AllowImages(self, l LoadedMessage) bool {
+        return self.App().Settings().GetBoolean("load-remote-images") || self.SenderTrusted(l.Info().SenderEmail()) || self.ImagesLoaded() || l.Images()
+    }
+
+    fn UpdateChips(self) void {
+        var c Option<sit.WidgetRef> = .None
+        while true {
+            c = self.Chips().GetFirstChild()
+            if !(!c.IsNone()) break
+            self.Chips().Remove(values.Must(c))
+        }
+        if self.Current().IsNull() {
+            self.Chips().SetVisible(false)
+            return
+        }
+        var n = 0
+        if self.Current().Importance() > 0 {
+            self.Chips().Append(self.Chip(i18n.TrIn("singularity-lettere", "High Importance"), "#e01b24"))
+            n += 1
+        } else {
+            if self.Current().Importance() < 0 {
+                self.Chips().Append(self.Chip(i18n.TrIn("singularity-lettere", "Low Importance"), "#77767b"))
+                n += 1
+            }
+        }
+        for cat in self.Current().Categories().Items() {
+            self.Chips().Append(self.Chip(cat, self.App().Categories().ColorOf(cat)))
+            n += 1
+        }
+        if self.Current().Flagged() {
+            var label = i18n.TrIn("singularity-lettere", "Flagged for Follow Up")
+            if self.Current().Completed() {
+                label = i18n.TrIn("singularity-lettere", "Completed")
+            } else {
+                if self.Current().Due() > 0 {
+                    label = i18n.Fill1(i18n.TrIn("singularity-lettere", "Follow Up by %s"), FormatWhen(self.Current().Due()))
+                }
+            }
+            self.Chips().Append(self.Chip(label, "#2ec27e" if self.Current().Completed() else "#e66100"))
+            n += 1
+        }
+        self.Chips().SetVisible(n > 0)
+    }
+
+    fn Chip(self, text String, color String) sit.WidgetRef {
+        const box = sit.NewBox(sit.Orientation.Horizontal, 6)
+        box.AddCssClass("lettere-chip")
+        const dot = sit.NewBox(sit.Orientation.Horizontal, 0)
+        dot.AddCssClass("lettere-chip-dot")
+        dot.SetSizeRequest(10, 10)
+        dot.SetValign(sit.Align.Center)
+        const provider = sit.NewCssProvider()
+        provider.LoadFromString("box { background-color: " + color + "; }")
+        dot.AddStyleProvider(provider, sit.StyleProviderPriorityApplication())
+        box.Append(dot)
+        const l = sit.NewLabel(text)
+        l.AddCssClass("caption")
+        box.Append(l)
+        return box.AsWidget()
+    }
+
+    fn FocusMessage(self, l LoadedMessage, initial bool) void {
+        self.SetCurrent(l.Info())
+        self.SetMime(l.Mime())
+        self.SetCrypto(l.Crypto())
+        self.SetImagesAllowed(self.AllowImages(l))
+        self.UpdateChips()
+        self.ClearAttachments()
+        if !l.Mime().IsNull() {
+            for a in l.Mime().Attachments().Items() {
+                self.AddAttachment(a)
+            }
+            self.FinishAttachments()
+        }
+        self.UpdateSecurity(l)
+        self.UnsubscribeBox().SetVisible(l.Info().ListUnsubscribe() != "")
+        const ask = l.Info().ReceiptTo() != "" && (l.Info().Flags() & 1024) == 0 && self.App().Settings().GetString("read-receipts") == "ask" && !self.IsFromMe(l.Info())
+        self.ReceiptNotice().SetVisible(ask)
+        if l.Info().ReceiptTo() != "" && (l.Info().Flags() & 1024) == 0 && self.App().Settings().GetString("read-receipts") == "always" && !self.IsFromMe(l.Info()) {
+            self.EmitActionRequested("receipt-send", l.Info())
+        }
+        self.InviteSlotClear()
+        if !l.Mime().IsNull() {
+            self.ShowInvite(l.Mime(), l.Info())
+        }
+        var anyRemote = false
+        for x in self.Loaded().Items() {
+            if !x.Mime().IsNull() && x.Mime().HasRemoteContent() && !self.AllowImages(x) {
+                anyRemote = true
+            }
+        }
+        self.Notice().SetVisible(anyRemote)
+        if !initial {
+            self.Web().Evaluate("document.querySelectorAll ('section.msg').forEach (function (s) { s.classList.toggle ('current', s.dataset.id == '" + format.I64(l.Info().IdValue()) + "'); });", .Some("lettere"), fn(_result webview.WebResult) void {})
+        }
+        self.EmitMessageShown(l.Info())
+    }
+
+    fn IsFromMe(self, m lettere.MessageInfo) bool {
+        for a in self.App().Accounts().Accounts().Items() {
+            if values.Down(a.Email()) == values.Down(m.SenderEmail()) return true
+        }
+        return false
+    }
+
+    fn UpdateSecurity(self, l LoadedMessage) void {
+        const c = l.Crypto()
+        if c.IsNull() || c.Kind() == "" {
+            self.Security().SetVisible(false)
+            return
+        }
+        self.Security().SetVisible(true)
+        self.SecurityIcon().SetFromIconName("security-high-symbolic" if c.Ok() else "security-low-symbolic")
+        self.SecurityLabel().SetLabel(c.Describe())
+        if c.Ok() {
+            self.Security().RemoveCssClass("error")
+        } else {
+            self.Security().AddCssClass("error")
+        }
+    }
+
+    fn ShowInvite(self, msg lettere.MimeMessage, info lettere.MessageInfo) void {
+        const invite = CalendarInviteFromMessage(msg)
+        if invite.IsNull() return
+        const card = NewInviteCard(self.App(), invite, info)
+        const owner = self.Clone()
+        discard card.OnToast(fn(t String) void capture($owner) {
+            owner.EmitToast(t)
+        })
+        self.InviteSlot().Append(card.base())
+    }
+
+    fn CardHtml(self, l LoadedMessage, dark bool) String {
+        const m = l.Info()
+        const sb = cells.NewWriter()
+        const isCurrent = !self.Current().IsNull() && m.IdValue() == self.Current().IdValue()
+        const open = isCurrent || m.Unread() || self.Loaded().Size() == 1 || l.Same(self.Loaded().At(self.Loaded().Size() - 1))
+        sb.Append("<section class=\"msg" + (" current" if isCurrent else "") + "\" data-id=\"" + format.I64(m.IdValue()) + "\">")
+        sb.Append("<details" + (" open" if open else "") + "><summary>")
+        const who = m.SenderDisplay() if m.SenderDisplay() != "" else i18n.TrIn("singularity-lettere", "Unknown Sender")
+        const face = self.App().Contacts().PhotoFor(m.SenderEmail()) if m.SenderEmail() != "" else .None
+        if !face.IsNone() {
+            sb.Append("<img class=\"face\" alt=\"\" src=\"" + lettere.Attr(cells.OrEmpty(face)) + "\">")
+        } else {
+            sb.Append("<span class=\"face mono\" aria-hidden=\"true\">" + lettere.HtmlEscape(cells.CharText(values.UpperChar(cells.CharAt(who, 0)))) + "</span>")
+        }
+        sb.Append("<span class=\"who\">" + lettere.HtmlEscape(who) + "</span>")
+        if m.SenderName() != "" && m.SenderEmail() != "" {
+            sb.Append("<span class=\"addr\">" + lettere.HtmlEscape(m.SenderEmail()) + "</span>")
+        }
+        if m.SenderEmail() != "" && !self.App().Contacts().Knows(m.SenderEmail()) {
+            sb.Append("<a class=\"add\" href=\"lettere:add-contact/" + format.I64(m.IdValue()) + "\">" + lettere.HtmlEscape(i18n.TrIn("singularity-lettere", "Add to Contacts")) + "</a>")
+        }
+        sb.Append("<span class=\"when\">" + lettere.HtmlEscape(FormatFull(m.Date())) + "</span>")
+        sb.Append("<span class=\"pv\">" + lettere.HtmlEscape(m.Preview()) + "</span>")
+        sb.Append("</summary>")
+        const to = lettere.ParseAddresses(m.ToList())
+        const cc = lettere.ParseAddresses(m.CcList())
+        sb.Append("<div class=\"meta\">")
+        if to.Size() > 0 {
+            sb.Append("<div>" + lettere.HtmlEscape(i18n.Fill1(i18n.TrIn("singularity-lettere", "To: %s"), lettere.DisplayAddresses(to))) + "</div>")
+        }
+        if cc.Size() > 0 {
+            sb.Append("<div>" + lettere.HtmlEscape(i18n.Fill1(i18n.TrIn("singularity-lettere", "Cc: %s"), lettere.DisplayAddresses(cc))) + "</div>")
+        }
+        sb.Append("</div>")
+        if m.IdValue() >= 0 {
+            sb.Append("<div class=\"acts\">")
+            const id = format.I64(m.IdValue())
+            sb.Append("<a href=\"lettere:reply/" + id + "\">" + lettere.HtmlEscape(i18n.TrIn("singularity-lettere", "Reply")) + "</a>")
+            sb.Append("<a href=\"lettere:reply-all/" + id + "\">" + lettere.HtmlEscape(i18n.TrIn("singularity-lettere", "Reply All")) + "</a>")
+            sb.Append("<a href=\"lettere:forward/" + id + "\">" + lettere.HtmlEscape(i18n.TrIn("singularity-lettere", "Forward")) + "</a>")
+            if l.Translation() == "" {
+                sb.Append("<a href=\"lettere:translate/" + id + "\">" + lettere.HtmlEscape(i18n.TrIn("singularity-lettere", "Translate")) + "</a>")
+            } else {
+                sb.Append("<a href=\"lettere:original/" + id + "\">" + lettere.HtmlEscape(i18n.TrIn("singularity-lettere", "Show Original")) + "</a>")
+            }
+            sb.Append("</div>")
+        }
+        if l.Mime().IsNull() {
+            sb.Append("<div class=\"err\">" + lettere.HtmlEscape(l.Error() if l.Error() != "" else i18n.TrIn("singularity-lettere", "Loading Message")) + "</div>")
+        } else {
+            const doc = lettere.MessageDocument(l.Mime(), self.AllowImages(l), dark, l.Translation())
+            sb.Append("<iframe sandbox=\"allow-same-origin allow-popups allow-popups-to-escape-sandbox\" title=\"" + lettere.Attr(i18n.Fill1(i18n.TrIn("singularity-lettere", "Message from %s"), who)) + "\" srcdoc=\"" + lettere.Attr(doc) + "\"></iframe>")
+            if l.Mime().Attachments().Size() > 0 && self.Loaded().Size() > 1 {
+                sb.Append("<div class=\"atts\">")
+                for i in range(0, l.Mime().Attachments().Size(), 1) {
+                    const a = l.Mime().Attachments().At(i)
+                    sb.Append("<a href=\"lettere:attach/" + format.I64(m.IdValue()) + "/" + format.I32(i) + "\">" + lettere.HtmlEscape(a.Filename()) + " (" + lettere.HtmlEscape(gio.FormatSize(values.UlongOfI32(a.Data().Size()))) + ")</a>")
+                }
+                sb.Append("</div>")
+            }
+        }
+        sb.Append("</details></section>")
+        return sb.Text()
+    }
+
+    fn Refresh(self) void {
+        self.RenderAll()
+    }
+
+    fn RenderAll(self) void {
+        const dark = self.App().DarkReading()
+        var allow = true
+        for l in self.Loaded().Items() {
+            if !self.AllowImages(l) {
+                allow = false
+            }
+        }
+        self.SetImagesAllowed(allow)
+        const fgC = self.ThemeColor("window_fg_color", "#ffffff")
+        const fg = ReaderViewCss(fgC, 1.0)
+        const card = ReaderViewCss(self.ThemeColor("card_bg_color", "rgba(255,255,255,0.08)"), 1.0)
+        const dim = ReaderViewCss(fgC, 0.62)
+        const line = ReaderViewCss(fgC, 0.1)
+        const accent = ReaderViewCss(self.ThemeColor("accent_color", "#3584e4"), 1.0)
+        const accentBg = ReaderViewCss(self.ThemeColor("accent_bg_color", "#3584e4"), 1.0)
+        const accentFg = ReaderViewCss(self.ThemeColor("accent_fg_color", "#ffffff"), 1.0)
+        const sb = cells.NewWriter()
+        sb.Append("<!DOCTYPE html><html><head><meta charset=\"utf-8\">")
+        sb.Append("<meta http-equiv=\"Content-Security-Policy\" content=\"" + lettere.OuterPolicy(allow) + "\">")
+        sb.Append("<style>html,body{margin:0;padding:0;background:transparent;color:" + fg + ";font-family:sans-serif;font-size:14px;}")
+        sb.Append("section.msg{margin:0 0 10px 0;padding:10px 16px 12px 16px;border-radius:12px;background:" + card + ";}")
+        sb.Append("summary{cursor:pointer;list-style:none;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;padding:4px 0;}summary::-webkit-details-marker{display:none;}")
+        sb.Append(".face{width:28px;height:28px;border-radius:50%;object-fit:cover;align-self:center;flex:none;}.face.mono{display:inline-flex;align-items:center;justify-content:center;background:" + accentBg + ";color:" + accentFg + ";font-weight:700;font-size:13px;}")
+        sb.Append(".who{font-weight:700;}.addr,.when,.meta{color:" + dim + ";font-size:12px;}.when{margin-left:auto;}")
+        sb.Append("details[open] .pv{display:none;}.pv{color:" + dim + ";font-size:12px;flex-basis:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}")
+        sb.Append(".acts{margin:6px 0 8px 0;display:flex;gap:6px;font-size:12px;}.acts a{color:" + fg + ";text-decoration:none;padding:3px 10px;border-radius:999px;background:" + line + ";}.acts a:hover{color:" + accent + ";}.atts a,a.add{color:" + accent + ";text-decoration:none;}a.add{font-size:12px;}.atts{display:flex;flex-wrap:wrap;gap:12px;margin:6px 0;font-size:12px;}")
+        sb.Append("iframe{border:0;width:100%;min-height:40px;display:block;background:transparent;border-radius:8px;}.err{color:" + dim + ";padding:10px 0;}")
+        sb.Append("</style></head><body>")
+        for l2 in self.Loaded().Items() {
+            sb.Append(self.CardHtml(l2, dark))
+        }
+        sb.Append("</body></html>")
+        self.Web().LoadHtml(sb.Text(), .Some("about:blank"))
+        self.BodyStack().SetVisibleChildName("html")
+    }
+
+    fn LoadImages(self) void {
+        self.SetImagesLoaded(true)
+        self.SetImagesAllowed(true)
+        self.Notice().SetVisible(false)
+        for l in self.Loaded().Items() {
+            l.SetImages(true)
+        }
+        self.RenderAll()
+    }
+
+    fn TrustSender(self) void {
+        const email = self.Current().SenderEmail() if !self.Current().IsNull() else (self.Mime().From().At(0).Email() if !self.Mime().IsNull() && self.Mime().From().Size() > 0 else "")
+        if email != "" {
+            var list = self.App().Settings().GetStrv("image-senders")
+            list.Add(values.Down(email))
+            discard self.App().Settings().SetStrv("image-senders", list)
+        }
+        self.LoadImages()
+    }
+
+    fn TranslateCurrent(self) void {
+        const l = self.Find(self.Current().IdValue()) if !self.Current().IsNull() else (self.Loaded().At(0) if self.Loaded().Size() > 0 else NoLoadedMessage())
+        if l.IsNull() || l.Mime().IsNull() return
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = Translate(l.Mime().BodyText()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const text = strings.Copy(got)
+            l.SetTranslation(strings.Copy(text))
+            self.RenderAll()
+            break
+        }
+        match failure {
+            Some(e): {
+                self.EmitToast(i18n.Fill1(i18n.TrIn("singularity-lettere", "Can't translate: %s"), e.Message))
+            }
+            None: {}
+        }
+    }
+
+    fn ShowTranslation(self, m lettere.MessageInfo) void {
+        const l = self.Find(m.IdValue())
+        if l.IsNull() return
+        self.SetCurrent(m.Clone())
+        const owner = self.Clone()
+        fibers.Start(fn() void capture($owner) {
+            owner.TranslateCurrent()
+        })
+    }
+
+    fn ClearAttachments(self) void {
+        var c Option<sit.WidgetRef> = .None
+        while true {
+            c = self.Attachments().GetFirstChild()
+            if !(!c.IsNone()) break
+            self.Attachments().Remove(values.Must(c))
+        }
+        self.AttachmentsScroll().SetVisible(false)
+        self.ShownAttachments().Clear()
+    }
+
+    fn AttachmentAt(self, index i32) lettere.Attachment {
+        return self.ShownAttachments().At(index) if index >= 0 && index < self.ShownAttachments().Size() else lettere.NoAttachment()
+    }
+
+    fn WriteTemp(self, a lettere.Attachment) platform.File {
+        const dir = values.JoinPath([values.UserCacheDirectory(), "singularity-lettere", "attachments", format.U32(self.Serial())])
+        discard values.MakeDirectories(dir)
+        var name = values.Replaced(a.Filename(), "/", "_")
+        if name == "" || name == "." || name == ".." {
+            name = "attachment"
+        }
+        const f = platform.FileForPath(values.JoinPath([strings.Copy(dir), strings.Copy(name)]))
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = f.ReplaceContents(a.Data()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            return f
+        }
+        match failure {
+            Some(e): {
+                self.EmitToast(i18n.Fill2(i18n.TrIn("singularity-lettere", "Can't prepare %s: %s"), a.Filename(), e.Message))
+                return platform.NoFile()
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn AddAttachment(self, a lettere.Attachment) void {
+        const owner = self.Clone()
+        const a2 = a.Clone()
+        const chip = NewAttachmentChip(a, NewDragFile(fn() platform.File capture($owner, $a2) {
+            owner.WriteTemp(a2)
+        }))
+        const index = self.ShownAttachments().Size()
+        self.ShownAttachments().Add(a.Clone())
+        const owner2 = self.Clone()
+        const a3 = a.Clone()
+        discard chip.OnOpenRequested(fn() void capture($owner2, $a3) {
+            owner2.PreviewAttachment(a3)
+        })
+        const owner3 = self.Clone()
+        const a4 = a.Clone()
+        discard chip.OnSaveRequested(fn() void capture($owner3, $a4) {
+            owner3.SaveAttachment(a4)
+        })
+        const click = sit.NewGestureClick()
+        click.SetButton(3)
+        const owner4 = self.Clone()
+        const chip2 = chip.Clone()
+        discard click.OnPressed(fn(n i32, x f64, y f64) void capture(click, $owner4, $chip2, index) {
+            discard click.SetState(sit.EventSequenceState.Claimed)
+            owner4.AttachmentMenu(chip2.base().AsWidget(), index, x, y)
+        })
+        chip.base().AddController(click)
+        const press = sit.NewGestureLongPress()
+        const owner5 = self.Clone()
+        const chip3 = chip.Clone()
+        discard press.OnPressed(fn(x f64, y f64) void capture(press, $owner5, $chip3, index) {
+            discard press.SetState(sit.EventSequenceState.Claimed)
+            owner5.AttachmentMenu(chip3.base().AsWidget(), index, x, y)
+        })
+        chip.base().AddController(press)
+        self.Attachments().Append(chip.base())
+    }
+
+    fn FinishAttachments(self) void {
+        self.AttachmentsScroll().SetVisible(self.ShownAttachments().Size() > 0)
+        if self.ShownAttachments().Size() < 2 return
+        const all = sit.NewButtonWithLabel(i18n.TrIn("singularity-lettere", "Save All…"))
+        all.AddCssClass("flat")
+        all.SetValign(sit.Align.Center)
+        const owner = self.Clone()
+        discard all.OnClicked(fn() void capture($owner) {
+            owner.SaveAll()
+        })
+        self.Attachments().Append(all)
+    }
+
+    fn AttachmentMenu(self, chip sit.WidgetRef, index i32, x f64, y f64) void {
+        const target = appcore.VariantInt32(index)
+        const menu = sinty.NewContextMenu(chip)
+        const owner = self.Clone()
+        const target2 = target.Clone()
+        menu.AddItem(i18n.TrIn("singularity-lettere", "Preview"), "view-reveal-symbolic", fn() void capture($owner, $target2) {
+            discard owner.base().ActivateActionVariant("reader.preview-attachment", .Some(target2.Clone()))
+        })
+        const owner2 = self.Clone()
+        const target3 = target.Clone()
+        menu.AddItem(i18n.TrIn("singularity-lettere", "Open"), "document-open-symbolic", fn() void capture($owner2, $target3) {
+            discard owner2.base().ActivateActionVariant("reader.open-attachment", .Some(target3.Clone()))
+        })
+        const owner3 = self.Clone()
+        const target4 = target.Clone()
+        menu.AddItem(i18n.TrIn("singularity-lettere", "Save…"), "document-save-symbolic", fn() void capture($owner3, $target4) {
+            discard owner3.base().ActivateActionVariant("reader.save-attachment", .Some(target4.Clone()))
+        })
+        const owner4 = self.Clone()
+        const target5 = target.Clone()
+        menu.AddItem(i18n.TrIn("singularity-lettere", "Share…"), "singularity-share-symbolic", fn() void capture($owner4, $target5) {
+            discard owner4.base().ActivateActionVariant("reader.share-attachment", .Some(target5.Clone()))
+        })
+        menu.Popover.SetPointingTo(.Some(sit.Rectangle { X = values.IntOfF64(x) Y = values.IntOfF64(y) Width = 1 Height = 1 }))
+        menu.Popup()
+    }
+
+    fn PreviewAttachment(self, a lettere.Attachment) void {
+        const owner = self.Clone()
+        const a2 = a.Clone()
+        const dlg = NewAttachmentPreview(self.App(), a, NewDragFile(fn() platform.File capture($owner, $a2) {
+            owner.WriteTemp(a2)
+        }))
+        dlg.base().Window.SetTransientFor(values.Must(values.Must(self.base().GetRoot()).AsWindow()))
+        const owner2 = self.Clone()
+        const a3 = a.Clone()
+        discard dlg.OnOpenRequested(fn() void capture($owner2, $a3) {
+            owner2.OpenAttachment(a3)
+        })
+        const owner3 = self.Clone()
+        const a4 = a.Clone()
+        discard dlg.OnSaveRequested(fn() void capture($owner3, $a4) {
+            owner3.SaveAttachment(a4)
+        })
+        dlg.base().OpenDialog()
+    }
+
+    fn OpenAttachment(self, a lettere.Attachment) void {
+        const f = self.WriteTemp(a)
+        if f.IsNull() return
+        const f2 = f.Clone()
+        const owner = self.Clone()
+        const a2 = a.Clone()
+        fibers.Start(fn() void capture($f2, $owner, $a2) {
+            const outcome = sit.NewFileLauncher(.Some(f2.Clone())).Launch(values.Must(owner.base().GetRoot()).AsWindow(), .None)
+            var failure Option<values.Fault> = .None
+            while true {
+                discard outcome
+                break
+            }
+            match failure {
+                Some(e): {
+                    owner.EmitToast(i18n.Fill1(i18n.TrIn("singularity-lettere", "No app can open %s"), a2.Filename()))
+                }
+                None: {}
+            }
+        })
+    }
+
+    fn ShareAttachment(self, a lettere.Attachment) void {
+        const f = self.WriteTemp(a)
+        if f.IsNull() return
+        var files = texts.NewList()
+        files.Append(cells.OrEmpty(f.GetPath()))
+        discard services.ShareFiles(windowAround(self.base()), files)
+    }
+
+    fn SaveAttachment(self, a lettere.Attachment) void {
+        const dialog = sit.NewFileDialog()
+        dialog.SetTitle(i18n.TrIn("singularity-lettere", "Save Attachment"))
+        dialog.SetInitialName(a.Filename())
+        const owner = self.Clone()
+        const a2 = a.Clone()
+        fibers.Start(fn() void capture(dialog, $owner, $a2) {
+            var failure Option<values.Fault> = .None
+            while true {
+                const f = appcore.ChooseSave(windowAround(owner.base()), dialog) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                if f.IsNull() return
+                const got = f.ReplaceContents(a2.Data()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                owner.EmitToast(i18n.Fill1(i18n.TrIn("singularity-lettere", "Saved %s"), cells.OrEmpty(f.GetBasename())))
+                break
+            }
+            match failure {
+                Some(e): {
+                    if !e.Matches("GLib.IOError") && !e.Matches("Sit.DialogError") {
+                        owner.EmitToast(i18n.Fill1(i18n.TrIn("singularity-lettere", "Can't save: %s"), e.Message))
+                    }
+                }
+                None: {}
+            }
+        })
+    }
+
+    fn SaveAll(self) void {
+        const dialog = sit.NewFileDialog()
+        dialog.SetTitle(i18n.TrIn("singularity-lettere", "Save All Attachments"))
+        const owner = self.Clone()
+        fibers.Start(fn() void capture(dialog, $owner) {
+            var failure Option<values.Fault> = .None
+            while true {
+                const dir = appcore.ChooseFolder(windowAround(owner.base()), dialog) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                if dir.IsNull() return
+                var n = 0
+                for a in owner.ShownAttachments().Items() {
+                    const name = values.Replaced(a.Filename(), "/", "_")
+                    var f = dir.GetChild(name)
+                    var k = 2
+                    while f.QueryExists() {
+                        const dot = values.LastIndexOfChar(name, 46, 0)
+                        f = dir.GetChild(cells.Substring(name, 0, dot) + " (" + format.I32(k) + ")" + cells.Substring(name, dot, -1) if dot > 0 else name + " (" + format.I32(k) + ")")
+                        k += 1
+                    }
+                    const got = f.ReplaceContents(a.Data()) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    n += 1
+                }
+                if !failure.IsNone() break
+                owner.EmitToast(i18n.Fill1(i18n.TrNIn("singularity-lettere", "Saved %d attachment", "Saved %d attachments", n), format.I32(n)))
+                break
+            }
+            match failure {
+                Some(e): {
+                    if !e.Matches("GLib.IOError") && !e.Matches("Sit.DialogError") {
+                        owner.EmitToast(i18n.Fill1(i18n.TrIn("singularity-lettere", "Can't save: %s"), e.Message))
+                    }
+                }
+                None: {}
+            }
+        })
+    }
+
+    fn CurrentRaw(self) values.Octets {
+        if !self.Current().IsNull() return self.App().Store().Body(self.Current().IdValue())
+        return values.NoOctets()
+    }
+
+    fn Print(self, parent sit.Window) void {
+        if self.Mime().IsNull() return
+        const from = cells.Strip(self.Current().SenderName() + " " + self.Current().SenderEmail()) if !self.Current().IsNull() else (self.Mime().From().At(0).ToString() if self.Mime().From().Size() > 0 else "")
+        const to = i18n.Fill1(i18n.TrIn("singularity-lettere", "To: %s"), lettere.DisplayAddresses(self.Mime().To())) if self.Mime().To().Size() > 0 else ""
+        const cc = i18n.Fill1(i18n.TrIn("singularity-lettere", "Cc: %s"), lettere.DisplayAddresses(self.Mime().Cc())) if self.Mime().Cc().Size() > 0 else ""
+        const d i64 = self.Current().Date() if !self.Current().IsNull() else (self.Mime().Date().ToUnix() if !self.Mime().Date().IsNull() else 0)
+        const header = MailPrintSourceHeaderBlock(self.Subject().GetLabel(), from, to, cc, FormatFull(d))
+        const html = self.Mime().TextHtml() if self.Mime().TextHtml() != "" else lettere.PlainBody(self.Mime().TextPlain())
+        const source = NewMailPrintSource(self.Subject().GetLabel(), html, self.Mime().InlineParts(), self.ImagesAllowed(), header)
+        const over = parent.Clone()
+        fibers.Start(fn() void capture($over, $source) { discard printing.RunSource(.Some(over), source, printing.NoJobOptions()) })
+    }
+
+    fn PrintConversation(self, parent sit.Window) void {
+        if self.Loaded().Size() == 0 return
+        const sb = cells.NewWriter()
+        for l in self.Loaded().Items() {
+            if l.Mime().IsNull() continue
+            const to = i18n.Fill1(i18n.TrIn("singularity-lettere", "To: %s"), lettere.DisplayAddresses(l.Mime().To())) if l.Mime().To().Size() > 0 else ""
+            sb.Append(MailPrintSourceHeaderBlock(l.Info().Subject(), cells.Strip(l.Info().SenderName() + " " + l.Info().SenderEmail()), to, "", FormatFull(l.Info().Date())))
+            sb.Append(l.Mime().TextHtml() if l.Mime().TextHtml() != "" else lettere.PlainBody(l.Mime().TextPlain()))
+            sb.Append("<hr>")
+        }
+        const parts = cells.TextMap<lettere.Attachment>(fn(value lettere.Attachment) lettere.Attachment { value.Clone() })
+        for l2 in self.Loaded().Items() {
+            if !l2.Mime().IsNull() {
+                values.SetAll(parts, l2.Mime().InlineParts())
+            }
+        }
+        const source = NewMailPrintSource(self.Subject().GetLabel(), sb.Text(), parts, self.ImagesAllowed(), "")
+        const over = parent.Clone()
+        fibers.Start(fn() void capture($over, $source) { discard printing.RunSource(.Some(over), source, printing.NoJobOptions()) })
+    }
+}
+
+fn NoReaderView() ReaderView { ReaderView { native = .None cell = cells.NullCell<readerViewData>() } }
+
+fn readerViewFields() readerViewData {
+
+    readerViewData {
+        app = NoLettereApp()
+        subject = .None
+        chips = .None
+        notice = .None
+        receiptNotice = .None
+        security = .None
+        securityIcon = .None
+        securityLabel = .None
+        unsubscribeBox = .None
+        inviteSlot = .None
+        web = .None
+        paper = .None
+        bodyStack = .None
+        failure = .None
+        failureRetry = .None
+        attachments = .None
+        attachmentsScroll = .None
+        loaded = cells.Handles<LoadedMessage>()
+        shownAttachments = cells.Handles<lettere.Attachment>()
+        sync = lettere.NoAccountSync()
+        serial = 0
+        fileMode = false
+        fileMessage = lettere.NoMimeMessage()
+        fileTitle = ""
+        fitting = 0
+        zoomFactor = 1.0
+        current = lettere.NoMessageInfo()
+        mime = lettere.NoMimeMessage()
+        imagesLoaded = false
+        imagesAllowed = false
+        crypto = lettere.NoCryptoResult()
+        messageShownEvent = cells.NewSignal<lettere.MessageInfo>()
+        openUriEvent = cells.NewSignal<String>()
+        toastEvent = cells.NewSignal<String>()
+        actionRequestedEvent = cells.NewSignal<readerViewActionRequested>()
+        noticeEvent = cells.NewSignal<String>()
+    }
+}
+
+fn freshReaderView() ReaderView {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    ReaderView { native = .Some(base) cell = cells.NewCell(readerViewFields()) }
+}
+
+fn NewReaderView(app LettereApp) ReaderView {
+    const made = freshReaderView()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(0)
+    made.SetApp(app.Clone())
+    made.base().SetVexpand(true)
+    made.base().SetHexpand(true)
+    made.SetSubject(sit.NewLabel(""))
+    made.Subject().SetXalign(0)
+    made.Subject().SetWrap(true)
+    made.Subject().SetWrapMode(sit.WrapMode.WordChar)
+    made.Subject().SetSelectable(true)
+    made.Subject().AddCssClass("lettere-subject")
+    made.Subject().SetMarginStart(20)
+    made.Subject().SetMarginEnd(20)
+    made.Subject().SetMarginTop(14)
+    made.Subject().SetMarginBottom(8)
+    made.base().Append(made.Subject())
+    made.SetChips(sit.NewFlowBox())
+    made.Chips().SetSelectionMode(sit.SelectionMode.None)
+    made.Chips().SetMarginStart(20)
+    made.Chips().SetMarginEnd(20)
+    made.Chips().SetMarginBottom(6)
+    made.Chips().SetColumnSpacing(6)
+    made.Chips().SetRowSpacing(4)
+    made.Chips().SetMaxChildrenPerLine(12)
+    made.Chips().SetVisible(false)
+    made.base().Append(made.Chips())
+    made.SetSecurity(sit.NewBox(sit.Orientation.Horizontal, 8))
+    made.Security().AddCssClass("lettere-notice")
+    made.SetSecurityIcon(sit.NewImageFromIconName("security-high-symbolic"))
+    made.Security().Append(made.SecurityIcon())
+    made.SetSecurityLabel(sit.NewLabel(""))
+    made.SecurityLabel().SetXalign(0)
+    made.SecurityLabel().SetHexpand(true)
+    made.SecurityLabel().SetWrap(true)
+    made.Security().Append(made.SecurityLabel())
+    made.Security().SetVisible(false)
+    made.base().Append(made.Security())
+    made.SetUnsubscribeBox(sit.NewBox(sit.Orientation.Horizontal, 8))
+    made.UnsubscribeBox().AddCssClass("lettere-notice")
+    const unsubLabel = sit.NewLabel(i18n.TrIn("singularity-lettere", "This message comes from a mailing list."))
+    unsubLabel.SetXalign(0)
+    unsubLabel.SetHexpand(true)
+    unsubLabel.SetWrap(true)
+    made.UnsubscribeBox().Append(sit.NewImageFromIconName("mail-send-receive-symbolic"))
+    made.UnsubscribeBox().Append(unsubLabel)
+    const unsub = sit.NewButtonWithLabel(i18n.TrIn("singularity-lettere", "Unsubscribe"))
+    unsub.AddCssClass("pill")
+    const owner = made.Clone()
+    discard unsub.OnClicked(fn() void capture($owner) {
+        if !owner.Current().IsNull() {
+            owner.EmitActionRequested("unsubscribe", owner.Current())
+        }
+    })
+    made.UnsubscribeBox().Append(unsub)
+    made.UnsubscribeBox().SetVisible(false)
+    made.base().Append(made.UnsubscribeBox())
+    made.SetReceiptNotice(sit.NewBox(sit.Orientation.Horizontal, 8))
+    made.ReceiptNotice().AddCssClass("lettere-notice")
+    made.ReceiptNotice().Append(sit.NewImageFromIconName("mail-read-symbolic"))
+    const receiptLabel = sit.NewLabel(i18n.TrIn("singularity-lettere", "The sender asked to be told when you read this message."))
+    receiptLabel.SetXalign(0)
+    receiptLabel.SetHexpand(true)
+    receiptLabel.SetWrap(true)
+    made.ReceiptNotice().Append(receiptLabel)
+    const ignore = sit.NewButtonWithLabel(i18n.TrIn("singularity-lettere", "Ignore"))
+    ignore.AddCssClass("flat")
+    const owner2 = made.Clone()
+    discard ignore.OnClicked(fn() void capture($owner2) {
+        if !owner2.Current().IsNull() {
+            owner2.EmitActionRequested("receipt-ignore", owner2.Current())
+        }
+        owner2.ReceiptNotice().SetVisible(false)
+    })
+    made.ReceiptNotice().Append(ignore)
+    const sendReceipt = sit.NewButtonWithLabel(i18n.TrIn("singularity-lettere", "Send Receipt"))
+    sendReceipt.AddCssClass("pill")
+    const owner3 = made.Clone()
+    discard sendReceipt.OnClicked(fn() void capture($owner3) {
+        if !owner3.Current().IsNull() {
+            owner3.EmitActionRequested("receipt-send", owner3.Current())
+        }
+        owner3.ReceiptNotice().SetVisible(false)
+    })
+    made.ReceiptNotice().Append(sendReceipt)
+    made.ReceiptNotice().SetVisible(false)
+    made.base().Append(made.ReceiptNotice())
+    made.SetInviteSlot(sit.NewBox(sit.Orientation.Vertical, 0))
+    made.base().Append(made.InviteSlot())
+    made.SetNotice(sit.NewBox(sit.Orientation.Horizontal, 8))
+    made.Notice().AddCssClass("lettere-notice")
+    made.Notice().Append(sit.NewImageFromIconName("image-x-generic-symbolic"))
+    const noticeLabel = sit.NewLabel(i18n.TrIn("singularity-lettere", "Images from the web are blocked to protect your privacy."))
+    noticeLabel.SetXalign(0)
+    noticeLabel.SetHexpand(true)
+    noticeLabel.SetWrap(true)
+    made.Notice().Append(noticeLabel)
+    const always = sit.NewButtonWithLabel(i18n.TrIn("singularity-lettere", "Always for This Sender"))
+    always.AddCssClass("flat")
+    const owner4 = made.Clone()
+    discard always.OnClicked(fn() void capture($owner4) {
+        owner4.TrustSender()
+    })
+    made.Notice().Append(always)
+    const load = sit.NewButtonWithLabel(i18n.TrIn("singularity-lettere", "Load Images"))
+    load.AddCssClass("pill")
+    const owner5 = made.Clone()
+    discard load.OnClicked(fn() void capture($owner5) {
+        owner5.LoadImages()
+    })
+    made.Notice().Append(load)
+    made.Notice().SetVisible(false)
+    made.base().Append(made.Notice())
+    const content = webview.NewWebContent()
+    const listening = made.Clone()
+    discard content.OnMessage("lettere", "lettere", fn(message webview.WebMessage) void capture($listening) { listening.OnScript(message.Value.Text) })
+    const ws = webview.NewWebSettings()
+    setFlags(ws, cells.TextsOf(["enable-javascript", "enable-javascript-markup", "auto-load-images", "enable-smooth-scrolling"]), true)
+    setFlags(ws, cells.TextsOf(["enable-developer-extras", "enable-html5-database", "enable-html5-local-storage", "enable-page-cache", "enable-webgl", "enable-webaudio", "enable-media", "enable-mediasource", "allow-modal-dialogs", "javascript-can-open-windows-automatically"]), false)
+    ws.SetText("default-charset", "utf-8")
+    var options = webview.NewWebViewOptions()
+    options.Session = webview.NewEphemeralWebSession()
+    options.Settings = ws
+    options.Content = content
+    made.SetWeb(webview.NewWebViewWith(options))
+    made.Web().SetVexpand(true)
+    made.Web().SetHexpand(true)
+    const deciding = made.Clone()
+    discard made.Web().OnPolicy(fn(request webview.WebPolicyRequest) webview.WebPolicy capture($deciding) { deciding.OnPolicy(request) })
+    const loaded = made.Clone()
+    discard made.Web().OnLoad(fn(event webview.WebLoadEvent) void capture($loaded) {
+        if event != webview.WebLoadEvent.Finished return
+        if loaded.ZoomFactor() != 1.0 && loaded.Web().Zoom() != loaded.ZoomFactor() { loaded.Web().SetZoom(loaded.ZoomFactor()) }
+        loaded.Fit()
+    })
+    const clicked = made.Clone()
+    discard made.Web().OnContextMenu(fn(&menu webview.WebContextMenu) bool capture($clicked) {
+        clicked.fillMenu(&menu)
+        true
+    })
+    const owner6 = made.Clone()
+    discard app.OnStyleChanged(fn() void capture($owner6) { discard owner6.Restyle() })
+    const recoloring = made.Clone()
+    sinty.OnStyleRecolored(fn() void capture($recoloring) { recoloring.Restyle() })
+    const accenting = made.Clone()
+    sinty.OnAccentChanged(made.base(), fn() void capture($accenting) { accenting.Restyle() })
+    made.SetPaper(sit.NewBox(sit.Orientation.Vertical, 0))
+    made.Paper().AddCssClass("lettere-paper")
+    made.Paper().SetOverflow(sit.Overflow.Hidden)
+    made.Paper().Append(made.Web())
+    made.SyncPaper()
+    const loading = sinty.NewStatusPage("", "", "")
+    loading.SetIconName("dev.sinty.lettere")
+    loading.SetTitle(i18n.TrIn("singularity-lettere", "Loading Message"))
+    const spinner = sit.NewSpinner()
+    spinner.SetSpinning(true)
+    spinner.SetSizeRequest(24, 24)
+    loading.SetChild(.Some(spinner.AsWidget()))
+    made.SetFailure(sinty.NewStatusPage("", "", ""))
+    made.Failure().SetIconName("network-error")
+    made.Failure().SetTitle(i18n.TrIn("singularity-lettere", "Message Not Available"))
+    made.SetFailureRetry(sit.NewButtonWithLabel(i18n.TrIn("singularity-lettere", "Try Again")))
+    made.FailureRetry().AddCssClass("pill")
+    made.FailureRetry().SetHalign(sit.Align.Center)
+    const owner7 = made.Clone()
+    discard made.FailureRetry().OnClicked(fn() void capture($owner7) {
+        if owner7.Loaded().Size() > 0 {
+            const found = owner7.Current()
+            owner7.ShowConversation(owner7.Infos(), found.Clone() if !found.IsNull() else owner7.Loaded().At(0).Info(), owner7.Sync())
+        }
+    })
+    made.Failure().SetChild(.Some(made.FailureRetry().AsWidget()))
+    made.SetBodyStack(sit.NewStack())
+    made.BodyStack().SetVexpand(true)
+    made.BodyStack().SetVhomogeneous(false)
+    made.BodyStack().SetHhomogeneous(false)
+    discard made.BodyStack().AddNamed(made.Paper(), "html")
+    discard made.BodyStack().AddNamed(loading.Root, "loading")
+    discard made.BodyStack().AddNamed(made.Failure().Root, "failure")
+    made.SetAttachments(sit.NewBox(sit.Orientation.Horizontal, 8))
+    made.Attachments().UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.TrIn("singularity-lettere", "Attachments")))
+    made.SetAttachmentsScroll(sit.NewScrolledWindow())
+    made.AttachmentsScroll().AddCssClass("lettere-attachments")
+    const policy = made.AttachmentsScroll().GetPolicy()
+    made.AttachmentsScroll().SetPolicy(policy.HscrollbarPolicy, sit.PolicyType.Never)
+    const policy2 = made.AttachmentsScroll().GetPolicy()
+    made.AttachmentsScroll().SetPolicy(sit.PolicyType.Automatic, policy2.VscrollbarPolicy)
+    made.AttachmentsScroll().SetPropagateNaturalHeight(true)
+    made.AttachmentsScroll().SetChild(made.Attachments())
+    made.AttachmentsScroll().SetVisible(false)
+    made.base().Append(made.AttachmentsScroll())
+    made.base().Append(made.BodyStack())
+    const group = sit.NewActionGroup()
+    const openAction = sit.NewSimpleAction("open-attachment", .Some("i"))
+    const owner8 = made.Clone()
+    const chosen = fn(v appcore.Variant) void capture($owner8) {
+        const a = owner8.AttachmentAt(v.GetInt32())
+        if !a.IsNull() {
+            owner8.OpenAttachment(a)
+        }
+    }
+    discard openAction.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    group.AddAction(openAction)
+    const saveAction = sit.NewSimpleAction("save-attachment", .Some("i"))
+    const owner9 = made.Clone()
+    const chosen2 = fn(v appcore.Variant) void capture($owner9) {
+        const a = owner9.AttachmentAt(v.GetInt32())
+        if !a.IsNull() {
+            owner9.SaveAttachment(a)
+        }
+    }
+    discard saveAction.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen2) { chosen2(appcore.VariantFrom(value)) })
+    group.AddAction(saveAction)
+    const shareAction = sit.NewSimpleAction("share-attachment", .Some("i"))
+    const owner10 = made.Clone()
+    const chosen3 = fn(v appcore.Variant) void capture($owner10) {
+        const a = owner10.AttachmentAt(v.GetInt32())
+        if !a.IsNull() {
+            owner10.ShareAttachment(a)
+        }
+    }
+    discard shareAction.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen3) { chosen3(appcore.VariantFrom(value)) })
+    group.AddAction(shareAction)
+    const previewAction = sit.NewSimpleAction("preview-attachment", .Some("i"))
+    const owner11 = made.Clone()
+    const chosen4 = fn(v appcore.Variant) void capture($owner11) {
+        const a = owner11.AttachmentAt(v.GetInt32())
+        if !a.IsNull() {
+            owner11.PreviewAttachment(a)
+        }
+    }
+    discard previewAction.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen4) { chosen4(appcore.VariantFrom(value)) })
+    group.AddAction(previewAction)
+    made.base().InsertActionGroup("reader", group)
+    made
+}
+
+fn ReaderViewFitScript() String { "\n(function (LABEL) {\n  var QUOTES = 'blockquote,.gmail_quote,.yahoo_quoted,.protonmail_quote,[type=cite],.lq-x';\n  function wrap (d, e, n) {\n    var box = d.createElement ('div');\n    box.className = 'lq';\n    var t = d.createElement ('input');\n    t.type = 'checkbox';\n    t.className = 'lq-t';\n    t.id = 'lq' + n;\n    var b = d.createElement ('div');\n    b.className = 'lq-b';\n    var l = d.createElement ('label');\n    l.className = 'lq-l';\n    l.htmlFor = t.id;\n    l.title = LABEL;\n    l.textContent = '\\u2022\\u2022\\u2022';\n    e.parentNode.insertBefore (box, e);\n    b.appendChild (e);\n    box.appendChild (t);\n    box.appendChild (b);\n    box.appendChild (l);\n  }\n  function fold (d) {\n    if (!d.body || d.body.dataset.folded) return;\n    d.body.dataset.folded = '1';\n    var mark = d.querySelector ('#divRplyFwdMsg,#appendonsend,.moz-forward-container');\n    if (mark && mark.parentNode) {\n      var x = d.createElement ('div');\n      x.className = 'lq-x';\n      var prev = mark.previousElementSibling;\n      if (prev && prev.tagName == 'HR') mark = prev;\n      mark.parentNode.insertBefore (x, mark);\n      for (var n = mark; n; ) { var next = n.nextSibling; x.appendChild (n); n = next; }\n    }\n    var n = 0;\n    Array.prototype.slice.call (d.querySelectorAll (QUOTES)).forEach (function (e) {\n      if (e.parentElement && e.parentElement.closest (QUOTES)) return;\n      if (e.getBoundingClientRect ().height < 90) return;\n      wrap (d, e, n++);\n    });\n  }\n  function fit (f) {\n    try {\n      var d = f.contentDocument;\n      if (!d || !d.documentElement) return;\n      fold (d);\n      var h = d.documentElement.scrollHeight;\n      if (d.body) {\n        var cs = d.defaultView.getComputedStyle (d.body);\n        h = d.body.scrollHeight + parseFloat (cs.marginTop) + parseFloat (cs.marginBottom);\n      }\n      h = Math.ceil (h) + 4;\n      if (Math.abs (h - (parseFloat (f.style.height) || 0)) > 4) f.style.height = h + 'px';\n      if (d.body && !f.lettereObserved && window.ResizeObserver) {\n        f.lettereObserved = true;\n        new ResizeObserver (function () { fit (f); }).observe (d.body);\n      }\n      if (!f.lettereToggles) {\n        f.lettereToggles = true;\n        d.addEventListener ('change', function () { fit (f); }, true);\n      }\n    } catch (e) {}\n  }\n  document.querySelectorAll ('iframe').forEach (function (f) {\n    fit (f);\n    if (!f.dataset.hooked) {\n      f.dataset.hooked = '1';\n      f.addEventListener ('load', function () { fit (f); setTimeout (function () { fit (f); }, 300); });\n    }\n  });\n  document.querySelectorAll ('details').forEach (function (d) {\n    if (d.dataset.hooked) return;\n    d.dataset.hooked = '1';\n    d.addEventListener ('toggle', function () {\n      d.querySelectorAll ('iframe').forEach (fit);\n      if (d.open) window.webkit.messageHandlers.lettere.postMessage ('open:' + d.parentNode.dataset.id);\n    });\n  });\n  document.querySelectorAll ('section.msg').forEach (function (s) {\n    if (s.dataset.hooked) return;\n    s.dataset.hooked = '1';\n    s.addEventListener ('mousedown', function () { window.webkit.messageHandlers.lettere.postMessage ('focus:' + s.dataset.id); });\n  });\n  var cur = document.querySelector ('section.current');\n  if (cur && !window.lettereScrolled) { window.lettereScrolled = true; cur.scrollIntoView (); }\n  return 1;\n}) (%s);\n" }
+
+fn ReaderViewCss(c sit.Rgba, alpha f64) String {
+    const a = values.UintOfF64(numeric.Round(c.Alpha * alpha * 1000.0))
+    return "rgba(" + format.U32(values.UintOfF64(numeric.Round(c.Red * 255.0))) + "," + format.U32(values.UintOfF64(numeric.Round(c.Green * 255.0))) + "," + format.U32(values.UintOfF64(numeric.Round(c.Blue * 255.0))) + "," + format.U32(a / 1000) + "." + values.PadZero(format.U32(a % 1000), 3) + ")"
+}

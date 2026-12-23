@@ -1,0 +1,2078 @@
+package main
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import lettere
+import sinty.platform
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct whenDialogData {
+    datePicker Option<sit.Calendar>
+    timePicker Option<sinty.TimePicker>
+    chosenEvent cells.Signal<i64>
+}
+
+struct WhenDialog implements cells.Handle<WhenDialog> {
+    native Option<sinty.ConfirmDialog>
+    cell cells.Cell<whenDialogData>
+
+    fn Clone(self) WhenDialog { WhenDialog { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other WhenDialog) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.ConfirmDialog { values.Must(self.native) }
+
+    fn DatePicker(self) sit.Calendar { cells.Read(self.cell, fn(data whenDialogData) sit.Calendar { values.Must(data.datePicker) }) }
+
+    fn SetDatePicker(self, value sit.Calendar) void { self.cell.Edit(fn(&data whenDialogData) void capture(value) { data.datePicker = .Some(value) }) }
+
+    fn TimePicker(self) sinty.TimePicker { cells.Read(self.cell, fn(data whenDialogData) sinty.TimePicker { values.Must(data.timePicker) }) }
+
+    fn SetTimePicker(self, value sinty.TimePicker) void { self.cell.Edit(fn(&data whenDialogData) void capture(value) { data.timePicker = .Some(value) }) }
+
+    fn OnChosen(self, $handler fn(i64) void) u64 { cells.Read(self.cell, fn(data whenDialogData) cells.Signal<i64> { data.chosenEvent.Clone() }).Connect($handler) }
+
+    fn EmitChosen(self, whenValue i64) void { cells.Read(self.cell, fn(data whenDialogData) cells.Signal<i64> { data.chosenEvent.Clone() }).Emit(whenValue) }
+
+    fn ForgetChosen(self, id u64) void { cells.Read(self.cell, fn(data whenDialogData) cells.Signal<i64> { data.chosenEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data whenDialogData) cells.Signal<i64> { data.chosenEvent.Clone() }).Disconnect(id)
+    }
+}
+
+fn NoWhenDialog() WhenDialog { WhenDialog { native = .None cell = cells.NullCell<whenDialogData>() } }
+
+fn whenDialogFields() whenDialogData {
+
+    whenDialogData {
+        datePicker = .None
+        timePicker = .None
+        chosenEvent = cells.NewSignal<i64>()
+    }
+}
+
+fn freshWhenDialog(app LettereApp, title String, actionValue String) WhenDialog {
+    const base = sinty.NewApplicationConfirmDialog(app.base().Native, title, "", "", actionValue, sinty.ConfirmActionStyle.Suggested)
+    WhenDialog { native = .Some(base) cell = cells.NewCell(whenDialogFields()) }
+}
+
+fn NewWhenDialog(app LettereApp, title String, initial i64, actionValue String) WhenDialog {
+    const made = freshWhenDialog(app, title, actionValue)
+    made.base().Dialog.Window.SetModal(true)
+    const start = platform.DateTimeFromUnixLocal(initial if initial > 0 else platform.DateTimeNowLocal().ToUnix())
+    made.SetDatePicker(sit.NewCalendar())
+    made.DatePicker().SetYear(start.GetYear())
+    made.DatePicker().SetMonth(start.GetMonth() - 1)
+    made.DatePicker().SetDay(start.GetDayOfMonth())
+    made.base().CustomArea().Append(made.DatePicker())
+    const row = sit.NewBox(sit.Orientation.Horizontal, 6)
+    row.SetHalign(sit.Align.Center)
+    row.SetMarginTop(6)
+    row.Append(sit.NewLabel(i18n.TrIn("singularity-lettere", "Time")))
+    made.SetTimePicker(sinty.NewTimePicker(""))
+    made.TimePicker().SetHour(start.GetHour())
+    made.TimePicker().SetMinute(start.GetMinute())
+    row.Append(made.TimePicker().AsWidget())
+    made.base().CustomArea().Append(row)
+    const owner = made.Clone()
+    discard made.base().OnResponse(fn(r sinty.ConfirmResponse) void capture($owner) {
+        if !r.Same(sinty.ConfirmResponse.Primary) return
+        const place = owner.DatePicker()
+        const d = platform.DateTimeLocal(place.GetYear(), place.GetMonth() + 1, place.GetDay(), 0, 0, 0.0)
+        const t = platform.DateTimeLocal(d.GetYear(), d.GetMonth(), d.GetDayOfMonth(), owner.TimePicker().Hour(), owner.TimePicker().Minute(), 0.0)
+        owner.EmitChosen(t.ToUnix())
+    })
+    made
+}
+
+struct categoriesDialogData {
+    app LettereApp
+    group Option<sinty.PreferencesGroup>
+}
+
+struct CategoriesDialog implements cells.Handle<CategoriesDialog> {
+    native Option<sinty.AppDialog>
+    cell cells.Cell<categoriesDialogData>
+
+    fn Clone(self) CategoriesDialog { CategoriesDialog { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other CategoriesDialog) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.AppDialog { values.Must(self.native) }
+
+    fn App(self) LettereApp { cells.Read(self.cell, fn(data categoriesDialogData) LettereApp { data.app.Clone() }) }
+
+    fn SetApp(self, value LettereApp) void { self.cell.Edit(fn(&data categoriesDialogData) void capture(value) { data.app = value.Clone() }) }
+
+    fn Group(self) sinty.PreferencesGroup { cells.Read(self.cell, fn(data categoriesDialogData) sinty.PreferencesGroup { values.Must(data.group) }) }
+
+    fn SetGroup(self, value sinty.PreferencesGroup) void { self.cell.Edit(fn(&data categoriesDialogData) void capture(value) { data.group = .Some(value) }) }
+
+    fn Fill(self) void {
+        self.Group().Clear()
+        for c in self.App().Categories().base.Items().Items() {
+            const row = sinty.NewActionRow(c.Name(), "")
+            const color = sinty.NewColorPickerButton(CategoriesDialogParse(c.Color()))
+            color.Button.SetValign(sit.Align.Center)
+            color.Button.SetTooltipText(i18n.Fill1(i18n.TrIn("singularity-lettere", "Color of %s"), c.Name()))
+            const item = c.Clone()
+            const item2 = item.Clone()
+            const owner = self.Clone()
+            discard color.OnColorChanged(fn(rgba sinty.Color) void capture($item2, $owner) {
+                item2.SetColor("#" + values.Hex(values.UlongOfI32(values.IntOfF64(rgba.Red * 255.0)), 2) + values.Hex(values.UlongOfI32(values.IntOfF64(rgba.Green * 255.0)), 2) + values.Hex(values.UlongOfI32(values.IntOfF64(rgba.Blue * 255.0)), 2))
+                owner.App().Categories().base.Save()
+            })
+            row.AddSuffix(color.Button)
+            const del = sit.NewButtonFromIconName("user-trash-symbolic")
+            del.AddCssClass("flat")
+            del.SetValign(sit.Align.Center)
+            del.SetTooltipText(i18n.Fill1(i18n.TrIn("singularity-lettere", "Delete %s"), c.Name()))
+            const owner2 = self.Clone()
+            const item3 = item.Clone()
+            discard del.OnClicked(fn() void capture($owner2, $item3) {
+                owner2.App().Categories().base.Remove(item3.Name())
+                owner2.Fill()
+            })
+            row.AddSuffix(del)
+            self.Group().AddRow(row.AsWidget())
+        }
+    }
+}
+
+fn NoCategoriesDialog() CategoriesDialog { CategoriesDialog { native = .None cell = cells.NullCell<categoriesDialogData>() } }
+
+fn categoriesDialogFields() categoriesDialogData {
+
+    categoriesDialogData {
+        app = NoLettereApp()
+        group = .None
+    }
+}
+
+fn freshCategoriesDialog(app LettereApp) CategoriesDialog {
+    const base = sinty.NewApplicationDialog(.Some(app.base().Native), i18n.TrIn("singularity-lettere", "Categories"), 460, true)
+    CategoriesDialog { native = .Some(base) cell = cells.NewCell(categoriesDialogFields()) }
+}
+
+fn NewCategoriesDialog(app LettereApp) CategoriesDialog {
+    const made = freshCategoriesDialog(app)
+    made.base().Window.SetTitle(i18n.TrIn("singularity-lettere", "Categories"))
+    made.SetApp(app.Clone())
+    made.base().Window.SetDefaultSize(460, 540)
+    const box = sit.NewBox(sit.Orientation.Vertical, 12)
+    box.SetMarginStart(16)
+    box.SetMarginEnd(16)
+    box.SetMarginBottom(16)
+    const addGroup = sinty.NewPreferencesGroup(i18n.TrIn("singularity-lettere", "New Category"))
+    const name = sinty.NewEntryRow(i18n.TrIn("singularity-lettere", "Name"), "")
+    addGroup.AddRow(name.AsWidget())
+    const add = sit.NewButtonWithLabel(i18n.TrIn("singularity-lettere", "Add"))
+    add.AddCssClass("pill")
+    add.SetHalign(sit.Align.End)
+    const app2 = app.Clone()
+    const owner = made.Clone()
+    discard add.OnClicked(fn() void capture(name, $app2, $owner) {
+        const n = cells.Strip(name.Entry.GetText())
+        if n == "" return
+        app2.Categories().Ensure(n)
+        name.Entry.SetText("")
+        owner.Fill()
+    })
+    box.Append(addGroup.AsWidget())
+    box.Append(add)
+    made.SetGroup(sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-lettere", "Your Categories"), i18n.TrIn("singularity-lettere", "Categories travel with the messages as server keywords or labels, so other devices see them too.")))
+    const scroll = sit.NewScrolledWindow()
+    scroll.SetVexpand(true)
+    const policy = scroll.GetPolicy()
+    scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    scroll.SetChild(made.Group().AsWidget())
+    box.Append(scroll)
+    made.base().Content.Append(box)
+    made.Fill()
+    made
+}
+
+fn CategoriesDialogParse(hex String) sit.Rgba {
+    const c = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+    const parsed = sit.ParseRgba(hex)
+    match parsed {
+        Some(color): { c = color }
+        None: {}
+    }
+    if !parsed.IsSome() {
+        const parsed2 = sit.ParseRgba("#3584e4")
+        match parsed2 {
+            Some(color2): { c = color2 }
+            None: {}
+        }
+        discard parsed2.IsSome()
+    }
+    return c
+}
+
+struct rulesDialogData {
+    app LettereApp
+    group Option<sinty.PreferencesGroup>
+}
+
+struct RulesDialog implements cells.Handle<RulesDialog> {
+    native Option<sinty.AppDialog>
+    cell cells.Cell<rulesDialogData>
+
+    fn Clone(self) RulesDialog { RulesDialog { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other RulesDialog) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.AppDialog { values.Must(self.native) }
+
+    fn App(self) LettereApp { cells.Read(self.cell, fn(data rulesDialogData) LettereApp { data.app.Clone() }) }
+
+    fn SetApp(self, value LettereApp) void { self.cell.Edit(fn(&data rulesDialogData) void capture(value) { data.app = value.Clone() }) }
+
+    fn Group(self) sinty.PreferencesGroup { cells.Read(self.cell, fn(data rulesDialogData) sinty.PreferencesGroup { values.Must(data.group) }) }
+
+    fn SetGroup(self, value sinty.PreferencesGroup) void { self.cell.Edit(fn(&data rulesDialogData) void capture(value) { data.group = .Some(value) }) }
+
+    fn Fill(self) void {
+        self.Group().Clear()
+        if self.App().Rules().Rules().Size() == 0 {
+            const row = sinty.NewActionRow(i18n.TrIn("singularity-lettere", "No rules yet"), i18n.TrIn("singularity-lettere", "Create one to move, flag, categorize or forward messages automatically"))
+            self.Group().AddRow(row.AsWidget())
+            return
+        }
+        for r in self.App().Rules().Rules().Items() {
+            const rule = r.Clone()
+            const row = sinty.NewSwitchRow(r.Name() if r.Name() != "" else i18n.TrIn("singularity-lettere", "Rule"), r.Describe() + ("  " + i18n.TrIn("singularity-lettere", "(on the server)") if r.OnServer() else ""), r.Enabled())
+            const rule2 = rule.Clone()
+            const owner = self.Clone()
+            discard row.OnActiveChanged(fn() void capture($rule2, row, $owner) {
+                rule2.SetEnabled(row.GetActive())
+                owner.App().Rules().Save()
+            })
+            const editb = sit.NewButtonFromIconName("document-edit-symbolic")
+            editb.AddCssClass("flat")
+            editb.SetValign(sit.Align.Center)
+            editb.SetTooltipText(i18n.Fill1(i18n.TrIn("singularity-lettere", "Edit %s"), row.Action.Title()))
+            const owner2 = self.Clone()
+            const rule3 = rule.Clone()
+            discard editb.OnClicked(fn() void capture($owner2, $rule3) {
+                owner2.Edit(rule3, lettere.NoMessageInfo())
+            })
+            row.Action.AddSuffix(editb)
+            const del = sit.NewButtonFromIconName("user-trash-symbolic")
+            del.AddCssClass("flat")
+            del.SetValign(sit.Align.Center)
+            del.SetTooltipText(i18n.Fill1(i18n.TrIn("singularity-lettere", "Delete %s"), row.Action.Title()))
+            const owner3 = self.Clone()
+            const rule4 = rule.Clone()
+            discard del.OnClicked(fn() void capture($owner3, $rule4) {
+                owner3.App().Rules().Remove(rule4)
+                owner3.Fill()
+            })
+            row.Action.AddSuffix(del)
+            self.Group().AddRow(row.AsWidget())
+        }
+    }
+
+    fn Edit(self, rule lettere.Rule, m lettere.MessageInfo) void {
+        const dlg = NewRuleEditor(self.App(), rule, m)
+        dlg.base().Dialog.Window.SetTransientFor(self.Clone())
+        const owner = self.Clone()
+        discard dlg.OnSaved(fn() void capture($owner) {
+            owner.Fill()
+        })
+        dlg.base().Dialog.OpenDialog()
+    }
+}
+
+fn NoRulesDialog() RulesDialog { RulesDialog { native = .None cell = cells.NullCell<rulesDialogData>() } }
+
+fn rulesDialogFields() rulesDialogData {
+
+    rulesDialogData {
+        app = NoLettereApp()
+        group = .None
+    }
+}
+
+fn freshRulesDialog(app LettereApp) RulesDialog {
+    const base = sinty.NewApplicationDialog(.Some(app.base().Native), i18n.TrIn("singularity-lettere", "Rules"), 560, true)
+    RulesDialog { native = .Some(base) cell = cells.NewCell(rulesDialogFields()) }
+}
+
+fn NewRulesDialog(app LettereApp, fromMessage lettere.MessageInfo) RulesDialog {
+    const made = freshRulesDialog(app)
+    made.base().Window.SetTitle(i18n.TrIn("singularity-lettere", "Rules"))
+    made.SetApp(app.Clone())
+    made.base().Window.SetDefaultSize(560, 600)
+    const box = sit.NewBox(sit.Orientation.Vertical, 12)
+    box.SetMarginStart(16)
+    box.SetMarginEnd(16)
+    box.SetMarginBottom(16)
+    made.SetGroup(sinty.NewDescribedPreferencesGroup("", i18n.TrIn("singularity-lettere", "Rules sort new mail as it arrives. Rules kept on the server keep working when Lettere is closed.")))
+    const scroll = sit.NewScrolledWindow()
+    scroll.SetVexpand(true)
+    const policy = scroll.GetPolicy()
+    scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    scroll.SetChild(made.Group().AsWidget())
+    box.Append(scroll)
+    const add = sit.NewButtonWithLabel(i18n.TrIn("singularity-lettere", "New Rule…"))
+    add.AddCssClass("pill")
+    add.AddCssClass("suggested-action")
+    add.SetHalign(sit.Align.End)
+    const owner = made.Clone()
+    discard add.OnClicked(fn() void capture($owner) {
+        owner.Edit(lettere.NoRule(), lettere.NoMessageInfo())
+    })
+    box.Append(add)
+    made.base().Content.Append(box)
+    made.Fill()
+    if !fromMessage.IsNull() {
+        const owner2 = made.Clone()
+        const fromMessage2 = fromMessage.Clone()
+        discard sit.AddIdle(200, fn() bool capture($owner2, $fromMessage2) {
+            owner2.Edit(lettere.NoRule(), fromMessage2)
+            return false
+        })
+    }
+    made
+}
+
+struct changedValueData {
+    run fn(String) void
+}
+
+struct ChangedValue implements cells.Handle<ChangedValue> {
+    cell cells.Cell<changedValueData>
+
+    fn Clone(self) ChangedValue { ChangedValue { cell = self.cell.Clone() } }
+
+    fn Same(self, other ChangedValue) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, v String) void { self.cell.With(fn(data changedValueData) void capture(v) { runChangedValue(data.run, v) }) }
+}
+
+fn NoChangedValue() ChangedValue { ChangedValue { cell = cells.NullCell<changedValueData>() } }
+
+fn NewChangedValue($run fn(String) void) ChangedValue { ChangedValue { cell = cells.NewCell<changedValueData>(changedValueData { run = run }) } }
+
+fn runChangedValue(call fn(String) void, v String) void { call(v) }
+
+struct ruleEditorData {
+    app LettereApp
+    rule lettere.Rule
+    fresh bool
+    nameRow Option<sinty.EntryRow>
+    conditionsBox Option<sit.Box>
+    actionsBox Option<sit.Box>
+    allRow Option<sinty.SwitchRow>
+    stopRow Option<sinty.SwitchRow>
+    serverRow Option<sinty.SwitchRow>
+    accountRow Option<sinty.SelectionRow>
+    accountLabels cells.List<String>
+    savedEvent cells.Signal<bool>
+}
+
+struct RuleEditor implements cells.Handle<RuleEditor> {
+    native Option<sinty.ConfirmDialog>
+    cell cells.Cell<ruleEditorData>
+
+    fn Clone(self) RuleEditor { RuleEditor { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other RuleEditor) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.ConfirmDialog { values.Must(self.native) }
+
+    fn App(self) LettereApp { cells.Read(self.cell, fn(data ruleEditorData) LettereApp { data.app.Clone() }) }
+
+    fn SetApp(self, value LettereApp) void { self.cell.Edit(fn(&data ruleEditorData) void capture(value) { data.app = value.Clone() }) }
+
+    fn Rule(self) lettere.Rule { cells.Read(self.cell, fn(data ruleEditorData) lettere.Rule { data.rule.Clone() }) }
+
+    fn SetRule(self, value lettere.Rule) void { self.cell.Edit(fn(&data ruleEditorData) void capture(value) { data.rule = value.Clone() }) }
+
+    fn Fresh(self) bool { cells.Read(self.cell, fn(data ruleEditorData) bool { data.fresh }) }
+
+    fn SetFresh(self, value bool) void { self.cell.Edit(fn(&data ruleEditorData) void capture(value) { data.fresh = value }) }
+
+    fn NameRow(self) sinty.EntryRow { cells.Read(self.cell, fn(data ruleEditorData) sinty.EntryRow { values.Must(data.nameRow) }) }
+
+    fn SetNameRow(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data ruleEditorData) void capture(value) { data.nameRow = .Some(value) }) }
+
+    fn ConditionsBox(self) sit.Box { cells.Read(self.cell, fn(data ruleEditorData) sit.Box { values.Must(data.conditionsBox) }) }
+
+    fn SetConditionsBox(self, value sit.Box) void { self.cell.Edit(fn(&data ruleEditorData) void capture(value) { data.conditionsBox = .Some(value) }) }
+
+    fn ActionsBox(self) sit.Box { cells.Read(self.cell, fn(data ruleEditorData) sit.Box { values.Must(data.actionsBox) }) }
+
+    fn SetActionsBox(self, value sit.Box) void { self.cell.Edit(fn(&data ruleEditorData) void capture(value) { data.actionsBox = .Some(value) }) }
+
+    fn AllRow(self) sinty.SwitchRow { cells.Read(self.cell, fn(data ruleEditorData) sinty.SwitchRow { values.Must(data.allRow) }) }
+
+    fn SetAllRow(self, value sinty.SwitchRow) void { self.cell.Edit(fn(&data ruleEditorData) void capture(value) { data.allRow = .Some(value) }) }
+
+    fn StopRow(self) sinty.SwitchRow { cells.Read(self.cell, fn(data ruleEditorData) sinty.SwitchRow { values.Must(data.stopRow) }) }
+
+    fn SetStopRow(self, value sinty.SwitchRow) void { self.cell.Edit(fn(&data ruleEditorData) void capture(value) { data.stopRow = .Some(value) }) }
+
+    fn ServerRow(self) sinty.SwitchRow { cells.Read(self.cell, fn(data ruleEditorData) sinty.SwitchRow { values.Must(data.serverRow) }) }
+
+    fn SetServerRow(self, value sinty.SwitchRow) void { self.cell.Edit(fn(&data ruleEditorData) void capture(value) { data.serverRow = .Some(value) }) }
+
+    fn AccountRow(self) sinty.SelectionRow { cells.Read(self.cell, fn(data ruleEditorData) sinty.SelectionRow { values.Must(data.accountRow) }) }
+
+    fn SetAccountRow(self, value sinty.SelectionRow) void { self.cell.Edit(fn(&data ruleEditorData) void capture(value) { data.accountRow = .Some(value) }) }
+
+    fn AccountLabels(self) cells.List<String> { cells.Read(self.cell, fn(data ruleEditorData) cells.List<String> { data.accountLabels.Clone() }) }
+
+    fn SetAccountLabels(self, value cells.List<String>) void { self.cell.Edit(fn(&data ruleEditorData) void capture(value) { data.accountLabels = value.Clone() }) }
+
+    fn OnSaved(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data ruleEditorData) cells.Signal<bool> { data.savedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitSaved(self) void { cells.Read(self.cell, fn(data ruleEditorData) cells.Signal<bool> { data.savedEvent.Clone() }).Emit(true) }
+
+    fn ForgetSaved(self, id u64) void { cells.Read(self.cell, fn(data ruleEditorData) cells.Signal<bool> { data.savedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data ruleEditorData) cells.Signal<bool> { data.savedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Drop(self, ids cells.List<String>, labels cells.List<String>, current String, cb ChangedValue) sinty.ChoiceButton {
+        const d = sinty.NewChoiceButtonFromStrings(values.PlainTexts(labels))
+        for i in range(0, ids.Size(), 1) {
+            if ids.At(i) == current {
+                d.SetSelected(values.UintOfI32(i))
+            }
+        }
+        const ids2 = ids.Clone()
+        const cb2 = cb.Clone()
+        discard d.Button.OnNotify("selected", fn() void capture($ids2, d, $cb2) {
+            cb2.Call(ids2.At(values.IntOfU32(d.Selected())))
+        })
+        return d
+    }
+
+    fn FillConditions(self) void {
+        var c Option<sit.WidgetRef> = .None
+        while true {
+            c = self.ConditionsBox().GetFirstChild()
+            if !(!c.IsNone()) break
+            self.ConditionsBox().Remove(values.Must(c))
+        }
+        const fids = lettere.RuleStoreFieldIds()
+        var flabels = cells.Texts()
+        for f in fids.Items() {
+            flabels.Add(lettere.RuleStoreFieldLabel(f))
+        }
+        const ops = cells.TextsOf(["contains", "not-contains", "is", "starts", "ends", "regex"])
+        const opLabels = cells.TextsOf([i18n.TrIn("singularity-lettere", "contains"), i18n.TrIn("singularity-lettere", "does not contain"), i18n.TrIn("singularity-lettere", "is"), i18n.TrIn("singularity-lettere", "starts with"), i18n.TrIn("singularity-lettere", "ends with"), i18n.TrIn("singularity-lettere", "matches pattern")])
+        for cond in self.Rule().Conditions().Items() {
+            const cd = cond.Clone()
+            const item = sit.NewBox(sit.Orientation.Vertical, 6)
+            const row = sit.NewBox(sit.Orientation.Horizontal, 6)
+            const cd2 = cd.Clone()
+            const field = self.Drop(fids, flabels, cd.Field(), NewChangedValue(fn(v String) void capture($cd2) {
+                cd2.SetField(strings.Copy(v))
+            }))
+            field.Button.SetHexpand(true)
+            row.Append(field.AsWidget())
+            const cd3 = cd.Clone()
+            const op = self.Drop(ops, opLabels, cd.Op(), NewChangedValue(fn(v String) void capture($cd3) {
+                cd3.SetOp(strings.Copy(v))
+            }))
+            op.Button.SetHexpand(true)
+            row.Append(op.AsWidget())
+            const e = sit.NewEntry()
+            e.SetHexpand(true)
+            e.SetText(cd.Value())
+            e.SetPlaceholderText(i18n.TrIn("singularity-lettere", "Value"))
+            e.UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.TrIn("singularity-lettere", "Value")))
+            const cd4 = cd.Clone()
+            discard e.OnChanged(fn() void capture($cd4, e) {
+                cd4.SetValue(e.GetText())
+            })
+            const del = sit.NewButtonFromIconName("list-remove-symbolic")
+            del.AddCssClass("flat")
+            del.SetTooltipText(i18n.TrIn("singularity-lettere", "Remove Condition"))
+            const owner = self.Clone()
+            const cd5 = cd.Clone()
+            discard del.OnClicked(fn() void capture($owner, $cd5) {
+                discard owner.Rule().Conditions().Remove(cd5)
+                owner.FillConditions()
+            })
+            row.Append(del)
+            item.Append(row)
+            item.Append(e)
+            self.ConditionsBox().Append(item)
+        }
+    }
+
+    fn FillActions(self) void {
+        var c Option<sit.WidgetRef> = .None
+        while true {
+            c = self.ActionsBox().GetFirstChild()
+            if !(!c.IsNone()) break
+            self.ActionsBox().Remove(values.Must(c))
+        }
+        const aids = lettere.RuleStoreActionIds()
+        var alabels = cells.Texts()
+        for a in aids.Items() {
+            alabels.Add(lettere.RuleStoreActionLabel(a))
+        }
+        for act in self.Rule().Actions().Items() {
+            const ac = act.Clone()
+            const row = sit.NewBox(sit.Orientation.Horizontal, 6)
+            const valueBox = sit.NewBox(sit.Orientation.Horizontal, 0)
+            valueBox.SetHexpand(true)
+            const ac2 = ac.Clone()
+            const owner = self.Clone()
+            row.Append(self.Drop(aids, alabels, ac.Kind(), NewChangedValue(fn(v String) void capture($ac2, $owner, valueBox) {
+                ac2.SetKind(strings.Copy(v))
+                owner.FillValue(valueBox, ac2)
+            })).AsWidget())
+            self.FillValue(valueBox, ac)
+            row.Append(valueBox)
+            const del = sit.NewButtonFromIconName("list-remove-symbolic")
+            del.AddCssClass("flat")
+            del.SetTooltipText(i18n.TrIn("singularity-lettere", "Remove Action"))
+            const owner2 = self.Clone()
+            const ac3 = ac.Clone()
+            discard del.OnClicked(fn() void capture($owner2, $ac3) {
+                discard owner2.Rule().Actions().Remove(ac3)
+                owner2.FillActions()
+            })
+            row.Append(del)
+            self.ActionsBox().Append(row)
+        }
+    }
+
+    fn FillValue(self, box sit.Box, ac lettere.RuleAction) void {
+        var c Option<sit.WidgetRef> = .None
+        while true {
+            c = box.GetFirstChild()
+            if !(!c.IsNone()) break
+            box.Remove(values.Must(c))
+        }
+        if ac.Kind() == "move" || ac.Kind() == "copy" {
+            var ids = cells.Texts()
+            var labels = cells.Texts()
+            var preferred = ""
+            const seen = cells.TextSet()
+            for a in self.App().Accounts().Accounts().Items() {
+                if self.Rule().Account() != "" && a.IdValue() != self.Rule().Account() continue
+                for f in self.App().Store().Folders(a.IdValue()).Items() {
+                    if !seen.Add(f.Path()) continue
+                    ids.Add(f.Path())
+                    labels.Add(f.DisplayName())
+                    if f.Role() == "archive" && preferred == "" {
+                        preferred = f.Path()
+                    }
+                }
+            }
+            if ids.Size() == 0 return
+            if ac.Value() == "" {
+                ac.SetValue(strings.Copy(preferred) if preferred != "" else ids.At(0))
+            }
+            const ac2 = ac.Clone()
+            const d = self.Drop(ids, labels, ac.Value(), NewChangedValue(fn(v String) void capture($ac2) {
+                ac2.SetValue(strings.Copy(v))
+            }))
+            d.Button.SetHexpand(true)
+            box.Append(d.AsWidget())
+            return
+        }
+        if ac.Kind() == "category" {
+            var names = cells.Texts()
+            for cat in self.App().Categories().base.Items().Items() {
+                names.Add(cat.Name())
+            }
+            if names.Size() == 0 return
+            if ac.Value() == "" {
+                ac.SetValue(names.At(0))
+            }
+            const ac2 = ac.Clone()
+            const d = self.Drop(names, names, ac.Value(), NewChangedValue(fn(v String) void capture($ac2) {
+                ac2.SetValue(strings.Copy(v))
+            }))
+            d.Button.SetHexpand(true)
+            box.Append(d.AsWidget())
+            return
+        }
+        if ac.Kind() == "reply" {
+            var names = cells.Texts()
+            for t in self.App().Templates().Items().Items() {
+                names.Add(t.Name())
+            }
+            if names.Size() == 0 {
+                const l = sit.NewLabel(i18n.TrIn("singularity-lettere", "Save a template first"))
+                l.AddCssClass("dim-label")
+                box.Append(l)
+                return
+            }
+            if ac.Value() == "" {
+                ac.SetValue(names.At(0))
+            }
+            const ac2 = ac.Clone()
+            const d = self.Drop(names, names, ac.Value(), NewChangedValue(fn(v String) void capture($ac2) {
+                ac2.SetValue(strings.Copy(v))
+            }))
+            d.Button.SetHexpand(true)
+            box.Append(d.AsWidget())
+            return
+        }
+        if ac.Kind() == "forward" || ac.Kind() == "redirect" {
+            const e = sit.NewEntry()
+            e.SetHexpand(true)
+            e.SetText(ac.Value())
+            e.SetPlaceholderText(i18n.TrIn("singularity-lettere", "Email address"))
+            e.SetInputPurpose(sit.InputPurpose.Email)
+            const ac2 = ac.Clone()
+            discard e.OnChanged(fn() void capture($ac2, e) {
+                ac2.SetValue(cells.Strip(e.GetText()))
+            })
+            box.Append(e)
+        }
+    }
+}
+
+fn NoRuleEditor() RuleEditor { RuleEditor { native = .None cell = cells.NullCell<ruleEditorData>() } }
+
+fn ruleEditorFields() ruleEditorData {
+
+    ruleEditorData {
+        app = NoLettereApp()
+        rule = lettere.NoRule()
+        fresh = false
+        nameRow = .None
+        conditionsBox = .None
+        actionsBox = .None
+        allRow = .None
+        stopRow = .None
+        serverRow = .None
+        accountRow = .None
+        accountLabels = cells.NullList<String>()
+        savedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshRuleEditor(app LettereApp, title String) RuleEditor {
+    const base = sinty.NewApplicationConfirmDialog(app.base().Native, title, "", "", i18n.TrIn("singularity-lettere", "Save"), sinty.ConfirmActionStyle.Suggested)
+    RuleEditor { native = .Some(base) cell = cells.NewCell(ruleEditorFields()) }
+}
+
+fn NewRuleEditor(app LettereApp, existing lettere.Rule, m lettere.MessageInfo) RuleEditor {
+    const made = freshRuleEditor(app, i18n.TrIn("singularity-lettere", "New Rule") if existing.IsNull() else i18n.TrIn("singularity-lettere", "Edit Rule"))
+    made.SetApp(app.Clone())
+    made.base().Dialog.Window.SetModal(true)
+    made.base().Dialog.Window.SetDefaultSize(560, -1)
+    made.SetFresh(existing.IsNull())
+    const found = existing.Clone()
+    made.SetRule(found.Clone() if !found.IsNull() else lettere.NewRule())
+    if made.Fresh() && !m.IsNull() {
+        made.Rule().SetName(i18n.Fill1(i18n.TrIn("singularity-lettere", "From %s"), m.SenderDisplay()))
+        made.Rule().Conditions().Add(lettere.NewRuleCondition("from", "contains", m.SenderEmail()))
+        made.Rule().SetAccount(m.Account())
+        const f = app.Store().Folder(m.Folder())
+        made.Rule().Actions().Add(lettere.NewRuleAction("move", f.Path() if !f.IsNull() && f.Role() != "inbox" else ""))
+    } else {
+        if made.Fresh() {
+            made.Rule().Conditions().Add(lettere.NewRuleCondition("from", "contains", ""))
+            made.Rule().Actions().Add(lettere.NewRuleAction("move", ""))
+        }
+    }
+    const scroll = sit.NewScrolledWindow()
+    const policy = scroll.GetPolicy()
+    scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    scroll.SetPropagateNaturalHeight(true)
+    scroll.SetMaxContentHeight(520)
+    scroll.SetMinContentWidth(520)
+    const box = sit.NewBox(sit.Orientation.Vertical, 12)
+    const g1 = sinty.NewPreferencesGroup("")
+    made.SetNameRow(sinty.NewEntryRow(i18n.TrIn("singularity-lettere", "Name"), ""))
+    made.NameRow().Entry.SetText(made.Rule().Name())
+    g1.AddRow(made.NameRow().AsWidget())
+    made.SetAccountLabels(cells.TextsOf([i18n.TrIn("singularity-lettere", "All Accounts")]))
+    for a in app.Accounts().Accounts().Items() {
+        made.AccountLabels().Add(a.DisplayName())
+    }
+    var current = i18n.TrIn("singularity-lettere", "All Accounts")
+    for a2 in app.Accounts().Accounts().Items() {
+        if a2.IdValue() == made.Rule().Account() {
+            current = a2.DisplayName()
+        }
+    }
+    made.SetAccountRow(sinty.NewSelectionRow(i18n.TrIn("singularity-lettere", "Account"), values.PlainTexts(made.AccountLabels()), current))
+    const owner = made.Clone()
+    const app2 = app.Clone()
+    discard made.AccountRow().OnSelected(fn(v String) void capture($owner, $app2) {
+        owner.AccountRow().SetCurrentValue(v)
+        owner.AccountRow().Expander.SetExpanded(false)
+        owner.Rule().SetAccount("")
+        for a3 in app2.Accounts().Accounts().Items() {
+            if strings.Equal(a3.DisplayName(), v) {
+                owner.Rule().SetAccount(a3.IdValue())
+            }
+        }
+        for ac in owner.Rule().Actions().Items() {
+            if ac.Kind() == "move" || ac.Kind() == "copy" {
+                ac.SetValue("")
+            }
+        }
+        owner.FillActions()
+    })
+    g1.AddRow(made.AccountRow().AsWidget())
+    box.Append(g1.AsWidget())
+    const g2 = sinty.NewPreferencesGroup(i18n.TrIn("singularity-lettere", "When a Message Arrives"))
+    made.SetAllRow(sinty.NewSwitchRow(i18n.TrIn("singularity-lettere", "Match Every Condition"), i18n.TrIn("singularity-lettere", "Off matches any of them"), made.Rule().MatchAll()))
+    g2.AddRow(made.AllRow().AsWidget())
+    box.Append(g2.AsWidget())
+    made.SetConditionsBox(sit.NewBox(sit.Orientation.Vertical, 6))
+    box.Append(made.ConditionsBox())
+    const addCond = sit.NewButtonWithLabel(i18n.TrIn("singularity-lettere", "Add Condition"))
+    addCond.AddCssClass("flat")
+    addCond.SetHalign(sit.Align.Start)
+    const owner2 = made.Clone()
+    discard addCond.OnClicked(fn() void capture($owner2) {
+        owner2.Rule().Conditions().Add(lettere.NewRuleCondition("subject", "contains", ""))
+        owner2.FillConditions()
+    })
+    box.Append(addCond)
+    const g3 = sinty.NewPreferencesGroup(i18n.TrIn("singularity-lettere", "Do This"))
+    box.Append(g3.AsWidget())
+    made.SetActionsBox(sit.NewBox(sit.Orientation.Vertical, 6))
+    box.Append(made.ActionsBox())
+    const addAct = sit.NewButtonWithLabel(i18n.TrIn("singularity-lettere", "Add Action"))
+    addAct.AddCssClass("flat")
+    addAct.SetHalign(sit.Align.Start)
+    const owner3 = made.Clone()
+    discard addAct.OnClicked(fn() void capture($owner3) {
+        owner3.Rule().Actions().Add(lettere.NewRuleAction("flag", ""))
+        owner3.FillActions()
+    })
+    box.Append(addAct)
+    const g4 = sinty.NewPreferencesGroup("")
+    made.SetStopRow(sinty.NewSwitchRow(i18n.TrIn("singularity-lettere", "Stop Processing More Rules"), "", made.Rule().Stop()))
+    g4.AddRow(made.StopRow().AsWidget())
+    made.SetServerRow(sinty.NewSwitchRow(i18n.TrIn("singularity-lettere", "Run on the Server"), i18n.TrIn("singularity-lettere", "Works when Lettere is closed, where the account supports it"), made.Rule().OnServer()))
+    g4.AddRow(made.ServerRow().AsWidget())
+    box.Append(g4.AsWidget())
+    scroll.SetChild(box)
+    made.base().CustomArea().Append(scroll)
+    made.FillConditions()
+    made.FillActions()
+    const owner4 = made.Clone()
+    const app3 = app.Clone()
+    discard made.base().OnResponse(fn(r sinty.ConfirmResponse) void capture($owner4, $app3) {
+        if !r.Same(sinty.ConfirmResponse.Primary) return
+        owner4.Rule().SetName(cells.Strip(owner4.NameRow().Entry.GetText()))
+        owner4.Rule().SetMatchAll(owner4.AllRow().GetActive())
+        owner4.Rule().SetStop(owner4.StopRow().GetActive())
+        owner4.Rule().SetOnServer(owner4.ServerRow().GetActive())
+        owner4.Rule().SetAccount("")
+        for a3 in app3.Accounts().Accounts().Items() {
+            if strings.Equal(a3.DisplayName(), owner4.AccountRow().CurrentValue()) {
+                owner4.Rule().SetAccount(a3.IdValue())
+            }
+        }
+        const keep = cells.Handles<lettere.RuleCondition>()
+        for c in owner4.Rule().Conditions().Items() {
+            if cells.Strip(c.Value()) != "" || c.Field() == "has-attachment" || c.Field() == "all" {
+                keep.Add(c.Clone())
+            }
+        }
+        owner4.Rule().SetConditions(keep.Clone())
+        if owner4.Fresh() {
+            app3.Rules().Add(owner4.Rule())
+        } else {
+            app3.Rules().Save()
+        }
+        owner4.EmitSaved()
+    })
+    made
+}
+
+struct quickStepsDialogData {
+    app LettereApp
+    group Option<sinty.PreferencesGroup>
+}
+
+struct QuickStepsDialog implements cells.Handle<QuickStepsDialog> {
+    native Option<sinty.AppDialog>
+    cell cells.Cell<quickStepsDialogData>
+
+    fn Clone(self) QuickStepsDialog { QuickStepsDialog { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other QuickStepsDialog) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.AppDialog { values.Must(self.native) }
+
+    fn App(self) LettereApp { cells.Read(self.cell, fn(data quickStepsDialogData) LettereApp { data.app.Clone() }) }
+
+    fn SetApp(self, value LettereApp) void { self.cell.Edit(fn(&data quickStepsDialogData) void capture(value) { data.app = value.Clone() }) }
+
+    fn Group(self) sinty.PreferencesGroup { cells.Read(self.cell, fn(data quickStepsDialogData) sinty.PreferencesGroup { values.Must(data.group) }) }
+
+    fn SetGroup(self, value sinty.PreferencesGroup) void { self.cell.Edit(fn(&data quickStepsDialogData) void capture(value) { data.group = .Some(value) }) }
+
+    fn Fill(self) void {
+        self.Group().Clear()
+        for s in self.App().Rules().Steps().Items() {
+            const step = s.Clone()
+            const labels = cells.Texts()
+            for a in s.Actions().Items() {
+                labels.Add(lettere.RuleStoreActionLabel(a.Kind()) + (" " + a.Value() if a.Value() != "" else ""))
+            }
+            const row = sinty.NewActionRow(s.Name(), cells.Join(", ", labels.Copy()))
+            const editb = sit.NewButtonFromIconName("document-edit-symbolic")
+            editb.AddCssClass("flat")
+            editb.SetValign(sit.Align.Center)
+            editb.SetTooltipText(i18n.Fill1(i18n.TrIn("singularity-lettere", "Edit %s"), s.Name()))
+            const owner = self.Clone()
+            const step2 = step.Clone()
+            discard editb.OnClicked(fn() void capture($owner, $step2) {
+                owner.Edit(step2)
+            })
+            row.AddSuffix(editb)
+            const del = sit.NewButtonFromIconName("user-trash-symbolic")
+            del.AddCssClass("flat")
+            del.SetValign(sit.Align.Center)
+            del.SetTooltipText(i18n.Fill1(i18n.TrIn("singularity-lettere", "Delete %s"), s.Name()))
+            const owner2 = self.Clone()
+            const step3 = step.Clone()
+            discard del.OnClicked(fn() void capture($owner2, $step3) {
+                discard owner2.App().Rules().Steps().Remove(step3)
+                owner2.App().Rules().Save()
+                owner2.Fill()
+            })
+            row.AddSuffix(del)
+            self.Group().AddRow(row.AsWidget())
+        }
+    }
+
+    fn Edit(self, existing lettere.QuickStep) void {
+        const rule = lettere.NewRule()
+        rule.SetName(existing.Name() if !existing.IsNull() else i18n.TrIn("singularity-lettere", "My Quick Step"))
+        if !existing.IsNull() {
+            rule.Actions().AddAll(existing.Actions())
+        } else {
+            rule.Actions().Add(lettere.NewRuleAction("read", ""))
+        }
+        const dlg = NewStepEditor(self.App(), rule)
+        dlg.base().Dialog.Window.SetTransientFor(self.Clone())
+        const existing2 = existing.Clone()
+        const owner = self.Clone()
+        const rule2 = rule.Clone()
+        discard dlg.OnDone(fn() void capture($existing2, $owner, $rule2) {
+            const found = existing2.Clone()
+            const step = found.Clone() if !found.IsNull() else lettere.NewQuickStep()
+            if existing2.IsNull() {
+                step.SetIdValue(cells.Substring(values.NewUuid(), 0, 8))
+                owner.App().Rules().Steps().Add(step.Clone())
+            }
+            step.SetName(rule2.Name())
+            step.Actions().Clear()
+            step.Actions().AddAll(rule2.Actions())
+            owner.App().Rules().Save()
+            owner.Fill()
+        })
+        dlg.base().Dialog.OpenDialog()
+    }
+}
+
+fn NoQuickStepsDialog() QuickStepsDialog { QuickStepsDialog { native = .None cell = cells.NullCell<quickStepsDialogData>() } }
+
+fn quickStepsDialogFields() quickStepsDialogData {
+
+    quickStepsDialogData {
+        app = NoLettereApp()
+        group = .None
+    }
+}
+
+fn freshQuickStepsDialog(app LettereApp) QuickStepsDialog {
+    const base = sinty.NewApplicationDialog(.Some(app.base().Native), i18n.TrIn("singularity-lettere", "Quick Steps"), 520, true)
+    QuickStepsDialog { native = .Some(base) cell = cells.NewCell(quickStepsDialogFields()) }
+}
+
+fn NewQuickStepsDialog(app LettereApp) QuickStepsDialog {
+    const made = freshQuickStepsDialog(app)
+    made.base().Window.SetTitle(i18n.TrIn("singularity-lettere", "Quick Steps"))
+    made.SetApp(app.Clone())
+    made.base().Window.SetDefaultSize(520, 520)
+    const box = sit.NewBox(sit.Orientation.Vertical, 12)
+    box.SetMarginStart(16)
+    box.SetMarginEnd(16)
+    box.SetMarginBottom(16)
+    made.SetGroup(sinty.NewDescribedPreferencesGroup("", i18n.TrIn("singularity-lettere", "A Quick Step does several things to the selected messages with one click.")))
+    const scroll = sit.NewScrolledWindow()
+    scroll.SetVexpand(true)
+    const policy = scroll.GetPolicy()
+    scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    scroll.SetChild(made.Group().AsWidget())
+    box.Append(scroll)
+    const add = sit.NewButtonWithLabel(i18n.TrIn("singularity-lettere", "New Quick Step…"))
+    add.AddCssClass("pill")
+    add.AddCssClass("suggested-action")
+    add.SetHalign(sit.Align.End)
+    const owner = made.Clone()
+    discard add.OnClicked(fn() void capture($owner) {
+        owner.Edit(lettere.NoQuickStep())
+    })
+    box.Append(add)
+    made.base().Content.Append(box)
+    made.Fill()
+    made
+}
+
+struct fillFnData {
+    run fn() void
+}
+
+struct FillFn implements cells.Handle<FillFn> {
+    cell cells.Cell<fillFnData>
+
+    fn Clone(self) FillFn { FillFn { cell = self.cell.Clone() } }
+
+    fn Same(self, other FillFn) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data fillFnData) void { runFillFn(data.run) }) }
+}
+
+fn NoFillFn() FillFn { FillFn { cell = cells.NullCell<fillFnData>() } }
+
+fn NewFillFn($run fn() void) FillFn { FillFn { cell = cells.NewCell<fillFnData>(fillFnData { run = run }) } }
+
+fn runFillFn(call fn() void) void { call() }
+
+struct stepEditorData {
+    doneEvent cells.Signal<bool>
+}
+
+struct StepEditor implements cells.Handle<StepEditor> {
+    native Option<sinty.ConfirmDialog>
+    cell cells.Cell<stepEditorData>
+
+    fn Clone(self) StepEditor { StepEditor { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other StepEditor) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.ConfirmDialog { values.Must(self.native) }
+
+    fn OnDone(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data stepEditorData) cells.Signal<bool> { data.doneEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitDone(self) void { cells.Read(self.cell, fn(data stepEditorData) cells.Signal<bool> { data.doneEvent.Clone() }).Emit(true) }
+
+    fn ForgetDone(self, id u64) void { cells.Read(self.cell, fn(data stepEditorData) cells.Signal<bool> { data.doneEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data stepEditorData) cells.Signal<bool> { data.doneEvent.Clone() }).Disconnect(id)
+    }
+}
+
+fn NoStepEditor() StepEditor { StepEditor { native = .None cell = cells.NullCell<stepEditorData>() } }
+
+fn stepEditorFields() stepEditorData {
+
+    stepEditorData {
+        doneEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshStepEditor(app LettereApp) StepEditor {
+    const base = sinty.NewApplicationConfirmDialog(app.base().Native, i18n.TrIn("singularity-lettere", "Quick Step"), "", "", i18n.TrIn("singularity-lettere", "Save"), sinty.ConfirmActionStyle.Suggested)
+    StepEditor { native = .Some(base) cell = cells.NewCell(stepEditorFields()) }
+}
+
+fn NewStepEditor(app LettereApp, rule lettere.Rule) StepEditor {
+    const made = freshStepEditor(app)
+    made.base().Dialog.Window.SetModal(true)
+    const g = sinty.NewPreferencesGroup("")
+    const name = sinty.NewEntryRow(i18n.TrIn("singularity-lettere", "Name"), "")
+    name.Entry.SetText(rule.Name())
+    g.AddRow(name.AsWidget())
+    made.base().CustomArea().Append(g.AsWidget())
+    const box = sit.NewBox(sit.Orientation.Vertical, 6)
+    made.base().CustomArea().Append(box)
+    const add = sit.NewButtonWithLabel(i18n.TrIn("singularity-lettere", "Add Action"))
+    add.AddCssClass("flat")
+    add.SetHalign(sit.Align.Start)
+    made.base().CustomArea().Append(add)
+    const aids = lettere.RuleStoreActionIds()
+    const alabels = values.NewVar<cells.List<String>>(cells.Texts(), fn(value cells.List<String>) cells.List<String> { value.Clone() })
+    for a in aids.Items() {
+        alabels.Get().Add(lettere.RuleStoreActionLabel(a))
+    }
+    const fill = values.NewVar<FillFn>(NoFillFn(), fn(value FillFn) FillFn { value.Clone() })
+    const rule3 = rule.Clone()
+    const alabels2 = alabels.Clone()
+    const aids3 = aids.Clone()
+    const owner = made.Clone()
+    const fill3 = fill.Clone()
+    fill.Set(NewFillFn(fn() void capture(box, $rule3, $alabels2, $aids3, $owner, $fill3) {
+        var c Option<sit.WidgetRef> = .None
+        while true {
+            c = box.GetFirstChild()
+            if !(!c.IsNone()) break
+            box.Remove(values.Must(c))
+        }
+        for act in rule3.Actions().Items() {
+            const ac = act.Clone()
+            const row = sit.NewBox(sit.Orientation.Horizontal, 6)
+            const d = sinty.NewChoiceButtonFromStrings(values.PlainTexts(alabels3))
+            for i in range(0, aids3.Size(), 1) {
+                if strings.Equal(aids3.At(i), ac.Kind()) {
+                    d.SetSelected(values.UintOfI32(i))
+                }
+            }
+            const ac2 = ac.Clone()
+            const aids2 = aids3.Clone()
+            discard d.Button.OnNotify("selected", fn() void capture($ac2, $aids2, d) {
+                ac2.SetKind(aids2.At(values.IntOfU32(d.Selected())))
+            })
+            row.Append(d.AsWidget())
+            const e = sit.NewEntry()
+            e.SetHexpand(true)
+            e.SetText(ac.Value())
+            e.SetPlaceholderText(i18n.TrIn("singularity-lettere", "Folder, category or address when needed"))
+            const ac3 = ac.Clone()
+            discard e.OnChanged(fn() void capture($ac3, e) {
+                ac3.SetValue(cells.Strip(e.GetText()))
+            })
+            row.Append(e)
+            const del = sit.NewButtonFromIconName("list-remove-symbolic")
+            del.AddCssClass("flat")
+            del.SetTooltipText(i18n.TrIn("singularity-lettere", "Remove Action"))
+            const rule2 = rule3.Clone()
+            const ac4 = ac.Clone()
+            const fill2 = fill3.Clone()
+            discard del.OnClicked(fn() void capture($rule2, $ac4, $fill2) {
+                discard rule2.Actions().Remove(ac4)
+                fill2.Get().Call()
+            })
+            row.Append(del)
+            box.Append(row)
+        }
+    }))
+    const rule4 = rule.Clone()
+    const fill4 = fill.Clone()
+    discard add.OnClicked(fn() void capture($rule4, $fill4) {
+        rule4.Actions().Add(lettere.NewRuleAction("read", ""))
+        fill4.Get().Call()
+    })
+    fill.Get().Call()
+    const rule5 = rule.Clone()
+    const owner2 = made.Clone()
+    discard made.base().OnResponse(fn(r sinty.ConfirmResponse) void capture($rule5, name, $owner2) {
+        if !r.Same(sinty.ConfirmResponse.Primary) return
+        rule5.SetName(cells.Strip(name.Entry.GetText()) if cells.Strip(name.Entry.GetText()) != "" else i18n.TrIn("singularity-lettere", "Quick Step"))
+        owner2.EmitDone()
+    })
+    made
+}
+
+struct textItemsDialogData {
+    app LettereApp
+    store lettere.ItemStore
+    group Option<sinty.PreferencesGroup>
+    template bool
+}
+
+struct TextItemsDialog implements cells.Handle<TextItemsDialog> {
+    native Option<sinty.AppDialog>
+    cell cells.Cell<textItemsDialogData>
+
+    fn Clone(self) TextItemsDialog { TextItemsDialog { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other TextItemsDialog) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.AppDialog { values.Must(self.native) }
+
+    fn App(self) LettereApp { cells.Read(self.cell, fn(data textItemsDialogData) LettereApp { data.app.Clone() }) }
+
+    fn SetApp(self, value LettereApp) void { self.cell.Edit(fn(&data textItemsDialogData) void capture(value) { data.app = value.Clone() }) }
+
+    fn Store(self) lettere.ItemStore { cells.Read(self.cell, fn(data textItemsDialogData) lettere.ItemStore { data.store.Clone() }) }
+
+    fn SetStore(self, value lettere.ItemStore) void { self.cell.Edit(fn(&data textItemsDialogData) void capture(value) { data.store = value.Clone() }) }
+
+    fn Group(self) sinty.PreferencesGroup { cells.Read(self.cell, fn(data textItemsDialogData) sinty.PreferencesGroup { values.Must(data.group) }) }
+
+    fn SetGroup(self, value sinty.PreferencesGroup) void { self.cell.Edit(fn(&data textItemsDialogData) void capture(value) { data.group = .Some(value) }) }
+
+    fn Template(self) bool { cells.Read(self.cell, fn(data textItemsDialogData) bool { data.template }) }
+
+    fn SetTemplate(self, value bool) void { self.cell.Edit(fn(&data textItemsDialogData) void capture(value) { data.template = value }) }
+
+    fn Fill(self) void {
+        self.Group().Clear()
+        for it in self.Store().Items().Items() {
+            const item = it.Clone()
+            const row = sinty.NewActionRow(it.Name(), cells.Strip(values.Replaced(lettere.ToText(it.Html()), "\n", " ")))
+            const editb = sit.NewButtonFromIconName("document-edit-symbolic")
+            editb.AddCssClass("flat")
+            editb.SetValign(sit.Align.Center)
+            editb.SetTooltipText(i18n.Fill1(i18n.TrIn("singularity-lettere", "Edit %s"), it.Name()))
+            const owner = self.Clone()
+            const item2 = item.Clone()
+            discard editb.OnClicked(fn() void capture($owner, $item2) {
+                owner.Edit(item2)
+            })
+            row.AddSuffix(editb)
+            const del = sit.NewButtonFromIconName("user-trash-symbolic")
+            del.AddCssClass("flat")
+            del.SetValign(sit.Align.Center)
+            del.SetTooltipText(i18n.Fill1(i18n.TrIn("singularity-lettere", "Delete %s"), it.Name()))
+            const owner2 = self.Clone()
+            const item3 = item.Clone()
+            discard del.OnClicked(fn() void capture($owner2, $item3) {
+                owner2.Store().Remove(item3.Name())
+                owner2.Fill()
+            })
+            row.AddSuffix(del)
+            self.Group().AddRow(row.AsWidget())
+        }
+    }
+
+    fn Edit(self, existing lettere.NamedItem) void {
+        const dlg = sinty.NewConfirmDialog(self.App(), (i18n.TrIn("singularity-lettere", "New Template") if self.Template() else i18n.TrIn("singularity-lettere", "New Signature")) if existing.IsNull() else existing.Name(), "", "", i18n.TrIn("singularity-lettere", "Save"), sinty.ConfirmActionStyle.Suggested)
+        dlg.Dialog.Window.SetTransientFor(self.Clone())
+        dlg.Dialog.Window.SetModal(true)
+        const g = sinty.NewPreferencesGroup("")
+        const name = sinty.NewEntryRow(i18n.TrIn("singularity-lettere", "Name"), "")
+        name.Entry.SetText(existing.Name() if !existing.IsNull() else "")
+        g.AddRow(name.AsWidget())
+        const subj = values.NewVar<Option<sinty.EntryRow>>(.None, fn(value Option<sinty.EntryRow>) Option<sinty.EntryRow> { value })
+        if self.Template() {
+            subj.Set(.Some(sinty.NewEntryRow(i18n.TrIn("singularity-lettere", "Subject"), "")))
+            values.Must(subj.Get()).Entry.SetText(existing.Subject() if !existing.IsNull() else "")
+            g.AddRow(values.Must(subj.Get()).AsWidget())
+        }
+        dlg.CustomArea().Append(g.AsWidget())
+        const editor = NewHtmlEditor(self.App())
+        editor.base().SetSizeRequest(480, 240)
+        if !existing.IsNull() {
+            editor.SetHtml(existing.Html())
+        }
+        const frame = sit.NewBox(sit.Orientation.Vertical, 0)
+        frame.AddCssClass("lettere-compose-card")
+        frame.SetOverflow(sit.Overflow.Hidden)
+        const bar = sit.NewBox(sit.Orientation.Horizontal, 2)
+        const tools = values.GridOf<String>(cells.TextsOf(["format-text-bold-symbolic", "Bold", i18n.TrIn("singularity-lettere", "Bold"), "format-text-italic-symbolic", "Italic", i18n.TrIn("singularity-lettere", "Italic"), "format-text-underline-symbolic", "Underline", i18n.TrIn("singularity-lettere", "Underline"), "insert-link-symbolic", "CreateLink", i18n.TrIn("singularity-lettere", "Link")]), 3)
+        var i = 0
+        while i < tools.Rows() {
+            const cmd = tools.At(i, 1)
+            const b = sit.NewButtonFromIconName(tools.At(i, 0))
+            b.AddCssClass("flat")
+            b.SetTooltipText(tools.At(i, 2))
+            const cmd2 = strings.Copy(cmd)
+            const editor2 = editor.Clone()
+            discard b.OnClicked(fn() void capture($cmd2, $editor2) {
+                if cmd2 == "CreateLink" {
+                    editor2.Command(cmd2, .Some("https://"))
+                } else {
+                    editor2.Command(cmd2, .None)
+                }
+            })
+            bar.Append(b)
+            i += 1
+        }
+        const img = sit.NewButtonFromIconName("insert-image-symbolic")
+        img.AddCssClass("flat")
+        img.SetTooltipText(i18n.TrIn("singularity-lettere", "Insert Picture"))
+        const editor4 = editor.Clone()
+        discard img.OnClicked(fn() void capture(dlg, $editor4) {
+            const fd = sit.NewFileDialog()
+            const editor3 = editor4.Clone()
+            fibers.Start(fn() void capture(fd, dlg, $editor3) {
+                var failure Option<values.Fault> = .None
+                while true {
+                    const f = appcore.ChooseOpen(.Some(dlg.Dialog.Window), fd) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    if !f.IsNull() {
+                        const editor2 = editor3.Clone()
+                        const f2 = f.Clone()
+                        fibers.Start(fn() void capture($editor2, $f2) {
+                            editor2.InsertImage(f2)
+                        })
+                    }
+                    break
+                }
+            })
+        })
+        bar.Append(img)
+        frame.Append(bar)
+        frame.Append(editor.base())
+        dlg.CustomArea().Append(frame)
+        const editor6 = editor.Clone()
+        const existing3 = existing.Clone()
+        const subj3 = subj.Clone()
+        const owner2 = self.Clone()
+        discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture(name, $editor6, $existing3, $subj3, $owner2) {
+            if !r.Same(sinty.ConfirmResponse.Primary) || cells.Strip(name.Entry.GetText()) == "" return
+            const editor5 = editor6.Clone()
+            const existing2 = existing3.Clone()
+            const owner = owner2.Clone()
+            const subj2 = subj3.Clone()
+            fibers.Start(fn() void capture($editor5, $existing2, name, $owner, $subj2) {
+                const outcome = editor5.GetHtml()
+                const html = strings.Copy(outcome)
+                if !existing2.IsNull() && !strings.Equal(existing2.Name(), cells.Strip(name.Entry.GetText())) {
+                    discard owner.Store().Items().Remove(existing2)
+                }
+                const it = owner.Store().Put(cells.Strip(name.Entry.GetText()))
+                it.SetHtml(strings.Copy(html))
+                if !subj2.Get().IsNone() {
+                    it.SetSubject(values.Must(subj2.Get()).Entry.GetText())
+                }
+                owner.Store().Save()
+                owner.Fill()
+            })
+        })
+        dlg.Dialog.OpenDialog()
+    }
+}
+
+fn NoTextItemsDialog() TextItemsDialog { TextItemsDialog { native = .None cell = cells.NullCell<textItemsDialogData>() } }
+
+fn textItemsDialogFields() textItemsDialogData {
+
+    textItemsDialogData {
+        app = NoLettereApp()
+        store = lettere.NoItemStore()
+        group = .None
+        template = false
+    }
+}
+
+fn freshTextItemsDialog(app LettereApp, title String) TextItemsDialog {
+    const base = sinty.NewApplicationDialog(.Some(app.base().Native), title, 420, true)
+    TextItemsDialog { native = .Some(base) cell = cells.NewCell(textItemsDialogFields()) }
+}
+
+fn NewTextItemsDialog(app LettereApp, store lettere.ItemStore, title String, template bool) TextItemsDialog {
+    const made = freshTextItemsDialog(app, title)
+    made.base().Window.SetTitle(title)
+    made.SetApp(app.Clone())
+    made.SetStore(store.Clone())
+    made.SetTemplate(template)
+    made.base().Window.SetDefaultSize(560, 560)
+    const box = sit.NewBox(sit.Orientation.Vertical, 12)
+    box.SetMarginStart(16)
+    box.SetMarginEnd(16)
+    box.SetMarginBottom(16)
+    made.SetGroup(sinty.NewDescribedPreferencesGroup("", i18n.TrIn("singularity-lettere", "Templates start a message with prepared text. Save one from the composer with Insert, Save as Template.") if template else i18n.TrIn("singularity-lettere", "Choose which signature each account uses in its account settings.")))
+    const scroll = sit.NewScrolledWindow()
+    scroll.SetVexpand(true)
+    const policy = scroll.GetPolicy()
+    scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    scroll.SetChild(made.Group().AsWidget())
+    box.Append(scroll)
+    const add = sit.NewButtonWithLabel(i18n.TrIn("singularity-lettere", "New Template…") if template else i18n.TrIn("singularity-lettere", "New Signature…"))
+    add.AddCssClass("pill")
+    add.AddCssClass("suggested-action")
+    add.SetHalign(sit.Align.End)
+    const owner = made.Clone()
+    discard add.OnClicked(fn() void capture($owner) {
+        owner.Edit(lettere.NoNamedItem())
+    })
+    box.Append(add)
+    made.base().Content.Append(box)
+    made.Fill()
+    made
+}
+
+struct pickItemDialogData {
+    pickedEvent cells.Signal<lettere.NamedItem>
+}
+
+struct PickItemDialog implements cells.Handle<PickItemDialog> {
+    native Option<sinty.AppDialog>
+    cell cells.Cell<pickItemDialogData>
+
+    fn Clone(self) PickItemDialog { PickItemDialog { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other PickItemDialog) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.AppDialog { values.Must(self.native) }
+
+    fn OnPicked(self, $handler fn(lettere.NamedItem) void) u64 { cells.Read(self.cell, fn(data pickItemDialogData) cells.Signal<lettere.NamedItem> { data.pickedEvent.Clone() }).Connect($handler) }
+
+    fn EmitPicked(self, item lettere.NamedItem) void { cells.Read(self.cell, fn(data pickItemDialogData) cells.Signal<lettere.NamedItem> { data.pickedEvent.Clone() }).Emit(item) }
+
+    fn ForgetPicked(self, id u64) void { cells.Read(self.cell, fn(data pickItemDialogData) cells.Signal<lettere.NamedItem> { data.pickedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data pickItemDialogData) cells.Signal<lettere.NamedItem> { data.pickedEvent.Clone() }).Disconnect(id)
+    }
+}
+
+fn NoPickItemDialog() PickItemDialog { PickItemDialog { native = .None cell = cells.NullCell<pickItemDialogData>() } }
+
+fn pickItemDialogFields() pickItemDialogData {
+
+    pickItemDialogData {
+        pickedEvent = cells.NewSignal<lettere.NamedItem>()
+    }
+}
+
+fn freshPickItemDialog(app LettereApp, title String) PickItemDialog {
+    const base = sinty.NewApplicationDialog(.Some(app.base().Native), title, 420, true)
+    PickItemDialog { native = .Some(base) cell = cells.NewCell(pickItemDialogFields()) }
+}
+
+fn NewPickItemDialog(app LettereApp, store lettere.ItemStore, title String) PickItemDialog {
+    const made = freshPickItemDialog(app, title)
+    made.base().Window.SetTitle(title)
+    made.base().Window.SetDefaultSize(420, 420)
+    const group = sinty.NewPreferencesGroup("")
+    for it in store.Items().Items() {
+        const item = it.Clone()
+        const row = sinty.NewActionRow(it.Name(), it.Subject())
+        row.Row.SetActivatable(true)
+        const owner = made.Clone()
+        const item2 = item.Clone()
+        discard row.OnActivated(fn() void capture($owner, $item2) {
+            owner.EmitPicked(item2)
+            owner.base().CloseDialog()
+        })
+        group.AddRow(row.AsWidget())
+    }
+    const scroll = sit.NewScrolledWindow()
+    scroll.SetVexpand(true)
+    scroll.SetChild(group.AsWidget())
+    scroll.SetMarginStart(16)
+    scroll.SetMarginEnd(16)
+    scroll.SetMarginBottom(16)
+    made.base().Content.Append(scroll)
+    made
+}
+
+struct sweepDialogData {
+    doneEvent cells.Signal<i32>
+}
+
+struct SweepDialog implements cells.Handle<SweepDialog> {
+    native Option<sinty.ConfirmDialog>
+    cell cells.Cell<sweepDialogData>
+
+    fn Clone(self) SweepDialog { SweepDialog { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other SweepDialog) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.ConfirmDialog { values.Must(self.native) }
+
+    fn OnDone(self, $handler fn(i32) void) u64 { cells.Read(self.cell, fn(data sweepDialogData) cells.Signal<i32> { data.doneEvent.Clone() }).Connect($handler) }
+
+    fn EmitDone(self, count i32) void { cells.Read(self.cell, fn(data sweepDialogData) cells.Signal<i32> { data.doneEvent.Clone() }).Emit(count) }
+
+    fn ForgetDone(self, id u64) void { cells.Read(self.cell, fn(data sweepDialogData) cells.Signal<i32> { data.doneEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data sweepDialogData) cells.Signal<i32> { data.doneEvent.Clone() }).Disconnect(id)
+    }
+}
+
+fn NoSweepDialog() SweepDialog { SweepDialog { native = .None cell = cells.NullCell<sweepDialogData>() } }
+
+fn sweepDialogFields() sweepDialogData {
+
+    sweepDialogData {
+        doneEvent = cells.NewSignal<i32>()
+    }
+}
+
+fn freshSweepDialog(app LettereApp, m lettere.MessageInfo) SweepDialog {
+    const base = sinty.NewApplicationConfirmDialog(app.base().Native, i18n.Fill1(i18n.TrIn("singularity-lettere", "Sweep Messages from %s"), m.SenderDisplay()), "", i18n.TrIn("singularity-lettere", "Clean up everything this sender left in the folder."), i18n.TrIn("singularity-lettere", "Sweep"), sinty.ConfirmActionStyle.Destructive)
+    SweepDialog { native = .Some(base) cell = cells.NewCell(sweepDialogFields()) }
+}
+
+fn NewSweepDialog(app LettereApp, m lettere.MessageInfo) SweepDialog {
+    const made = freshSweepDialog(app, m)
+    made.base().Dialog.Window.SetModal(true)
+    const f = app.Store().Folder(m.Folder())
+    const all = app.Store().BySender(m.Account(), f.IdValue(), m.SenderEmail()) if !f.IsNull() else cells.Handles<lettere.MessageInfo>()
+    const choices = cells.TextsOf([i18n.TrIn("singularity-lettere", "Delete all of them"), i18n.TrIn("singularity-lettere", "Keep only the latest, delete the rest"), i18n.TrIn("singularity-lettere", "Delete those older than 10 days"), i18n.TrIn("singularity-lettere", "Archive all of them")])
+    const sel = sinty.NewSelectionRow(i18n.TrIn("singularity-lettere", "What to Do"), values.PlainTexts(choices), choices.At(0))
+    discard sel.OnSelected(fn(v String) void capture(sel) {
+        sel.SetCurrentValue(v)
+        sel.Expander.SetExpanded(false)
+    })
+    const always = sinty.NewSwitchRow(i18n.TrIn("singularity-lettere", "Do This for New Messages Too"), i18n.TrIn("singularity-lettere", "Creates a rule for this sender"), false)
+    const count = sinty.NewActionRow(i18n.Fill1(i18n.TrNIn("singularity-lettere", "%d message from this sender here", "%d messages from this sender here", all.Size()), format.I32(all.Size())), "")
+    const g = sinty.NewPreferencesGroup("")
+    g.AddRow(count.AsWidget())
+    g.AddRow(sel.AsWidget())
+    g.AddRow(always.AsWidget())
+    made.base().CustomArea().Append(g.AsWidget())
+    const app3 = app.Clone()
+    const m2 = m.Clone()
+    const all2 = all.Clone()
+    const choices2 = choices.Clone()
+    const owner = made.Clone()
+    discard made.base().OnResponse(fn(r sinty.ConfirmResponse) void capture($app3, $m2, $all2, $choices2, sel, always, $owner) {
+        if !r.Same(sinty.ConfirmResponse.Primary) return
+        const s = values.ValueOr<lettere.AccountSync>(app3.Syncs().Get(m2.Account()), lettere.NoAccountSync())
+        if s.IsNull() || all2.Size() == 0 return
+        const targets = cells.Handles<lettere.MessageInfo>()
+        var idx = 0
+        for i in range(0, choices2.Size(), 1) {
+            if strings.Equal(choices2.At(i), sel.CurrentValue()) {
+                idx = i
+            }
+        }
+        const cutoff = platform.DateTimeNowUtc().ToUnix() - i64.From(10 * 86400)
+        for i in range(0, all2.Size(), 1) {
+            if idx == 1 && i == 0 continue
+            if idx == 2 && all2.At(i).Date() >= cutoff continue
+            targets.Add(all2.At(i))
+        }
+        if always.GetActive() {
+            const rule = lettere.NewRule()
+            rule.SetName(i18n.Fill1(i18n.TrIn("singularity-lettere", "Sweep %s"), m2.SenderDisplay()))
+            rule.SetAccount(m2.Account())
+            rule.Conditions().Add(lettere.NewRuleCondition("from", "contains", m2.SenderEmail()))
+            rule.Actions().Add(lettere.NewRuleAction("archive" if idx == 3 else "delete", ""))
+            app3.Rules().Add(rule)
+        }
+        const actions = cells.Handles<lettere.RuleAction>()
+        actions.Add(lettere.NewRuleAction("archive" if idx == 3 else "delete", ""))
+        const app2 = app3.Clone()
+        const s2 = s.Clone()
+        const targets2 = targets.Clone()
+        const actions2 = actions.Clone()
+        fibers.Start(fn() void capture($app2, $s2, $targets2, $actions2) {
+            discard app2.Execute(s2, targets2, actions2)
+        })
+        owner.EmitDone(targets.Size())
+    })
+    made
+}
+
+struct sourceDialogData {
+    made bool
+}
+
+struct SourceDialog implements cells.Handle<SourceDialog> {
+    native Option<sinty.AppDialog>
+    cell cells.Cell<sourceDialogData>
+
+    fn Clone(self) SourceDialog { SourceDialog { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other SourceDialog) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.AppDialog { values.Must(self.native) }
+}
+
+fn NoSourceDialog() SourceDialog { SourceDialog { native = .None cell = cells.NullCell<sourceDialogData>() } }
+
+fn sourceDialogFields() sourceDialogData {
+
+    sourceDialogData {
+        made = true
+    }
+}
+
+fn freshSourceDialog(app LettereApp, title String) SourceDialog {
+    const base = sinty.NewApplicationDialog(.Some(app.base().Native), title, 800, true)
+    SourceDialog { native = .Some(base) cell = cells.NewCell(sourceDialogFields()) }
+}
+
+fn NewSourceDialog(app LettereApp, raw values.Octets, subject String) SourceDialog {
+    const made = freshSourceDialog(app, i18n.Fill1(i18n.TrIn("singularity-lettere", "Source of %s"), (strings.Copy(subject) if subject != "" else i18n.TrIn("singularity-lettere", "(No Subject)"))))
+    made.base().Window.SetTitle(i18n.Fill1(i18n.TrIn("singularity-lettere", "Source of %s"), (strings.Copy(subject) if subject != "" else i18n.TrIn("singularity-lettere", "(No Subject)"))))
+    made.base().Window.SetDefaultSize(800, 640)
+    const tv = sit.NewTextView()
+    tv.SetEditable(false)
+    tv.SetMonospace(true)
+    tv.SetWrapMode(sit.WrapMode.Char)
+    tv.GetBuffer().SetText(lettere.BytesToString(raw), -1)
+    tv.UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.TrIn("singularity-lettere", "Message Source")))
+    const scroll = sit.NewScrolledWindow()
+    scroll.SetVexpand(true)
+    scroll.SetChild(tv)
+    scroll.SetMarginStart(16)
+    scroll.SetMarginEnd(16)
+    scroll.SetMarginBottom(16)
+    made.base().Content.Append(scroll)
+    made
+}
+
+struct autoReplyDialogData {
+    sync lettere.AccountSync
+    enabled Option<sinty.SwitchRow>
+    subject Option<sinty.EntryRow>
+    message Option<sit.TextView>
+    external Option<sit.TextView>
+    outside Option<sinty.SwitchRow>
+    scheduled Option<sinty.SwitchRow>
+    start i64
+    end i64
+    startRow Option<sinty.ActionRow>
+    endRow Option<sinty.ActionRow>
+    app LettereApp
+}
+
+struct AutoReplyDialog implements cells.Handle<AutoReplyDialog> {
+    native Option<sinty.ConfirmDialog>
+    cell cells.Cell<autoReplyDialogData>
+
+    fn Clone(self) AutoReplyDialog { AutoReplyDialog { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other AutoReplyDialog) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.ConfirmDialog { values.Must(self.native) }
+
+    fn Sync(self) lettere.AccountSync { cells.Read(self.cell, fn(data autoReplyDialogData) lettere.AccountSync { data.sync.Clone() }) }
+
+    fn SetSync(self, value lettere.AccountSync) void { self.cell.Edit(fn(&data autoReplyDialogData) void capture(value) { data.sync = value.Clone() }) }
+
+    fn Enabled(self) sinty.SwitchRow { cells.Read(self.cell, fn(data autoReplyDialogData) sinty.SwitchRow { values.Must(data.enabled) }) }
+
+    fn SetEnabled(self, value sinty.SwitchRow) void { self.cell.Edit(fn(&data autoReplyDialogData) void capture(value) { data.enabled = .Some(value) }) }
+
+    fn Subject(self) sinty.EntryRow { cells.Read(self.cell, fn(data autoReplyDialogData) sinty.EntryRow { values.Must(data.subject) }) }
+
+    fn SetSubject(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data autoReplyDialogData) void capture(value) { data.subject = .Some(value) }) }
+
+    fn Message(self) sit.TextView { cells.Read(self.cell, fn(data autoReplyDialogData) sit.TextView { values.Must(data.message) }) }
+
+    fn SetMessage(self, value sit.TextView) void { self.cell.Edit(fn(&data autoReplyDialogData) void capture(value) { data.message = .Some(value) }) }
+
+    fn External(self) sit.TextView { cells.Read(self.cell, fn(data autoReplyDialogData) sit.TextView { values.Must(data.external) }) }
+
+    fn SetExternal(self, value sit.TextView) void { self.cell.Edit(fn(&data autoReplyDialogData) void capture(value) { data.external = .Some(value) }) }
+
+    fn Outside(self) sinty.SwitchRow { cells.Read(self.cell, fn(data autoReplyDialogData) sinty.SwitchRow { values.Must(data.outside) }) }
+
+    fn SetOutside(self, value sinty.SwitchRow) void { self.cell.Edit(fn(&data autoReplyDialogData) void capture(value) { data.outside = .Some(value) }) }
+
+    fn Scheduled(self) sinty.SwitchRow { cells.Read(self.cell, fn(data autoReplyDialogData) sinty.SwitchRow { values.Must(data.scheduled) }) }
+
+    fn SetScheduled(self, value sinty.SwitchRow) void { self.cell.Edit(fn(&data autoReplyDialogData) void capture(value) { data.scheduled = .Some(value) }) }
+
+    fn Start(self) i64 { cells.Read(self.cell, fn(data autoReplyDialogData) i64 { data.start }) }
+
+    fn SetStart(self, value i64) void { self.cell.Edit(fn(&data autoReplyDialogData) void capture(value) { data.start = value }) }
+
+    fn End(self) i64 { cells.Read(self.cell, fn(data autoReplyDialogData) i64 { data.end }) }
+
+    fn SetEnd(self, value i64) void { self.cell.Edit(fn(&data autoReplyDialogData) void capture(value) { data.end = value }) }
+
+    fn StartRow(self) sinty.ActionRow { cells.Read(self.cell, fn(data autoReplyDialogData) sinty.ActionRow { values.Must(data.startRow) }) }
+
+    fn SetStartRow(self, value sinty.ActionRow) void { self.cell.Edit(fn(&data autoReplyDialogData) void capture(value) { data.startRow = .Some(value) }) }
+
+    fn EndRow(self) sinty.ActionRow { cells.Read(self.cell, fn(data autoReplyDialogData) sinty.ActionRow { values.Must(data.endRow) }) }
+
+    fn SetEndRow(self, value sinty.ActionRow) void { self.cell.Edit(fn(&data autoReplyDialogData) void capture(value) { data.endRow = .Some(value) }) }
+
+    fn App(self) LettereApp { cells.Read(self.cell, fn(data autoReplyDialogData) LettereApp { data.app.Clone() }) }
+
+    fn SetApp(self, value LettereApp) void { self.cell.Edit(fn(&data autoReplyDialogData) void capture(value) { data.app = value.Clone() }) }
+
+    fn TextBox(self, label String) sit.TextView {
+        const l = sit.NewLabel(label)
+        l.SetXalign(0)
+        l.AddCssClass("heading")
+        l.SetMarginTop(8)
+        self.base().CustomArea().Append(l)
+        const tv = sit.NewTextView()
+        tv.SetWrapMode(sit.WrapMode.WordChar)
+        tv.SetTopMargin(8)
+        tv.SetLeftMargin(8)
+        tv.SetRightMargin(8)
+        tv.AddCssClass("lettere-compose-body")
+        tv.UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(label))
+        const sc = sit.NewScrolledWindow()
+        sc.SetMinContentHeight(90)
+        sc.SetChild(tv)
+        sc.AddCssClass("lettere-compose-card")
+        self.base().CustomArea().Append(sc)
+        return tv
+    }
+
+    fn ShowTimes(self) void {
+        self.StartRow().SetSubtitle(FormatFull(self.Start()))
+        self.EndRow().SetSubtitle(FormatFull(self.End()))
+    }
+
+    fn Pick(self, isStart bool) void {
+        const dlg = NewWhenDialog(self.App(), i18n.TrIn("singularity-lettere", "From") if isStart else i18n.TrIn("singularity-lettere", "Until"), self.Start() if isStart else self.End(), i18n.TrIn("singularity-lettere", "Choose"))
+        dlg.base().Dialog.Window.SetTransientFor(self.Clone())
+        const owner = self.Clone()
+        discard dlg.OnChosen(fn(t i64) void capture(isStart, $owner) {
+            if isStart {
+                owner.SetStart(t)
+            } else {
+                owner.SetEnd(t)
+            }
+            owner.ShowTimes()
+        })
+        dlg.base().Dialog.OpenDialog()
+    }
+
+    fn Load(self) void {
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = self.Sync().Ensure() else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            const got = self.Sync().Backend().GetAutoReply() else fault {
+                failure = .Some(fault)
+                break
+            }
+            const r = got.Clone()
+            self.Enabled().SetActive(r.Enabled())
+            self.Subject().Entry.SetText(r.Subject())
+            self.Message().GetBuffer().SetText(r.Message(), -1)
+            self.External().GetBuffer().SetText(r.ExternalMessage(), -1)
+            self.Outside().SetActive(r.External())
+            if r.Start() > 0 && r.End() > 0 {
+                self.Scheduled().SetActive(true)
+                self.SetStart(r.Start())
+                self.SetEnd(r.End())
+                self.ShowTimes()
+            }
+            self.base().SetPrimarySensitive(true)
+            break
+        }
+        match failure {
+            Some(e): {
+                self.Message().GetBuffer().SetText("", -1)
+                self.base().SetPrimarySensitive(true)
+                self.App().EmitToast(i18n.Fill1(i18n.TrIn("singularity-lettere", "Can't read the automatic replies: %s"), e.Message), .None, NoToastAction())
+            }
+            None: {}
+        }
+    }
+
+    fn Save(self) void {
+        const r = lettere.NewAutoReply()
+        r.SetEnabled(self.Enabled().GetActive())
+        r.SetSubject(self.Subject().Entry.GetText())
+        r.SetMessage(sit.TextBufferText(self.Message().GetBuffer()))
+        r.SetExternalMessage(sit.TextBufferText(self.External().GetBuffer()))
+        r.SetExternal(self.Outside().GetActive())
+        if self.Scheduled().GetActive() {
+            r.SetStart(self.Start())
+            r.SetEnd(self.End())
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = self.Sync().Ensure() else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            const done2 = self.Sync().Backend().SetAutoReply(r) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done2
+            self.App().EmitToast(i18n.TrIn("singularity-lettere", "Automatic replies are on") if r.Enabled() else i18n.TrIn("singularity-lettere", "Automatic replies are off"), .None, NoToastAction())
+            break
+        }
+        match failure {
+            Some(e): {
+                self.App().EmitToast(i18n.Fill1(i18n.TrIn("singularity-lettere", "Can't save the automatic replies: %s"), e.Message), .None, NoToastAction())
+            }
+            None: {}
+        }
+    }
+}
+
+fn NoAutoReplyDialog() AutoReplyDialog { AutoReplyDialog { native = .None cell = cells.NullCell<autoReplyDialogData>() } }
+
+fn autoReplyDialogFields() autoReplyDialogData {
+
+    autoReplyDialogData {
+        sync = lettere.NoAccountSync()
+        enabled = .None
+        subject = .None
+        message = .None
+        external = .None
+        outside = .None
+        scheduled = .None
+        start = 0
+        end = 0
+        startRow = .None
+        endRow = .None
+        app = NoLettereApp()
+    }
+}
+
+fn followActive(scheduled sinty.SwitchRow, row sinty.ActionRow) void {
+    row.Row.SetSensitive(scheduled.Active())
+    discard scheduled.Switch.OnNotify("active", fn() void capture(scheduled, row) { row.Row.SetSensitive(scheduled.Active()) })
+}
+
+fn freshAutoReplyDialog(app LettereApp, email String) AutoReplyDialog {
+    const base = sinty.NewApplicationConfirmDialog(app.base().Native, i18n.TrIn("singularity-lettere", "Automatic Replies"), "", i18n.Fill1(i18n.TrIn("singularity-lettere", "Answers people who write to %s while you are away."), email), i18n.TrIn("singularity-lettere", "Save"), sinty.ConfirmActionStyle.Suggested)
+    AutoReplyDialog { native = .Some(base) cell = cells.NewCell(autoReplyDialogFields()) }
+}
+
+fn NewAutoReplyDialog(app LettereApp, sync lettere.AccountSync) AutoReplyDialog {
+    const made = freshAutoReplyDialog(app, sync.Account().Email())
+    made.SetApp(app.Clone())
+    made.SetSync(sync.Clone())
+    made.base().Dialog.Window.SetModal(true)
+    const g = sinty.NewPreferencesGroup("")
+    made.SetEnabled(sinty.NewSwitchRow(i18n.TrIn("singularity-lettere", "Send Automatic Replies"), "", false))
+    g.AddRow(made.Enabled().AsWidget())
+    made.SetScheduled(sinty.NewSwitchRow(i18n.TrIn("singularity-lettere", "Only During This Time"), "", false))
+    g.AddRow(made.Scheduled().AsWidget())
+    made.SetStartRow(sinty.NewActionRow(i18n.TrIn("singularity-lettere", "From"), ""))
+    made.StartRow().Row.SetActivatable(true)
+    const owner = made.Clone()
+    discard made.StartRow().OnActivated(fn() void capture($owner) {
+        owner.Pick(true)
+    })
+    g.AddRow(made.StartRow().AsWidget())
+    made.SetEndRow(sinty.NewActionRow(i18n.TrIn("singularity-lettere", "Until"), ""))
+    made.EndRow().Row.SetActivatable(true)
+    const owner2 = made.Clone()
+    discard made.EndRow().OnActivated(fn() void capture($owner2) {
+        owner2.Pick(false)
+    })
+    g.AddRow(made.EndRow().AsWidget())
+    made.SetSubject(sinty.NewEntryRow(i18n.TrIn("singularity-lettere", "Subject"), ""))
+    g.AddRow(made.Subject().AsWidget())
+    made.SetOutside(sinty.NewSwitchRow(i18n.TrIn("singularity-lettere", "Also Reply to People Outside Your Organization"), "", true))
+    g.AddRow(made.Outside().AsWidget())
+    made.base().CustomArea().Append(g.AsWidget())
+    made.SetMessage(made.TextBox(i18n.TrIn("singularity-lettere", "Reply")))
+    made.SetExternal(made.TextBox(i18n.TrIn("singularity-lettere", "Reply to People Outside Your Organization")))
+    followActive(made.Scheduled(), made.StartRow())
+    followActive(made.Scheduled(), made.EndRow())
+    const now = platform.DateTimeNowLocal()
+    made.SetStart(now.ToUnix())
+    made.SetEnd(now.AddDays(7).ToUnix())
+    made.ShowTimes()
+    made.base().SetPrimarySensitive(false)
+    const owner3 = made.Clone()
+    fibers.Start(fn() void capture($owner3) {
+        owner3.Load()
+    })
+    const owner5 = made.Clone()
+    discard made.base().OnResponse(fn(r sinty.ConfirmResponse) void capture($owner5) {
+        if r.Same(sinty.ConfirmResponse.Primary) {
+            const owner4 = owner5.Clone()
+            fibers.Start(fn() void capture($owner4) {
+                owner4.Save()
+            })
+        }
+    })
+    made
+}
+
+struct mergeDialogData {
+    app LettereApp
+    account lettere.Account
+    table lettere.MergeTable
+    info Option<sit.Label>
+    subject Option<sinty.EntryRow>
+    editor HtmlEditor
+    preview Option<sit.Label>
+    spread Option<sinty.SwitchRow>
+}
+
+struct MergeDialog implements cells.Handle<MergeDialog> {
+    native Option<sinty.ConfirmDialog>
+    cell cells.Cell<mergeDialogData>
+
+    fn Clone(self) MergeDialog { MergeDialog { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other MergeDialog) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.ConfirmDialog { values.Must(self.native) }
+
+    fn App(self) LettereApp { cells.Read(self.cell, fn(data mergeDialogData) LettereApp { data.app.Clone() }) }
+
+    fn SetApp(self, value LettereApp) void { self.cell.Edit(fn(&data mergeDialogData) void capture(value) { data.app = value.Clone() }) }
+
+    fn Account(self) lettere.Account { cells.Read(self.cell, fn(data mergeDialogData) lettere.Account { data.account.Clone() }) }
+
+    fn SetAccount(self, value lettere.Account) void { self.cell.Edit(fn(&data mergeDialogData) void capture(value) { data.account = value.Clone() }) }
+
+    fn Table(self) lettere.MergeTable { cells.Read(self.cell, fn(data mergeDialogData) lettere.MergeTable { data.table.Clone() }) }
+
+    fn SetTable(self, value lettere.MergeTable) void { self.cell.Edit(fn(&data mergeDialogData) void capture(value) { data.table = value.Clone() }) }
+
+    fn Info(self) sit.Label { cells.Read(self.cell, fn(data mergeDialogData) sit.Label { values.Must(data.info) }) }
+
+    fn SetInfo(self, value sit.Label) void { self.cell.Edit(fn(&data mergeDialogData) void capture(value) { data.info = .Some(value) }) }
+
+    fn Subject(self) sinty.EntryRow { cells.Read(self.cell, fn(data mergeDialogData) sinty.EntryRow { values.Must(data.subject) }) }
+
+    fn SetSubject(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data mergeDialogData) void capture(value) { data.subject = .Some(value) }) }
+
+    fn Editor(self) HtmlEditor { cells.Read(self.cell, fn(data mergeDialogData) HtmlEditor { data.editor.Clone() }) }
+
+    fn SetEditor(self, value HtmlEditor) void { self.cell.Edit(fn(&data mergeDialogData) void capture(value) { data.editor = value.Clone() }) }
+
+    fn Preview(self) sit.Label { cells.Read(self.cell, fn(data mergeDialogData) sit.Label { values.Must(data.preview) }) }
+
+    fn SetPreview(self, value sit.Label) void { self.cell.Edit(fn(&data mergeDialogData) void capture(value) { data.preview = .Some(value) }) }
+
+    fn Spread(self) sinty.SwitchRow { cells.Read(self.cell, fn(data mergeDialogData) sinty.SwitchRow { values.Must(data.spread) }) }
+
+    fn SetSpread(self, value sinty.SwitchRow) void { self.cell.Edit(fn(&data mergeDialogData) void capture(value) { data.spread = .Some(value) }) }
+
+    fn ApplyTable(self, t lettere.MergeTable) void {
+        self.SetTable(t.Clone())
+        const colValue = t.EmailColumn()
+        self.Info().SetLabel(i18n.TrIn("singularity-lettere", "The list has no email column") if colValue == "" else i18n.Fill2(i18n.TrNIn("singularity-lettere", "%d recipient, fields: %s", "%d recipients, fields: %s", t.Rows().Size()), format.I32(t.Rows().Size()), cells.Join(", ", t.Columns().Copy())))
+        self.base().SetPrimarySensitive(colValue != "" && t.Rows().Size() > 0)
+        const owner = self.Clone()
+        fibers.Start(fn() void capture($owner) {
+            owner.UpdatePreview()
+        })
+    }
+
+    fn ChooseCsv(self) void {
+        const fd = sit.NewFileDialog()
+        fd.SetTitle(i18n.TrIn("singularity-lettere", "Choose the Recipients"))
+        const owner = self.Clone()
+        fibers.Start(fn() void capture(fd, $owner) {
+            var failure Option<values.Fault> = .None
+            while true {
+                const f = appcore.ChooseOpen(.Some(owner.base().Dialog.Window), fd) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                if f.IsNull() return
+                var data = values.NoOctets()
+                var etag Option<String> = .None
+                const got = f.LoadContents() else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                data = got
+                owner.ApplyTable(lettere.MergeTableFromCsv(lettere.BytesToString(data)))
+                break
+            }
+        })
+    }
+
+    fn ChooseGroup(self) void {
+        self.App().Contacts().Load()
+        if self.App().Contacts().Groups().Size() == 0 {
+            self.App().EmitToast(i18n.TrIn("singularity-lettere", "Contacts has no groups. Give some contacts a category in Contacts first."), .None, NoToastAction())
+            return
+        }
+        const pop = sit.NewPopover()
+        const box = sit.NewBox(sit.Orientation.Vertical, 0)
+        for g in self.App().Contacts().Groups().Items() {
+            const grp = g.Clone()
+            const b = sit.NewButtonWithLabel(g.Name() + " (" + format.I32(g.Members().Size()) + ")")
+            b.AddCssClass("flat")
+            const grp2 = grp.Clone()
+            const owner = self.Clone()
+            discard b.OnClicked(fn() void capture(pop, $grp2, $owner) {
+                pop.Popdown()
+                const t = lettere.NewMergeTable()
+                t.Columns().Add("Name")
+                t.Columns().Add("Email")
+                for m in grp2.Members().Items() {
+                    const row = cells.TextTable()
+                    row.Set("name", m.Name())
+                    row.Set("email", m.Email())
+                    t.Rows().Add(row.Clone())
+                }
+                owner.ApplyTable(t)
+            })
+            box.Append(b)
+        }
+        pop.SetChild(box)
+        pop.SetParent(self.Info())
+        pop.Popup()
+    }
+
+    fn UpdatePreview(self) void {
+        if self.Table().IsNull() || self.Table().Rows().Size() == 0 return
+        const html = self.Editor().GetHtml()
+        const first = self.Table().Rows().At(0)
+        self.Preview().SetLabel(i18n.Fill2(i18n.TrIn("singularity-lettere", "Preview for %s: %s"), cells.Or(first.Get(self.Table().EmailColumn()), ""), cells.Strip(values.Replaced(lettere.ToText(lettere.MergeTableFill(html, first, true)), "\n", " "))))
+    }
+
+    fn Send(self) void {
+        if self.Table().IsNull() return
+        const html = self.Editor().GetHtml()
+        const colValue = self.Table().EmailColumn()
+        var at = platform.DateTimeNowUtc().ToUnix() + i64.From(self.App().Settings().GetInt("send-delay"))
+        var n = 0
+        for row in self.Table().Rows().Items() {
+            const email = cells.Or(row.Get(colValue), "")
+            if !strings.Contains(email, "@") continue
+            const b = lettere.NewMessageBuilder()
+            b.SetFrom(self.Account().Address())
+            b.To().Add(lettere.NewAddress(cells.Or(row.Get("name"), ""), email))
+            b.SetSubject(lettere.MergeTableFill(self.Subject().Entry.GetText(), row, false))
+            const body = lettere.MergeTableFill(html, row, true)
+            var cleaned Option<String> = .None
+            var result String = ""
+            HtmlEditorExtractImages(body, &result, b.InlineImages(), "lettere")
+            cleaned = .Some(strings.Copy(result))
+            b.SetHtml(.Some(HtmlEditorWrapDocument(cells.OrEmpty(cleaned))))
+            b.SetText(lettere.ToText(cells.OrEmpty(cleaned)))
+            discard self.App().QueueMessage(self.Account(), b, NoSentHook(), at)
+            if self.Spread().GetActive() {
+                at = at + 5
+            }
+            n += 1
+        }
+        self.App().EmitToast(i18n.Fill1(i18n.TrNIn("singularity-lettere", "%d message queued in the Outbox", "%d messages queued in the Outbox", n), format.I32(n)), .None, NoToastAction())
+    }
+}
+
+fn NoMergeDialog() MergeDialog { MergeDialog { native = .None cell = cells.NullCell<mergeDialogData>() } }
+
+fn mergeDialogFields() mergeDialogData {
+
+    mergeDialogData {
+        app = NoLettereApp()
+        account = lettere.NoAccount()
+        table = lettere.NoMergeTable()
+        info = .None
+        subject = .None
+        editor = NoHtmlEditor()
+        preview = .None
+        spread = .None
+    }
+}
+
+fn freshMergeDialog(app LettereApp) MergeDialog {
+    const base = sinty.NewApplicationConfirmDialog(app.base().Native, i18n.TrIn("singularity-lettere", "Mail Merge"), "", i18n.TrIn("singularity-lettere", "Send one personal message to each person in a list. Write {{Name}} or any column name where the value goes."), i18n.TrIn("singularity-lettere", "Send"), sinty.ConfirmActionStyle.Suggested)
+    MergeDialog { native = .Some(base) cell = cells.NewCell(mergeDialogFields()) }
+}
+
+fn NewMergeDialog(app LettereApp, account lettere.Account) MergeDialog {
+    const made = freshMergeDialog(app)
+    made.SetApp(app.Clone())
+    made.SetAccount(account.Clone())
+    made.base().Dialog.Window.SetModal(true)
+    const g = sinty.NewPreferencesGroup("")
+    const pick = sinty.NewActionRow(i18n.TrIn("singularity-lettere", "Recipients"), i18n.TrIn("singularity-lettere", "A CSV file or a group from Contacts"))
+    const csv = sit.NewButtonWithLabel(i18n.TrIn("singularity-lettere", "Choose File…"))
+    csv.SetValign(sit.Align.Center)
+    const owner = made.Clone()
+    discard csv.OnClicked(fn() void capture($owner) {
+        owner.ChooseCsv()
+    })
+    pick.AddSuffix(csv)
+    const groupBtn = sit.NewButtonWithLabel(i18n.TrIn("singularity-lettere", "Contacts Group…"))
+    groupBtn.SetValign(sit.Align.Center)
+    const owner2 = made.Clone()
+    discard groupBtn.OnClicked(fn() void capture($owner2) {
+        owner2.ChooseGroup()
+    })
+    pick.AddSuffix(groupBtn)
+    g.AddRow(pick.AsWidget())
+    made.SetSubject(sinty.NewEntryRow(i18n.TrIn("singularity-lettere", "Subject"), ""))
+    g.AddRow(made.Subject().AsWidget())
+    made.SetSpread(sinty.NewSwitchRow(i18n.TrIn("singularity-lettere", "Send One Every Few Seconds"), i18n.TrIn("singularity-lettere", "Gentler on servers that limit how fast you send"), true))
+    g.AddRow(made.Spread().AsWidget())
+    made.base().CustomArea().Append(g.AsWidget())
+    made.SetInfo(sit.NewLabel(i18n.TrIn("singularity-lettere", "No recipients yet")))
+    made.Info().SetXalign(0)
+    made.Info().AddCssClass("dim-label")
+    made.base().CustomArea().Append(made.Info())
+    made.SetEditor(NewHtmlEditor(app))
+    made.Editor().base().SetSizeRequest(520, 220)
+    made.Editor().SetHtml("<p>" + lettere.HtmlEscape(i18n.TrIn("singularity-lettere", "Dear {{Name}},")) + "</p><p><br></p>")
+    const owner4 = made.Clone()
+    discard made.Editor().OnChanged(fn() void capture($owner4) {
+        const owner3 = owner4.Clone()
+        fibers.Start(fn() void capture($owner3) {
+            owner3.UpdatePreview()
+        })
+    })
+    const frame = sit.NewBox(sit.Orientation.Vertical, 0)
+    frame.AddCssClass("lettere-compose-card")
+    frame.SetOverflow(sit.Overflow.Hidden)
+    frame.Append(made.Editor().base())
+    made.base().CustomArea().Append(frame)
+    made.SetPreview(sit.NewLabel(""))
+    made.Preview().SetXalign(0)
+    made.Preview().SetWrap(true)
+    made.Preview().AddCssClass("caption")
+    made.base().CustomArea().Append(made.Preview())
+    made.base().SetPrimarySensitive(false)
+    const owner6 = made.Clone()
+    discard made.base().OnResponse(fn(r sinty.ConfirmResponse) void capture($owner6) {
+        if r.Same(sinty.ConfirmResponse.Primary) {
+            const owner5 = owner6.Clone()
+            fibers.Start(fn() void capture($owner5) {
+                owner5.Send()
+            })
+        }
+    })
+    made
+}

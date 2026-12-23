@@ -1,0 +1,576 @@
+package lettere
+
+import sinty.cells
+import sinty.platform
+import sinty.values
+import std.text as strings
+
+struct cfbNodeData {
+    name String
+    storage bool
+    data values.Octets
+    children cells.List<CfbNode>
+    id i32
+    left i32
+    right i32
+    child i32
+    red bool
+    start u32
+}
+
+struct CfbNode implements cells.Handle<CfbNode> {
+    cell cells.Cell<cfbNodeData>
+
+    fn Clone(self) CfbNode { CfbNode { cell = self.cell.Clone() } }
+
+    fn Same(self, other CfbNode) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data cfbNodeData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data cfbNodeData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Storage(self) bool { cells.Read(self.cell, fn(data cfbNodeData) bool { data.storage }) }
+
+    fn SetStorage(self, value bool) void { self.cell.Edit(fn(&data cfbNodeData) void capture(value) { data.storage = value }) }
+
+    fn Data(self) values.Octets { cells.Read(self.cell, fn(data cfbNodeData) values.Octets { data.data.Clone() }) }
+
+    fn SetData(self, value values.Octets) void { self.cell.Edit(fn(&data cfbNodeData) void capture(value) { data.data = value.Clone() }) }
+
+    fn Children(self) cells.List<CfbNode> { cells.Read(self.cell, fn(data cfbNodeData) cells.List<CfbNode> { data.children.Clone() }) }
+
+    fn SetChildren(self, value cells.List<CfbNode>) void { self.cell.Edit(fn(&data cfbNodeData) void capture(value) { data.children = value.Clone() }) }
+
+    fn IdValue(self) i32 { cells.Read(self.cell, fn(data cfbNodeData) i32 { data.id }) }
+
+    fn SetIdValue(self, value i32) void { self.cell.Edit(fn(&data cfbNodeData) void capture(value) { data.id = value }) }
+
+    fn Left(self) i32 { cells.Read(self.cell, fn(data cfbNodeData) i32 { data.left }) }
+
+    fn SetLeft(self, value i32) void { self.cell.Edit(fn(&data cfbNodeData) void capture(value) { data.left = value }) }
+
+    fn Right(self) i32 { cells.Read(self.cell, fn(data cfbNodeData) i32 { data.right }) }
+
+    fn SetRight(self, value i32) void { self.cell.Edit(fn(&data cfbNodeData) void capture(value) { data.right = value }) }
+
+    fn Child(self) i32 { cells.Read(self.cell, fn(data cfbNodeData) i32 { data.child }) }
+
+    fn SetChild(self, value i32) void { self.cell.Edit(fn(&data cfbNodeData) void capture(value) { data.child = value }) }
+
+    fn Red(self) bool { cells.Read(self.cell, fn(data cfbNodeData) bool { data.red }) }
+
+    fn SetRed(self, value bool) void { self.cell.Edit(fn(&data cfbNodeData) void capture(value) { data.red = value }) }
+
+    fn Start(self) u32 { cells.Read(self.cell, fn(data cfbNodeData) u32 { data.start }) }
+
+    fn SetStart(self, value u32) void { self.cell.Edit(fn(&data cfbNodeData) void capture(value) { data.start = value }) }
+
+    fn AddStorage(self, n String) CfbNode {
+        const c = NewCfbNode(n, true)
+        self.Children().Add(c.Clone())
+        return c
+    }
+
+    fn AddStream(self, n String, d values.Octets) void {
+        const c = NewCfbNode(n, false)
+        c.SetData(d.Copy())
+        self.Children().Add(c.Clone())
+    }
+}
+
+fn NoCfbNode() CfbNode { CfbNode { cell = cells.NullCell<cfbNodeData>() } }
+
+fn cfbNodeFields() cfbNodeData {
+
+    cfbNodeData {
+        name = ""
+        storage = false
+        data = values.NewOctets(0)
+        children = cells.Handles<CfbNode>()
+        id = 0
+        left = -1
+        right = -1
+        child = -1
+        red = false
+        start = 0xFFFFFFFE
+    }
+}
+
+fn freshCfbNode() CfbNode {
+
+    CfbNode { cell = cells.NewCell(cfbNodeFields()) }
+}
+
+fn NewCfbNode(name String, storage bool) CfbNode {
+    const made = freshCfbNode()
+    made.SetName(strings.Copy(name))
+    made.SetStorage(storage)
+    made
+}
+
+struct cfbWriterData {
+    root CfbNode
+    flat cells.List<CfbNode>
+    sectors values.Octets
+    fat cells.List<u32>
+}
+
+struct CfbWriter implements cells.Handle<CfbWriter> {
+    cell cells.Cell<cfbWriterData>
+
+    fn Clone(self) CfbWriter { CfbWriter { cell = self.cell.Clone() } }
+
+    fn Same(self, other CfbWriter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Root(self) CfbNode { cells.Read(self.cell, fn(data cfbWriterData) CfbNode { data.root.Clone() }) }
+
+    fn SetRoot(self, value CfbNode) void { self.cell.Edit(fn(&data cfbWriterData) void capture(value) { data.root = value.Clone() }) }
+
+    fn Flat(self) cells.List<CfbNode> { cells.Read(self.cell, fn(data cfbWriterData) cells.List<CfbNode> { data.flat.Clone() }) }
+
+    fn SetFlat(self, value cells.List<CfbNode>) void { self.cell.Edit(fn(&data cfbWriterData) void capture(value) { data.flat = value.Clone() }) }
+
+    fn Sectors(self) values.Octets { cells.Read(self.cell, fn(data cfbWriterData) values.Octets { data.sectors.Clone() }) }
+
+    fn SetSectors(self, value values.Octets) void { self.cell.Edit(fn(&data cfbWriterData) void capture(value) { data.sectors = value.Clone() }) }
+
+    fn Fat(self) cells.List<u32> { cells.Read(self.cell, fn(data cfbWriterData) cells.List<u32> { data.fat.Clone() }) }
+
+    fn SetFat(self, value cells.List<u32>) void { self.cell.Edit(fn(&data cfbWriterData) void capture(value) { data.fat = value.Clone() }) }
+
+    fn Alloc(self, d values.Octets) u32 {
+        if d.Size() == 0 return CfbWriterEnd()
+        const first = values.UintOfI32(self.Fat().Size())
+        const count = (d.Size() + 511) / 512
+        for i in range(0, count, 1) {
+            self.Fat().Add(CfbWriterEnd() if i == count - 1 else values.AddU32(values.AddU32(first, values.UintOfI32(i)), 1))
+        }
+        self.Sectors().AddAll(d)
+        while self.Sectors().Size() % 512 != 0 {
+            self.Sectors().AddAll(values.OctetsOfInts([0]))
+        }
+        return first
+    }
+
+    fn Number(self, n CfbNode) void {
+        n.SetIdValue(self.Flat().Size())
+        self.Flat().Add(n.Clone())
+        for c in n.Children().Items() {
+            self.Number(c)
+        }
+    }
+
+    fn Build(self, sorted cells.List<CfbNode>, lo i32, hi i32, depth i32, redDepth i32) i32 {
+        if lo > hi return -1
+        const mid = (lo + hi) / 2
+        const n = sorted.At(mid)
+        n.SetRed(depth == redDepth)
+        n.SetLeft(self.Build(sorted, lo, mid - 1, depth + 1, redDepth))
+        n.SetRight(self.Build(sorted, mid + 1, hi, depth + 1, redDepth))
+        return n.IdValue()
+    }
+
+    fn Link(self, n CfbNode) void {
+        if n.Children().Size() == 0 return
+        const sorted = cells.Handles<CfbNode>()
+        sorted.AddAll(n.Children())
+        sorted.Sort(fn(value1 CfbNode, value2 CfbNode) i32 { CfbWriterCompare(value1, value2) })
+        const count = sorted.Size()
+        var full = 0
+        var levels = 0
+        while full < count {
+            full = values.AddI32(values.MulI32(full, 2), 1)
+            levels += 1
+        }
+        const redDepth = -1 if full == count else levels - 1
+        n.SetChild(self.Build(sorted, 0, count - 1, 0, redDepth))
+        for c in n.Children().Items() {
+            self.Link(c)
+        }
+    }
+
+    fn Write(self) values.Octets {
+        self.Flat().Clear()
+        self.Number(self.Root())
+        self.Link(self.Root())
+        self.SetSectors(values.NewOctets(0))
+        self.SetFat(cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right }))
+        const mini = values.NewOctets(0)
+        const minifat = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+        for n in self.Flat().Items() {
+            if n.Storage() || n.Data().Size() == 0 continue
+            if n.Data().Size() < 4096 {
+                n.SetStart(values.UintOfI32(mini.Size() / 64))
+                const count = (n.Data().Size() + 63) / 64
+                for i in range(0, count, 1) {
+                    minifat.Add(CfbWriterEnd() if i == count - 1 else values.AddU32(values.AddU32(n.Start(), values.UintOfI32(i)), 1))
+                }
+                mini.AddAll(n.Data())
+                while mini.Size() % 64 != 0 {
+                    mini.AddAll(values.OctetsOfInts([0]))
+                }
+            }
+        }
+        for n2 in self.Flat().Items() {
+            if !n2.Storage() && n2.Data().Size() >= 4096 {
+                n2.SetStart(self.Alloc(n2.Data()))
+            }
+        }
+        self.Root().SetStart(self.Alloc(mini))
+        const mf = values.NewOctets(minifat.Size() * 4)
+        for i in range(0, minifat.Size(), 1) {
+            CfbWriterPut32(mf, i * 4, minifat.At(i))
+        }
+        const minifatStart = self.Alloc(mf)
+        const dir = values.NewOctets((self.Flat().Size() + 3) / 4 * 4 * 128)
+        for i in range(self.Flat().Size(), dir.Size() / 128, 1) {
+            CfbWriterPut32(dir, i * 128 + 68, CfbWriterFree())
+            CfbWriterPut32(dir, i * 128 + 72, CfbWriterFree())
+            CfbWriterPut32(dir, i * 128 + 76, CfbWriterFree())
+        }
+        for n3 in self.Flat().Items() {
+            const o = n3.IdValue() * 128
+            var k = 0
+            var c u32 = 0
+            var idx = 0
+            while cells.NextChar(n3.Name(), &idx, &c) && k < 31 {
+                CfbWriterPut16(dir, o + k * 2, c)
+                k += 1
+            }
+            CfbWriterPut16(dir, o + 64, values.UintOfI32((k + 1) * 2))
+            dir.Set(o + 66, 5 if n3.Same(self.Root()) else values.ByteOfI32(1 if n3.Storage() else 2))
+            dir.Set(o + 67, 0 if n3.Red() else 1)
+            CfbWriterPut32(dir, o + 68, CfbWriterFree() if n3.Left() < 0 else values.UintOfI32(n3.Left()))
+            CfbWriterPut32(dir, o + 72, CfbWriterFree() if n3.Right() < 0 else values.UintOfI32(n3.Right()))
+            CfbWriterPut32(dir, o + 76, CfbWriterFree() if n3.Child() < 0 else values.UintOfI32(n3.Child()))
+            if n3.Same(self.Root()) {
+                CfbWriterPut32(dir, o + 116, self.Root().Start() if mini.Size() > 0 else CfbWriterEnd())
+                CfbWriterPut32(dir, o + 120, values.UintOfI32(mini.Size()))
+            } else {
+                if !n3.Storage() {
+                    CfbWriterPut32(dir, o + 116, n3.Start() if n3.Data().Size() > 0 else CfbWriterEnd())
+                    CfbWriterPut32(dir, o + 120, values.UintOfI32(n3.Data().Size()))
+                }
+            }
+        }
+        const dirStart = self.Alloc(dir)
+        var fatSectors = 1
+        while self.Fat().Size() + fatSectors > fatSectors * 128 {
+            fatSectors += 1
+        }
+        const fatFirst = values.UintOfI32(self.Fat().Size())
+        for i in range(0, fatSectors, 1) {
+            self.Fat().Add(CfbWriterFatsect())
+        }
+        while self.Fat().Size() % 128 != 0 {
+            self.Fat().Add(CfbWriterFree())
+        }
+        const fatb = values.NewOctets(self.Fat().Size() * 4)
+        var i = 0
+        while i < self.Fat().Size() {
+            CfbWriterPut32(fatb, i * 4, self.Fat().At(i))
+            i += 1
+        }
+        const header = values.NewOctets(512)
+        const magic = values.OctetsOfInts([0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1])
+        for i2 in range(0, 8, 1) {
+            header.Set(i2, magic.At(i2))
+        }
+        CfbWriterPut16(header, 0x18, 0x3E)
+        CfbWriterPut16(header, 0x1A, 3)
+        CfbWriterPut16(header, 0x1C, 0xFFFE)
+        CfbWriterPut16(header, 0x1E, 9)
+        CfbWriterPut16(header, 0x20, 6)
+        CfbWriterPut32(header, 0x2C, values.UintOfI32(fatSectors))
+        CfbWriterPut32(header, 0x30, dirStart)
+        CfbWriterPut32(header, 0x38, 4096)
+        CfbWriterPut32(header, 0x3C, minifatStart if minifat.Size() > 0 else CfbWriterEnd())
+        CfbWriterPut32(header, 0x40, values.UintOfI32((mf.Size() + 511) / 512))
+        CfbWriterPut32(header, 0x44, CfbWriterEnd())
+        CfbWriterPut32(header, 0x48, 0)
+        for i2 in range(0, 109, 1) {
+            CfbWriterPut32(header, 0x4C + i2 * 4, values.AddU32(fatFirst, values.UintOfI32(i2)) if i2 < fatSectors else CfbWriterFree())
+        }
+        const outb = values.NewOctets(0)
+        outb.AddAll(header)
+        outb.AddAll(self.Sectors())
+        outb.AddAll(fatb)
+        return outb.Clone()
+    }
+}
+
+fn NoCfbWriter() CfbWriter { CfbWriter { cell = cells.NullCell<cfbWriterData>() } }
+
+fn cfbWriterFields() cfbWriterData {
+
+    cfbWriterData {
+        root = NewCfbNode("Root Entry", true)
+        flat = cells.Handles<CfbNode>()
+        sectors = values.NoOctets()
+        fat = cells.NullList<u32>()
+    }
+}
+
+fn freshCfbWriter() CfbWriter {
+
+    CfbWriter { cell = cells.NewCell(cfbWriterFields()) }
+}
+
+fn NewCfbWriter() CfbWriter {
+    const made = freshCfbWriter()
+    made
+}
+
+fn CfbWriterFree() u32 { 0xFFFFFFFF }
+
+fn CfbWriterEnd() u32 { 0xFFFFFFFE }
+
+fn CfbWriterFatsect() u32 { 0xFFFFFFFD }
+
+fn CfbWriterCompare(a CfbNode, b CfbNode) i32 {
+    const la = cells.Length(a.Name())
+    const lb = cells.Length(b.Name())
+    if la != lb return la - lb
+    return strings.Compare(values.Up(a.Name()), values.Up(b.Name()))
+}
+
+fn CfbWriterPut16(b values.Octets, o i32, v u32) void {
+    b.Set(o, values.ByteOfU32(v))
+    b.Set(o + 1, values.ByteOfU32(v >> 8))
+}
+
+fn CfbWriterPut32(b values.Octets, o i32, v u32) void {
+    b.Set(o, values.ByteOfU32(v))
+    b.Set(o + 1, values.ByteOfU32(v >> 8))
+    b.Set(o + 2, values.ByteOfU32(v >> 16))
+    b.Set(o + 3, values.ByteOfU32(v >> 24))
+}
+
+struct propsData {
+    table values.Octets
+    storage CfbNode
+}
+
+struct Props implements cells.Handle<Props> {
+    cell cells.Cell<propsData>
+
+    fn Clone(self) Props { Props { cell = self.cell.Clone() } }
+
+    fn Same(self, other Props) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Table(self) values.Octets { cells.Read(self.cell, fn(data propsData) values.Octets { data.table.Clone() }) }
+
+    fn SetTable(self, value values.Octets) void { self.cell.Edit(fn(&data propsData) void capture(value) { data.table = value.Clone() }) }
+
+    fn Storage(self) CfbNode { cells.Read(self.cell, fn(data propsData) CfbNode { data.storage.Clone() }) }
+
+    fn SetStorage(self, value CfbNode) void { self.cell.Edit(fn(&data propsData) void capture(value) { data.storage = value.Clone() }) }
+
+    fn Entry(self, id u16, typeValue u16, value8 values.Octets) void {
+        const e = values.NewOctets(16)
+        const tag = values.ShlU32(u32.From(id), 16) | u32.From(typeValue)
+        e.Set(0, values.ByteOfU32(tag))
+        e.Set(1, values.ByteOfU32(tag >> 8))
+        e.Set(2, values.ByteOfU32(tag >> 16))
+        e.Set(3, values.ByteOfU32(tag >> 24))
+        e.Set(4, 6)
+        var i = 0
+        while i < 8 && i < value8.Size() {
+            e.Set(8 + i, value8.At(i))
+            i += 1
+        }
+        self.Table().AddAll(e)
+    }
+
+    fn Str(self, id u16, v String) void {
+        if v == "" return
+        const d = MsgWriterUtf16(v)
+        const n = values.UintOfI32(d.Size())
+        self.Entry(id, 0x001F, values.OctetsOfInts([i32.From(values.ByteOfU32(n)), i32.From(values.ByteOfU32(n >> 8)), i32.From(values.ByteOfU32(n >> 16)), i32.From(values.ByteOfU32(n >> 24))]))
+        self.Storage().AddStream("__substg1.0_" + values.HexUpper(u64.From(id), 4) + "001F", d.Slice(0, d.Size() - 2))
+    }
+
+    fn Blob(self, id u16, d values.Octets) void {
+        self.BlobTyped(id, 0x0102, d)
+    }
+
+    fn BlobTyped(self, id u16, typeValue u16, d values.Octets) void {
+        const n = values.UintOfI32(d.Size())
+        self.Entry(id, typeValue, values.OctetsOfInts([i32.From(values.ByteOfU32(n)), i32.From(values.ByteOfU32(n >> 8)), i32.From(values.ByteOfU32(n >> 16)), i32.From(values.ByteOfU32(n >> 24))]))
+        self.Storage().AddStream("__substg1.0_" + values.HexUpper(u64.From(id), 4) + values.HexUpper(u64.From(typeValue), 4), d)
+    }
+
+    fn PutInt(self, id u16, v i32) void {
+        self.Entry(id, 0x0003, values.OctetsOfInts([i32.From(values.ByteOfI32(v)), i32.From(values.ByteOfI32(v >> 8)), i32.From(values.ByteOfI32(v >> 16)), i32.From(values.ByteOfI32(v >> 24))]))
+    }
+
+    fn PutTime(self, id u16, seconds i64) void {
+        const ft = values.AddU64(values.MulU64(values.UlongOfI64(seconds), 10000000), 116444736000000000)
+        self.Entry(id, 0x0040, values.OctetsOfInts([i32.From(values.ByteOfU64(ft)), i32.From(values.ByteOfU64(ft >> 8)), i32.From(values.ByteOfU64(ft >> 16)), i32.From(values.ByteOfU64(ft >> 24)), i32.From(values.ByteOfU64(ft >> 32)), i32.From(values.ByteOfU64(ft >> 40)), i32.From(values.ByteOfU64(ft >> 48)), i32.From(values.ByteOfU64(ft >> 56))]))
+    }
+
+    fn PutObject(self, id u16) void {
+        self.Entry(id, 0x000D, values.OctetsOfInts([0xFF, 0xFF, 0xFF, 0xFF]))
+    }
+
+    fn Finish(self) void {
+        self.Storage().AddStream("__properties_version1.0", self.Table())
+    }
+}
+
+fn NoProps() Props { Props { cell = cells.NullCell<propsData>() } }
+
+fn propsFields() propsData {
+
+    propsData {
+        table = values.NewOctets(0)
+        storage = NoCfbNode()
+    }
+}
+
+fn freshProps() Props {
+
+    Props { cell = cells.NewCell(propsFields()) }
+}
+
+fn NewProps(storage CfbNode, header values.Octets) Props {
+    const made = freshProps()
+    made.SetStorage(storage.Clone())
+    made.Table().AddAll(header)
+    made
+}
+
+fn MsgWriterUtf16(s String) values.Octets {
+    const b = values.NewOctets(0)
+    var c u32 = 0
+    var i = 0
+    while cells.NextChar(s, &i, &c) {
+        if c >= 0x10000 {
+            const v = values.SubU32(c, 0x10000)
+            const hi = values.AddU32(u32.From(0xD800), v >> 10)
+            const lo = values.AddU32(u32.From(0xDC00), v & 0x3FF)
+            b.AddAll(values.OctetsOfInts([i32.From(values.ByteOfU32(hi)), i32.From(values.ByteOfU32(hi >> 8)), i32.From(values.ByteOfU32(lo)), i32.From(values.ByteOfU32(lo >> 8))]))
+        } else {
+            b.AddAll(values.OctetsOfInts([i32.From(values.ByteOfU32(c)), i32.From(values.ByteOfU32(c >> 8))]))
+        }
+    }
+    b.AddAll(values.OctetsOfInts([0, 0]))
+    return b.Clone()
+}
+
+fn Header(size i32, recipients i32, attachments i32) values.Octets {
+    const h = values.NewOctets(size)
+    if size >= 24 {
+        h.Set(8, values.ByteOfI32(recipients))
+        h.Set(12, values.ByteOfI32(attachments))
+        h.Set(16, values.ByteOfI32(recipients))
+        h.Set(20, values.ByteOfI32(attachments))
+    }
+    return h.Copy()
+}
+
+fn RawHeaders(raw values.Octets) String {
+    const s = BytesToString(raw)
+    var end = cells.IndexOf(s, "\r\n\r\n", 0)
+    if end < 0 {
+        end = cells.IndexOf(s, "\n\n", 0)
+    }
+    return cells.Substring(s, 0, end + 2) if end > 0 else ""
+}
+
+fn Message(storage CfbNode, raw values.Octets, headerSize i32, depth i32) void {
+    const msg = NewMimeMessage(raw)
+    const atts = msg.Attachments()
+    const p = NewProps(storage, Header(headerSize, msg.To().Size() + msg.Cc().Size(), atts.Size()))
+    p.Str(MessageClass(), "IPM.Note")
+    p.PutInt(0x340D, 0x00040000)
+    p.Str(Subject(), msg.Subject())
+    p.Str(0x0E1D, msg.Subject())
+    const from = msg.From()
+    if from.Size() > 0 {
+        p.Str(SenderName(), from.At(0).Name() if from.At(0).Name() != "" else from.At(0).Email())
+        p.Str(SenderEmail(), from.At(0).Email())
+        p.Str(SenderAddrtype(), "SMTP")
+        p.Str(SenderSmtp(), from.At(0).Email())
+        p.Str(SentReprName(), from.At(0).Name() if from.At(0).Name() != "" else from.At(0).Email())
+        p.Str(SentReprEmail(), from.At(0).Email())
+        p.Str(0x0064, "SMTP")
+    }
+    p.Str(DisplayTo(), DisplayAddresses(msg.To()))
+    p.Str(DisplayCc(), DisplayAddresses(msg.Cc()))
+    const d = msg.Date()
+    const t = d.ToUnix() if !d.IsNull() else platform.DateTimeNowUtc().ToUnix()
+    p.PutTime(DeliveryTime(), t)
+    p.PutTime(ClientSubmitTime(), t)
+    p.PutInt(MessageFlags(), 1)
+    p.PutInt(Importance(), ImportanceOf(msg.Root()) + 1)
+    p.Str(Body(), msg.BodyText())
+    if msg.TextHtml() != "" {
+        p.Blob(Html(), values.OctetsOfText(msg.TextHtml()))
+    }
+    p.Str(InternetMessageId(), "<" + msg.MessageId() + ">" if msg.MessageId() != "" else "")
+    p.Str(InReplyTo(), "<" + msg.InReplyTo() + ">" if msg.InReplyTo() != "" else "")
+    p.Str(TransportHeaders(), RawHeaders(raw))
+    var ri = 0
+    for kind in cells.IntsOf([1, 2]).Items() {
+        for a in (msg.To() if kind == 1 else msg.Cc()).Items() {
+            const rs = storage.AddStorage("__recip_version1.0_#" + values.HexUpper(values.UlongOfI32(ri), 8))
+            const rp = NewProps(rs, values.NewOctets(8))
+            rp.PutInt(0x3000, ri)
+            rp.PutInt(RecipientType(), kind)
+            rp.Str(DisplayName(), a.Name() if a.Name() != "" else a.Email())
+            rp.Str(EmailAddress(), a.Email())
+            rp.Str(Addrtype(), "SMTP")
+            rp.Str(SmtpAddress(), a.Email())
+            rp.Finish()
+            ri += 1
+        }
+    }
+    for i in range(0, atts.Size(), 1) {
+        const a = atts.At(i)
+        const st = storage.AddStorage("__attach_version1.0_#" + values.HexUpper(values.UlongOfI32(i), 8))
+        const ap = NewProps(st, values.NewOctets(8))
+        ap.PutInt(0x0E21, i)
+        ap.PutInt(0x370B, -1)
+        ap.Str(AttachLongFilename(), a.Filename())
+        ap.Str(AttachFilename(), a.Filename())
+        ap.Str(DisplayName(), a.Filename())
+        ap.Str(AttachMime(), a.ContentType())
+        if a.ContentId() != "" {
+            ap.Str(AttachContentId(), a.ContentId())
+        }
+        if a.ContentType() == "message/rfc822" && depth < 4 {
+            ap.PutInt(AttachMethod(), 5)
+            ap.PutObject(AttachData())
+            const inner = st.AddStorage("__substg1.0_3701000D")
+            Message(inner, a.Data(), 24, depth + 1)
+        } else {
+            ap.PutInt(AttachMethod(), 1)
+            ap.Blob(AttachData(), a.Data())
+        }
+        ap.Finish()
+    }
+    p.Finish()
+}
+
+fn FromMime(raw values.Octets) values.Octets {
+    const w = NewCfbWriter()
+    const names = w.Root().AddStorage("__nameid_version1.0")
+    names.AddStream("__substg1.0_00020102", values.NewOctets(0))
+    names.AddStream("__substg1.0_00030102", values.NewOctets(0))
+    names.AddStream("__substg1.0_00040102", values.NewOctets(0))
+    Message(w.Root(), raw, 32, 0)
+    return w.Write()
+}

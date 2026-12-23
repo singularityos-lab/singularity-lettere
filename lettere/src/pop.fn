@@ -1,0 +1,675 @@
+package lettere
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.streams
+import sinty.values
+import std.format
+import std.text as strings
+
+struct pop3ClientData {
+    socketConn streams.IOStream
+    stream streams.IOStream
+    input streams.InputStream
+    output streams.OutputStream
+    tlsFailure CertificateTrust
+    capabilities cells.Set<String>
+}
+
+struct Pop3Client implements cells.Handle<Pop3Client> {
+    cell cells.Cell<pop3ClientData>
+
+    fn Clone(self) Pop3Client { Pop3Client { cell = self.cell.Clone() } }
+
+    fn Same(self, other Pop3Client) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn SocketConn(self) streams.IOStream { cells.Read(self.cell, fn(data pop3ClientData) streams.IOStream { data.socketConn.Clone() }) }
+
+    fn SetSocketConn(self, value streams.IOStream) void { self.cell.Edit(fn(&data pop3ClientData) void capture(value) { data.socketConn = value.Clone() }) }
+
+    fn Stream(self) streams.IOStream { cells.Read(self.cell, fn(data pop3ClientData) streams.IOStream { data.stream.Clone() }) }
+
+    fn SetStream(self, value streams.IOStream) void { self.cell.Edit(fn(&data pop3ClientData) void capture(value) { data.stream = value.Clone() }) }
+
+    fn Input(self) streams.InputStream { cells.Read(self.cell, fn(data pop3ClientData) streams.InputStream { data.input.Clone() }) }
+
+    fn SetInput(self, value streams.InputStream) void { self.cell.Edit(fn(&data pop3ClientData) void capture(value) { data.input = value.Clone() }) }
+
+    fn Output(self) streams.OutputStream { cells.Read(self.cell, fn(data pop3ClientData) streams.OutputStream { data.output.Clone() }) }
+
+    fn SetOutput(self, value streams.OutputStream) void { self.cell.Edit(fn(&data pop3ClientData) void capture(value) { data.output = value.Clone() }) }
+
+    fn TlsFailure(self) CertificateTrust { cells.Read(self.cell, fn(data pop3ClientData) CertificateTrust { data.tlsFailure.Clone() }) }
+
+    fn SetTlsFailure(self, value CertificateTrust) void { self.cell.Edit(fn(&data pop3ClientData) void capture(value) { data.tlsFailure = value.Clone() }) }
+
+    fn Capabilities(self) cells.Set<String> { cells.Read(self.cell, fn(data pop3ClientData) cells.Set<String> { data.capabilities.Clone() }) }
+
+    fn SetCapabilities(self, value cells.Set<String>) void { self.cell.Edit(fn(&data pop3ClientData) void capture(value) { data.capabilities = value.Clone() }) }
+
+    fn SetStreams(self) void {
+        if !self.Input().IsNull() {
+            discard self.Input().IsNull()
+        }
+        self.SetInput(self.Stream().Input().Clone())
+        self.Input().SetNewlineType(streams.Newline.CrLf)
+        self.SetOutput(self.Stream().Output())
+    }
+
+    fn Line(self) Result<String, values.Fault> {
+        var len u64 = 0
+        const got = self.Input().ReadLine(streams.NoCancellable()) else fault { return .Err(fault) }
+        const l = cells.CopyOption(got)
+        if l.IsNone() {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.CLOSED", i18n.TrIn("singularity-lettere", "The server closed the connection")))
+        }
+        return .Ok(cells.OrEmpty(l))
+    }
+
+    fn Command(self, cmd String, secret bool) Result<String, values.Fault> {
+        var written u64 = 0
+        var count i64 = 0
+        const got = self.Output().WriteAll(values.OctetsOfText(cmd + "\r\n"), &count, streams.NoCancellable()) else fault { return .Err(fault) }
+        written = values.UlongOfI64(count)
+        const got2 = self.Output().Flush(streams.NoCancellable()) else fault { return .Err(fault) }
+        const got3 = self.Line() else fault { return .Err(fault) }
+        const reply = strings.Copy(got3)
+        if !strings.StartsWith(reply, "+OK") {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.SERVER", cells.Strip(cells.Substring(reply, 4, -1)) if cells.Length(reply) > 4 else strings.Copy(reply)))
+        }
+        return .Ok(reply)
+    }
+
+    fn Multiline(self) Result<values.Octets, values.Fault> {
+        const buf = values.NewOctets(0)
+        while true {
+            var len u64 = 0
+            var raw = values.NoOctets()
+            const got = self.Input().ReadLine(streams.NoCancellable()) else fault { return .Err(fault) }
+            const l = cells.CopyOption(got)
+            if l.IsNone() {
+                return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.CLOSED", i18n.TrIn("singularity-lettere", "The server closed the connection")))
+            }
+            raw = values.OctetsOfText(cells.OrEmpty(l))
+            raw.Resize(values.IntOfU64(len))
+            if len == 1 && i32.From(raw.At(0)) == 46 break
+            if len > 0 && i32.From(raw.At(0)) == 46 {
+                raw = raw.Slice(1, raw.Size())
+            }
+            buf.AddAll(raw)
+            buf.AddAll(values.OctetsOfText("\r\n"))
+        }
+        return .Ok(buf.Clone())
+    }
+
+    fn Open(self, host String, port u16, security Security, trusted String) Result<bool, values.Fault> {
+        var client = streams.NewSocketClient()
+        client.Timeout = 30
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = client.ConnectToHost(host, port, streams.NoCancellable()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            self.SetSocketConn(got.Clone())
+            break
+        }
+        match failure {
+            Some(e): {
+                return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.OFFLINE", i18n.Fill2(i18n.TrIn("singularity-lettere", "Can't reach %s: %s"), host, e.Message)))
+            }
+            None: {}
+        }
+        self.SetStream(self.SocketConn())
+        if security == Security.Tls {
+            const outcome = NewOutcome()
+            var failure2 Option<values.Fault> = .None
+            while true {
+                const got = Wrap(self.SocketConn(), host, port, trusted, outcome, streams.NoCancellable()) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                self.SetStream(got.Clone())
+                break
+            }
+            match failure2 {
+                Some(e): {
+                    self.SetTlsFailure(outcome.Failure())
+                    return .Err(e.Clone())
+                }
+                None: {}
+            }
+        }
+        self.SetStreams()
+        const got = self.Line() else fault { return .Err(fault) }
+        const greet = strings.Copy(got)
+        if !strings.StartsWith(greet, "+OK") {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.SERVER", greet))
+        }
+        var failure2 Option<values.Fault> = .None
+        while true {
+            const got2 = self.Command("CAPA", false) else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            const got3 = self.Multiline() else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            for c in cells.Split(BytesToString(got3), "\r\n", 0).Items() {
+                if cells.Strip(c) != "" {
+                    discard self.Capabilities().Add(values.Up(cells.Strip(c)))
+                }
+            }
+            break
+        }
+        match failure2 {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Lettere.MailError") {
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        if security == Security.Starttls {
+            const got2 = self.Command("STLS", false) else fault { return .Err(fault) }
+            const outcome = NewOutcome()
+            var failure3 Option<values.Fault> = .None
+            while true {
+                const got3 = Wrap(self.SocketConn(), host, port, trusted, outcome, streams.NoCancellable()) else fault {
+                    failure3 = .Some(fault)
+                    break
+                }
+                self.SetStream(got3.Clone())
+                break
+            }
+            match failure3 {
+                Some(e): {
+                    self.SetTlsFailure(outcome.Failure())
+                    return .Err(e.Clone())
+                }
+                None: {}
+            }
+            self.SetStreams()
+        }
+        .Ok(true)
+    }
+
+    fn Login(self, user String, password String) Result<bool, values.Fault> {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Command("USER " + user, false) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const got2 = self.Command("PASS " + password, true) else fault {
+                failure = .Some(fault)
+                break
+            }
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Lettere.MailError") {
+                    const e = raised.Clone()
+                    return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.AUTH", e.Message))
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+
+    fn LoginXoauth2(self, token String) Result<bool, values.Fault> {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Command("AUTH XOAUTH2 " + token, true) else fault {
+                failure = .Some(fault)
+                break
+            }
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Lettere.MailError") {
+                    const e = raised.Clone()
+                    return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.AUTH", e.Message))
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+
+    fn Uidl(self) Result<cells.List<String>, values.Fault> {
+        const got = self.Command("UIDL", false) else fault { return .Err(fault) }
+        const list = cells.Texts()
+        const got2 = self.Multiline() else fault { return .Err(fault) }
+        for l in cells.Split(BytesToString(got2), "\r\n", 0).Items() {
+            if cells.Strip(l) == "" continue
+            list.Add(cells.Strip(l))
+        }
+        return .Ok(list)
+    }
+
+    fn Retr(self, n i32) Result<values.Octets, values.Fault> {
+        const got = self.Command("RETR " + format.I32(n), false) else fault { return .Err(fault) }
+        const got2 = self.Multiline() else fault { return .Err(fault) }
+        return .Ok(got2.Clone())
+    }
+
+    fn Dele(self, n i32) Result<bool, values.Fault> {
+        const got = self.Command("DELE " + format.I32(n), false) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn Quit(self) void {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Command("QUIT", false) else fault {
+                failure = .Some(fault)
+                break
+            }
+            break
+        }
+        var failure2 Option<values.Fault> = .None
+        while true {
+            const got = self.Stream().Close(streams.NoCancellable()) else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            break
+        }
+    }
+}
+
+fn NoPop3Client() Pop3Client { Pop3Client { cell = cells.NullCell<pop3ClientData>() } }
+
+fn pop3ClientFields() pop3ClientData {
+
+    pop3ClientData {
+        socketConn = streams.NoIOStream()
+        stream = streams.NoIOStream()
+        input = streams.NoInputStream()
+        output = streams.NoOutputStream()
+        tlsFailure = NoCertificateTrust()
+        capabilities = cells.TextSet()
+    }
+}
+
+fn freshPop3Client() Pop3Client {
+
+    Pop3Client { cell = cells.NewCell(pop3ClientFields()) }
+}
+
+fn NewPop3Client() Pop3Client {
+    const made = freshPop3Client()
+    made
+}
+
+struct localBackendData {
+    owner weakAccountSync
+    bodies Option<fn(Folder, MessageInfo) values.Octets>
+    headers Option<fn(Folder) void>
+}
+
+struct LocalBackend implements cells.Handle<LocalBackend> {
+    base MailBackend
+    cell cells.Cell<localBackendData>
+
+    fn Clone(self) LocalBackend { LocalBackend { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other LocalBackend) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Owner(self) AccountSync { cells.Read(self.cell, fn(data localBackendData) AccountSync { data.owner.Get() }) }
+
+    fn SetOwner(self, value AccountSync) void { self.cell.Edit(fn(&data localBackendData) void capture(value) { data.owner = value.Weak() }) }
+
+    fn Online(self) bool {
+        return true
+    }
+
+    fn LocalOnly(self) bool {
+        if self.base.IsPopBackend() return self.base.AsPopBackend().LocalOnly()
+        self.ownLocalOnly()
+    }
+
+    fn ownLocalOnly(self) bool {
+        return true
+    }
+
+    fn ProtocolName(self) String {
+        if self.base.IsPopBackend() return self.base.AsPopBackend().ProtocolName()
+        self.ownProtocolName()
+    }
+
+    fn ownProtocolName(self) String {
+        return i18n.TrIn("singularity-lettere", "On This Computer")
+    }
+
+    fn Connect(self) Result<bool, values.Fault> {
+        if self.base.IsPopBackend() return self.base.AsPopBackend().Connect()
+        self.ownConnect()
+    }
+
+    fn ownConnect(self) Result<bool, values.Fault> {
+        .Ok(true)
+    }
+
+    fn Disconnect(self) void {
+
+    }
+
+    fn ListFolders(self) Result<cells.List<RemoteFolder>, values.Fault> {
+        const list = cells.Handles<RemoteFolder>()
+        const defaults = values.GridOf<String>(cells.TextsOf(["Inbox", "inbox", "Drafts", "drafts", "Sent", "sent", "Archive", "archive", "Junk", "junk", "Trash", "trash"]), 2)
+        var i = 0
+        while i < defaults.Rows() {
+            if self.base.Store().FolderByRole(self.base.Account().IdValue(), defaults.At(i, 1)).IsNull() {
+                discard self.base.Store().LocalFolder(self.base.Account().IdValue(), defaults.At(i, 0), defaults.At(i, 0), defaults.At(i, 1))
+            }
+            i += 1
+        }
+        for f in self.base.Store().Folders(self.base.Account().IdValue()).Items() {
+            const r = NewRemoteFolder()
+            r.SetPath(f.Path())
+            r.SetName(f.Name())
+            r.SetRole(f.Role())
+            r.SetParent(f.Parent())
+            list.Add(r.Clone())
+        }
+        return .Ok(list)
+    }
+
+    fn SyncFolder(self, f Folder, notify bool, fresh cells.List<MessageInfo>) Result<bool, values.Fault> {
+        if self.base.IsPopBackend() return self.base.AsPopBackend().SyncFolder(f, notify, fresh)
+        self.ownSyncFolder(f, notify, fresh)
+    }
+
+    fn ownSyncFolder(self, f Folder, notify bool, fresh cells.List<MessageInfo>) Result<bool, values.Fault> {
+        discard cells.Read(self.cell, fn(data localBackendData) bool capture(f) { readHeaders(data.headers, f) })
+        .Ok(true)
+    }
+
+    fn Prefetch(self, f Folder, limit i32) Result<bool, values.Fault> {
+        .Ok(true)
+    }
+
+    fn readsHeaders(self) bool { cells.Read(self.cell, fn(data localBackendData) bool { data.headers.IsSome() }) }
+
+    /// Reads the bodies with a call instead of the store.
+    fn SetBodies(self, $ask fn(Folder, MessageInfo) values.Octets) void {
+        var pending Option<fn(Folder, MessageInfo) values.Octets> = .Some(ask)
+        self.cell.Edit(fn(&data localBackendData) void capture(&pending) { data.bodies = replace pending with .None })
+    }
+
+    /// Calls this when a folder syncs; its bodies are then read side by side with the headers.
+    fn SetHeaders(self, $ask fn(Folder) void) void {
+        var pending Option<fn(Folder) void> = .Some(ask)
+        self.cell.Edit(fn(&data localBackendData) void capture(&pending) { data.headers = replace pending with .None })
+    }
+
+    fn FetchBody(self, f Folder, m MessageInfo) Result<values.Octets, values.Fault> {
+        const read = cells.Read(self.cell, fn(data localBackendData) Option<values.Octets> capture(f, m) { readBody(data.bodies, f, m) })
+        const body = read else { return .Ok(self.base.Store().Body(m.IdValue())) }
+        .Ok(body)
+    }
+
+    fn SetFlags(self, f Folder, ids String, flag i32, on bool) Result<bool, values.Fault> {
+        .Ok(true)
+    }
+
+    fn SetKeywords(self, f Folder, ids String, add cells.List<String>, remove cells.List<String>) Result<bool, values.Fault> {
+        .Ok(true)
+    }
+
+    fn Move(self, f Folder, ids String, dest Folder) Result<bool, values.Fault> {
+        .Ok(true)
+    }
+
+    fn Copy(self, f Folder, ids String, dest Folder) Result<bool, values.Fault> {
+        .Ok(true)
+    }
+
+    fn Expunge(self, f Folder, ids String) Result<bool, values.Fault> {
+        .Ok(true)
+    }
+
+    fn Append(self, f Folder, flags String, raw values.Octets) Result<String, values.Fault> {
+        return .Ok("")
+    }
+
+    fn CreateFolder(self, name String, parent Folder) Result<RemoteFolder, values.Fault> {
+        const r = NewRemoteFolder()
+        r.SetPath(parent.Path() + "/" + name if !parent.IsNull() else strings.Copy(name))
+        r.SetName(strings.Copy(name))
+        r.SetParent(parent.Path() if !parent.IsNull() else "")
+        return .Ok(r)
+    }
+
+    fn RenameFolder(self, f Folder, name String) Result<bool, values.Fault> {
+        .Ok(true)
+    }
+
+    fn DeleteFolder(self, f Folder) Result<bool, values.Fault> {
+        .Ok(true)
+    }
+
+    fn Search(self, f Folder, q SearchQuery) Result<cells.List<String>, values.Fault> {
+        return .Ok(cells.Texts())
+    }
+
+    fn WaitChanges(self, stop streams.Cancellable) Result<bool, values.Fault> {
+        return .Ok(false)
+    }
+}
+
+fn NoLocalBackend() LocalBackend { LocalBackend { base = NoMailBackend() cell = cells.NullCell<localBackendData>() } }
+
+fn readBody(bodies Option<fn(Folder, MessageInfo) values.Octets>, f Folder, m MessageInfo) Option<values.Octets> {
+    match bodies {
+        Some(ask): .Some(ask(f, m))
+        None: .None
+    }
+}
+
+fn readHeaders(headers Option<fn(Folder) void>, f Folder) bool {
+    match headers {
+        Some(ask): ask(f)
+        None: {}
+    }
+    headers.IsSome()
+}
+
+fn localBackendFields() localBackendData {
+
+    localBackendData {
+        owner = NoAccountSync().Weak()
+        bodies = .None
+        headers = .None
+    }
+}
+
+fn freshLocalBackend() LocalBackend {
+    const cell0 = cells.NewCell(localBackendFields())
+    LocalBackend { base = MailBackend { cell = cells.NewCell(mailBackendFields()) sort = .LocalBackend(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewLocalBackend(owner AccountSync) LocalBackend {
+    const made = freshLocalBackend()
+    made.SetOwner(owner.Clone())
+    made.base.SetAccount(owner.Account())
+    made.base.SetStore(owner.Store())
+    made
+}
+
+struct popBackendData {
+    made bool
+}
+
+struct PopBackend implements cells.Handle<PopBackend> {
+    base LocalBackend
+    cell cells.Cell<popBackendData>
+
+    fn Clone(self) PopBackend { PopBackend { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other PopBackend) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn LocalOnly(self) bool {
+        return false
+    }
+
+    fn ProtocolName(self) String {
+        return "POP3"
+    }
+
+    fn Connect(self) Result<bool, values.Fault> {
+        .Ok(true)
+    }
+
+    fn SyncFolder(self, f Folder, notify bool, fresh cells.List<MessageInfo>) Result<bool, values.Fault> {
+        if f.Role() != "inbox" return .Ok(true)
+        const c = NewPop3Client()
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = c.Open(self.base.base.Account().ImapHost(), self.base.base.Account().ImapPort(), self.base.base.Account().ImapSecurity(), self.base.base.Account().TrustedImap()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Lettere.MailError") {
+                    const e = raised.Clone()
+                    self.base.base.SetTrust(c.TlsFailure())
+                    self.base.base.SetTrustKind("imap")
+                    return .Err(e.Clone())
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        const user = self.base.base.Account().ImapUser() if self.base.base.Account().ImapUser() != "" else self.base.base.Account().Email()
+        const got = self.base.Owner().CurrentLogin(false) else fault { return .Err(fault) }
+        const login = got.Clone()
+        var failure2 Option<values.Fault> = .None
+        while true {
+            if login.IsToken() {
+                const done = c.LoginXoauth2(login.Xoauth2()) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                discard done
+            } else {
+                const done = c.Login(user, login.Secret()) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                discard done
+            }
+            break
+        }
+        match failure2 {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Lettere.MailError") {
+                    const e = raised.Clone()
+                    if self.base.base.Account().Managed() {
+                        const done = self.base.Owner().LoginRefused(e) else fault { return .Err(fault) }
+                        discard done
+                    }
+                    return .Err(e.Clone())
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        const seen = cells.TextSet()
+        for s in cells.Split(cells.Or(self.base.base.Store().GetValue(self.base.base.Account().IdValue(), "pop-uidl"), ""), "\n", 0).Items() {
+            if s != "" {
+                discard seen.Add(strings.Copy(s))
+            }
+        }
+        const present = cells.Texts()
+        const initial = seen.Size() == 0 && self.base.base.Store().MaxUid(f.IdValue()) == 0
+        const got2 = c.Uidl() else fault { return .Err(fault) }
+        for entry in got2.Items() {
+            const p = cells.Split(entry, " ", 2)
+            if p.Size() < 2 continue
+            const n = numeric.ParseInt(p.At(0))
+            const uid = cells.Strip(p.At(1))
+            present.Add(strings.Copy(uid))
+            if seen.Has(uid) continue
+            const got3 = c.Retr(n) else fault { return .Err(fault) }
+            const raw = got3.Clone()
+            const id = self.base.base.Store().InsertMessage(f, self.base.base.Store().MaxUid(f.IdValue()) + 1, 0, i64.From(raw.Size()), raw, platform.DateTimeNowUtc().ToUnix(), "pop:" + uid, "", "")
+            self.base.base.Store().SetBody(id, raw)
+            discard seen.Add(strings.Copy(uid))
+            if !self.base.base.Account().PopKeep() {
+                const done = c.Dele(n) else fault { return .Err(fault) }
+                discard done
+            }
+            if notify && !initial {
+                const m = self.base.base.Store().Message(id)
+                if !m.IsNull() {
+                    fresh.Add(m.Clone())
+                }
+            }
+        }
+        c.Quit()
+        const keep = cells.Texts()
+        for s2 in seen.Keys().Items() {
+            if !self.base.base.Account().PopKeep() || present.Contains(s2) {
+                keep.Add(strings.Copy(s2))
+            }
+        }
+        self.base.base.Store().SetValue(self.base.base.Account().IdValue(), "pop-uidl", .Some(cells.Join("\n", keep.Copy())))
+        .Ok(true)
+    }
+}
+
+fn NoPopBackend() PopBackend { PopBackend { base = NoLocalBackend() cell = cells.NullCell<popBackendData>() } }
+
+fn popBackendFields() popBackendData {
+
+    popBackendData {
+        made = true
+    }
+}
+
+fn freshPopBackend() PopBackend {
+    const cell0 = cells.NewCell(localBackendFields())
+    const cell1 = cells.NewCell(popBackendFields())
+    PopBackend { base = LocalBackend { base = MailBackend { cell = cells.NewCell(mailBackendFields()) sort = .PopBackend(popBackendCells { cell0 = cell0.Clone() cell1 = cell1.Clone() }) } cell = cell0 } cell = cell1 }
+}
+
+fn NewPopBackend(owner AccountSync) PopBackend {
+    const made = freshPopBackend()
+    const owner2 = owner.Clone()
+    made.base.SetOwner(owner2.Clone())
+    made.base.base.SetAccount(owner2.Account())
+    made.base.base.SetStore(owner2.Store())
+    made
+}

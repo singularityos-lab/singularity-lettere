@@ -1,0 +1,316 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.collections
+import sinty.fibers
+import lettere
+import sinty.values
+import sit
+import std.text as strings
+
+/// The credentials of an online account, asked to the accounts of the desktop every time.
+fn NewOnlineCredentials(origin sinty.Account) lettere.CredentialSource {
+    const asked = origin.Clone()
+    const reported = origin.Clone()
+    lettere.NewGivenCredentials(
+        fn(refresh bool) Result<lettere.MailLogin, values.Fault> capture($asked) { fetchOnline(asked, refresh) },
+        fn() void capture($reported) { reported.ReportProblem(sinty.AccountsCapability.Mail, "reauth", fn() void {}) }
+    )
+}
+
+fn fetchOnline(origin sinty.Account, refresh bool) Result<lettere.MailLogin, values.Fault> {
+    const c = askCredentials(origin, refresh) else problem { return .Err(values.NewFault("Singularity.Accounts.AccountsError.FAILED", problem)) }
+    const login = lettere.NewMailLogin()
+    login.SetUser(c.Username)
+    login.SetSecret(c.Secret)
+    if OnlineMailEndpoint(origin, "mail-auth") == "xoauth2" || c.IsToken() { login.SetXoauth2(c.Xoauth2Response()) }
+    .Ok(login)
+}
+
+struct credentialsAnswer {
+    found Option<sinty.AccountsCredentials>
+    problem String
+}
+
+fn askCredentials(origin sinty.Account, refresh bool) Result<sinty.AccountsCredentials, String> {
+    const reply = fibers.Await<credentialsAnswer>(fn(answer fibers.Answer<credentialsAnswer>) void capture(origin, refresh) {
+        const answer2 = answer.Clone()
+        const done = fn(result Result<sinty.AccountsCredentials, String>) void capture($answer2) {
+            match result {
+                Ok(found): {
+                    answer2.Give(credentialsAnswer {
+                        found = .Some(sinty.AccountsCredentials {
+                            Username = strings.Copy(found.Username) Secret = strings.Copy(found.Secret) Mechanism = strings.Copy(found.Mechanism)
+                        })
+                        problem = ""
+                    })
+                }
+                Err(problem): { answer2.Give(credentialsAnswer { found = .None problem = strings.Copy(problem) }) }
+            }
+        }
+        if origin.Provider() == "microsoft" && OnlineMailProtocolOf(origin) == "graph" {
+            origin.GetGraphMailCredentials(refresh, $done)
+        } else {
+            origin.GetCredentials(sinty.AccountsCapability.Mail, refresh, $done)
+        }
+    })
+    const credentialsAnswer { found as given problem as reason } = reply
+    const held = given else { return .Err(reason) }
+    .Ok(held)
+}
+
+struct onlineMailData {
+    app LettereApp
+    manager Option<sinty.AccountsManager>
+    deferred cells.Set<String>
+    attached cells.Map<String, sinty.Account>
+}
+
+struct OnlineMail implements cells.Handle<OnlineMail> {
+    cell cells.Cell<onlineMailData>
+
+    fn Clone(self) OnlineMail { OnlineMail { cell = self.cell.Clone() } }
+
+    fn Same(self, other OnlineMail) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn App(self) LettereApp { cells.Read(self.cell, fn(data onlineMailData) LettereApp { data.app.Clone() }) }
+
+    fn SetApp(self, value LettereApp) void { self.cell.Edit(fn(&data onlineMailData) void capture(value) { data.app = value.Clone() }) }
+
+    fn Manager(self) sinty.AccountsManager { cells.Read(self.cell, fn(data onlineMailData) sinty.AccountsManager { values.Must(data.manager) }) }
+
+    fn SetManager(self, value sinty.AccountsManager) void { self.cell.Edit(fn(&data onlineMailData) void capture(value) { data.manager = .Some(value) }) }
+
+    fn Deferred(self) cells.Set<String> { cells.Read(self.cell, fn(data onlineMailData) cells.Set<String> { data.deferred.Clone() }) }
+
+    fn SetDeferred(self, value cells.Set<String>) void { self.cell.Edit(fn(&data onlineMailData) void capture(value) { data.deferred = value.Clone() }) }
+
+    fn Attached(self) cells.Map<String, sinty.Account> { cells.Read(self.cell, fn(data onlineMailData) cells.Map<String, sinty.Account> { data.attached.Clone() }) }
+
+    fn Start(self) void {
+        const manager = self.Manager()
+        discard fibers.Await<bool>(fn(answer fibers.Answer<bool>) void capture(manager) {
+            const answer2 = answer.Clone()
+            manager.Load(fn() void capture($answer2) { answer2.Give(true) })
+        })
+    }
+
+    fn Reconcile(self) void {
+        if !self.Manager().Available() return
+        var dirty = false
+        self.Manager().GetAccounts().Each(fn(index i32, a sinty.Account) void capture(self, &dirty) {
+            if self.Apply(a) { dirty = true }
+        })
+        for mirror in self.App().Accounts().Accounts().Copy().Items() {
+            if !mirror.Managed() continue
+            const origin = self.Manager().GetAccount(cells.Substring(mirror.Source(), 7, -1))
+            if origin.IsNone() {
+                discard self.App().Accounts().Accounts().Remove(mirror)
+                dirty = true
+            }
+        }
+        if dirty {
+            self.App().Accounts().Save()
+        }
+    }
+
+    fn DeferSwitch(self, a sinty.Account, mirror lettere.Account) bool {
+        if self.App().Store().Ops(mirror.IdValue()).Size() == 0 return false
+        const s = values.ValueOr<lettere.AccountSync>(self.App().Syncs().Get(mirror.IdValue()), lettere.NoAccountSync())
+        if !s.IsNull() {
+            const s2 = s.Clone()
+            fibers.Start(fn() void capture($s2) {
+                s2.SyncAll()
+            })
+        }
+        const id = a.Id()
+        if self.Deferred().Add(strings.Copy(id)) {
+            const owner = self.Clone()
+            const id2 = strings.Copy(id)
+            discard sit.AddTimeoutSeconds(0, 30, fn() bool capture($owner, $id2) {
+                discard owner.Deferred().Remove(id2)
+                const origin = owner.Manager().GetAccount(id2)
+                if !origin.IsNone() && owner.Apply(values.Must(origin)) {
+                    owner.App().Accounts().Save()
+                }
+                return false
+            })
+        }
+        return true
+    }
+
+    fn Apply(self, a sinty.Account) bool {
+        const source = OnlineMailSourceOf(a)
+        var mirror = self.App().Accounts().FindSource(source)
+        if !OnlineMailCarriesMail(a) {
+            if mirror.IsNull() return false
+            discard self.App().Accounts().Accounts().Remove(mirror)
+            return true
+        }
+        const fresh = mirror.IsNull()
+        if !fresh && mirror.Protocol() != OnlineMailProtocolOf(a) && self.DeferSwitch(a, mirror) return false
+        if fresh {
+            mirror = lettere.NewAccount()
+            mirror.SetIdValue("online-" + a.Id())
+            mirror.SetSource(strings.Copy(source))
+        }
+        var email = OnlineMailEndpoint(a, "mail-address")
+        if email == "" {
+            email = a.Identity()
+        }
+        var name = OnlineMailEndpoint(a, "mail-name")
+        const invalidOk = OnlineMailEndpoint(a, "tls-accept-invalid") == "true"
+        const imapUser = OnlineMailEndpoint(a, "imap-user")
+        const smtpUser = OnlineMailEndpoint(a, "smtp-user")
+        const imapSecurity = lettere.SecurityFromId(OnlineMailEndpoint(a, "imap-security"))
+        const smtpSecurity = lettere.SecurityFromId(OnlineMailEndpoint(a, "smtp-security"))
+        const imapPort = OnlineMailPort(OnlineMailEndpoint(a, "imap-port"), 993 if imapSecurity == lettere.Security.Tls else 143)
+        const smtpPort = OnlineMailPort(OnlineMailEndpoint(a, "smtp-port"), 465 if smtpSecurity == lettere.Security.Tls else 587)
+        const protocol = OnlineMailProtocolOf(a)
+        const oldProtocol = strings.Copy(protocol) if fresh else mirror.Protocol()
+        const apiUrl = OnlineMailApiUrlOf(a, protocol)
+        const servers = fresh || mirror.Protocol() != protocol || mirror.ApiUrl() != apiUrl || mirror.Email() != email || mirror.ImapHost() != OnlineMailEndpoint(a, "imap-host") || i32.From(mirror.ImapPort()) != i32.From(imapPort) || mirror.ImapSecurity() != imapSecurity || mirror.ImapUser() != imapUser || mirror.SmtpHost() != OnlineMailEndpoint(a, "smtp-host") || i32.From(mirror.SmtpPort()) != i32.From(smtpPort) || mirror.SmtpSecurity() != smtpSecurity || mirror.SmtpUser() != smtpUser || (mirror.TrustedImap() == "*") != invalidOk
+        mirror.SetEmail(strings.Copy(email))
+        if name == "" && a.DisplayName() != email && a.DisplayName() != a.Identity() {
+            name = a.DisplayName()
+        }
+        mirror.SetFullName(strings.Copy(name))
+        mirror.SetImapHost(OnlineMailEndpoint(a, "imap-host"))
+        mirror.SetImapPort(imapPort)
+        mirror.SetImapSecurity(imapSecurity)
+        mirror.SetImapUser(strings.Copy(imapUser) if imapUser != "" else strings.Copy(email))
+        mirror.SetSmtpHost(OnlineMailEndpoint(a, "smtp-host"))
+        mirror.SetSmtpPort(smtpPort)
+        mirror.SetSmtpSecurity(smtpSecurity)
+        mirror.SetSmtpUser(strings.Copy(smtpUser) if smtpUser != "" else mirror.ImapUser())
+        mirror.SetProtocol(strings.Copy(protocol))
+        mirror.SetApiUrl(strings.Copy(apiUrl))
+        mirror.SetAuthMechanism("ntlm" if OnlineMailEndpoint(a, "mail-auth") == "ntlm" else "")
+        mirror.SetTrustedImap("*" if invalidOk else "")
+        mirror.SetTrustedSmtp("*" if invalidOk else "")
+        const attached = !mirror.Online().IsNull() && match self.Attached().Get(mirror.IdValue()) {
+            Some(origin): origin.Id() == a.Id()
+            None: false
+        }
+        if !attached {
+            mirror.SetOnline(NewOnlineCredentials(a))
+            self.Attached().Set(mirror.IdValue(), a.Clone())
+        }
+        if fresh {
+            self.App().Accounts().Accounts().Add(mirror.Clone())
+            return true
+        }
+        const s = values.ValueOr<lettere.AccountSync>(self.App().Syncs().Get(mirror.IdValue()), lettere.NoAccountSync())
+        if !s.IsNull() && servers {
+            s.Stop()
+            discard self.App().Syncs().Unset(mirror.IdValue())
+        } else {
+            if !s.IsNull() && (!attached || s.State() == lettere.SyncState.AuthFailed && a.Healthy()) {
+                s.CredentialsUpdated()
+            }
+        }
+        if oldProtocol != protocol {
+            self.App().Store().BeginProtocolSwitch(mirror.IdValue())
+        }
+        return servers
+    }
+}
+
+fn NoOnlineMail() OnlineMail { OnlineMail { cell = cells.NullCell<onlineMailData>() } }
+
+fn onlineMailFields() onlineMailData {
+
+    onlineMailData {
+        app = NoLettereApp()
+        manager = .None
+        deferred = cells.TextSet()
+        attached = cells.TextMap<sinty.Account>(fn(value sinty.Account) sinty.Account { value.Clone() })
+    }
+}
+
+fn freshOnlineMail() OnlineMail {
+
+    OnlineMail { cell = cells.NewCell(onlineMailFields()) }
+}
+
+fn NewOnlineMail(app LettereApp) OnlineMail {
+    const made = freshOnlineMail()
+    made.SetApp(app.Clone())
+    made.SetManager(sinty.AccountsManagerDefault())
+    const owner = made.Clone()
+    const app2 = app.Clone()
+    discard made.Manager().OnAccountAdded(fn(a sinty.Account) void capture($owner, $app2) {
+        discard owner.Apply(a)
+        app2.Accounts().Save()
+    })
+    const owner2 = made.Clone()
+    const app3 = app.Clone()
+    discard made.Manager().OnAccountChanged(fn(a sinty.Account) void capture($owner2, $app3) {
+        discard owner2.Apply(a)
+        app3.Accounts().Save()
+    })
+    const app4 = app.Clone()
+    discard made.Manager().OnAccountRemoved(fn(a sinty.Account) void capture($app4) {
+        const mirror = app4.Accounts().FindSource(OnlineMailSourceOf(a))
+        if !mirror.IsNull() {
+            app4.Accounts().Remove(mirror)
+        }
+    })
+    const owner3 = made.Clone()
+    discard made.Manager().OnReloaded(fn() void capture($owner3) { discard owner3.Reconcile() })
+    made
+}
+
+fn OnlineMailOpenSettings() void {
+    match sinty.OpenShellSettings("accounts") {
+        Ok: {}
+        Err(problem): { values.Warn("lettere: cannot open Settings: " + problem) }
+    }
+}
+
+fn OnlineMailSourceOf(a sinty.Account) String {
+    return "online:" + a.Id()
+}
+
+fn OnlineMailEndpoint(a sinty.Account, key String) String {
+    return cells.Or(a.GetEndpoint(key), "")
+}
+
+fn OnlineMailProtocolOf(a sinty.Account) String {
+    const api = OnlineMailEndpoint(a, "mail-api")
+    if api == "gmail" || api == "graph" || api == "ews" || api == "jmap" || api == "imap" return api
+    if a.Provider() == "google" && a.Auth() == "oauth2" return "gmail"
+    if a.Provider() == "exchange" && OnlineMailEndpoint(a, "ews") != "" && OnlineMailEndpoint(a, "imap-host") == "" return "ews"
+    return "imap"
+}
+
+fn OnlineMailApiUrlOf(a sinty.Account, protocol String) String {
+    if protocol == "gmail" {
+        return OnlineMailEndpoint(a, "gmail-api") if OnlineMailEndpoint(a, "gmail-api") != "" else "https://gmail.googleapis.com/gmail/v1/users/me/"
+    }
+    if protocol == "graph" {
+        return OnlineMailEndpoint(a, "graph") if OnlineMailEndpoint(a, "graph") != "" else "https://graph.microsoft.com/v1.0/"
+    }
+    if protocol == "ews" return OnlineMailEndpoint(a, "ews")
+    if protocol == "jmap" return OnlineMailEndpoint(a, "jmap")
+    return ""
+}
+
+fn OnlineMailCarriesMail(a sinty.Account) bool {
+    if !a.HasCapability(sinty.AccountsCapability.Mail) return false
+    if OnlineMailEndpoint(a, "mail-address") == "" && !strings.Contains(a.Identity(), "@") return false
+    const p = OnlineMailProtocolOf(a)
+    if p != "imap" return OnlineMailApiUrlOf(a, p) != ""
+    return OnlineMailEndpoint(a, "imap-host") != "" && OnlineMailEndpoint(a, "smtp-host") != ""
+}
+
+fn OnlineMailPort(v String, fallback u16) u16 {
+    var p u64 = 0
+    if !values.TryUlong(v, &p) || p == 0 || p > 65535 return fallback
+    return values.UshortOfU64(p)
+}

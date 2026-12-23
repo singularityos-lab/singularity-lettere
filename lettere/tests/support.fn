@@ -1,0 +1,32 @@
+package lettere
+
+import sinty.fibers
+import sinty.values
+import std.io
+import std.text as strings
+
+@threadlocal
+var failuresKept i32 = 0
+
+fn Failures() i32 { failuresKept.With(fn(value i32) i32 { value }) }
+
+fn SetFailures(fresh i32) void {
+    failuresKept.Edit(fn(&value i32) void capture(fresh) { value = fresh })
+}
+
+fn Check(ok bool, what String) void {
+    if ok return
+    io.PrintLine("FAILED " + what)
+    SetFailures(Failures() + 1)
+}
+
+/// Runs work that can pause and turns the main loop until it is done.
+fn waitFor($work fn() void) void {
+    const done = values.NewFlagVar(false)
+    const mine = done.Clone()
+    fibers.Start(fn() void capture($work, $mine) {
+        work()
+        mine.Set(true)
+    })
+    while !done.Get() { fibers.Sleep(5) }
+}

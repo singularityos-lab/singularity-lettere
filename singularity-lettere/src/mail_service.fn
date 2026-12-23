@@ -1,0 +1,604 @@
+package main
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.collections
+import sinty.fibers
+import sinty.i18n
+import lettere
+import sinty.platform
+import sinty.values
+import sit
+import sit.gio
+import std.format
+import std.text as strings
+
+struct mailServiceMessageFailed {
+    id i64
+    error String
+}
+
+struct MessageState {
+    Id i64
+    State String
+    Error String
+
+    fn Clone(self) MessageState {
+        MessageState {
+            Id = self.Id
+            State = strings.Copy(self.State)
+            Error = strings.Copy(self.Error)
+        }
+    }
+}
+
+fn ZeroMessageState() MessageState {
+    MessageState { Id = 0 State = "" Error = "" }
+}
+
+fn valueMessageState(from Option<MessageState>) MessageState {
+    match from {
+        Some(held): held.Clone()
+        None: panic("no value")
+    }
+}
+
+struct mailServiceData {
+    app LettereApp
+    connection Option<sinty.Bus>
+    path String
+    owners cells.Map<i64, String>
+    sent cells.Set<i64>
+    prepared cells.Map<String, String>
+    messageSentEvent cells.Signal<i64>
+    messageFailedEvent cells.Signal<mailServiceMessageFailed>
+}
+
+struct MailService implements cells.Handle<MailService> {
+    cell cells.Cell<mailServiceData>
+
+    fn Clone(self) MailService { MailService { cell = self.cell.Clone() } }
+
+    fn Same(self, other MailService) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn App(self) LettereApp { cells.Read(self.cell, fn(data mailServiceData) LettereApp { data.app.Clone() }) }
+
+    fn SetApp(self, value LettereApp) void { self.cell.Edit(fn(&data mailServiceData) void capture(value) { data.app = value.Clone() }) }
+
+    fn Connection(self) Option<sinty.Bus> { cells.Read(self.cell, fn(data mailServiceData) Option<sinty.Bus> { data.connection }) }
+
+    fn SetConnection(self, value Option<sinty.Bus>) void { self.cell.Edit(fn(&data mailServiceData) void capture(value) { data.connection = value }) }
+
+    fn Path(self) String { cells.Read(self.cell, fn(data mailServiceData) String { strings.Copy(data.path) }) }
+
+    fn SetPath(self, value String) void { self.cell.Edit(fn(&data mailServiceData) void capture(value) { data.path = strings.Copy(value) }) }
+
+    fn Owners(self) cells.Map<i64, String> { cells.Read(self.cell, fn(data mailServiceData) cells.Map<i64, String> { data.owners.Clone() }) }
+
+    fn SetOwners(self, value cells.Map<i64, String>) void { self.cell.Edit(fn(&data mailServiceData) void capture(value) { data.owners = value.Clone() }) }
+
+    fn Sent(self) cells.Set<i64> { cells.Read(self.cell, fn(data mailServiceData) cells.Set<i64> { data.sent.Clone() }) }
+
+    fn SetSent(self, value cells.Set<i64>) void { self.cell.Edit(fn(&data mailServiceData) void capture(value) { data.sent = value.Clone() }) }
+
+    fn Prepared(self) cells.Map<String, String> { cells.Read(self.cell, fn(data mailServiceData) cells.Map<String, String> { data.prepared.Clone() }) }
+
+    fn SetPrepared(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data mailServiceData) void capture(value) { data.prepared = value.Clone() }) }
+
+    fn OnMessageSent(self, $handler fn(i64) void) u64 { cells.Read(self.cell, fn(data mailServiceData) cells.Signal<i64> { data.messageSentEvent.Clone() }).Connect($handler) }
+
+    fn EmitMessageSent(self, id i64) void { cells.Read(self.cell, fn(data mailServiceData) cells.Signal<i64> { data.messageSentEvent.Clone() }).Emit(id) }
+
+    fn ForgetMessageSent(self, id u64) void { cells.Read(self.cell, fn(data mailServiceData) cells.Signal<i64> { data.messageSentEvent.Clone() }).Disconnect(id) }
+
+    fn OnMessageFailed(self, $handler fn(i64, String) void) u64 { cells.Read(self.cell, fn(data mailServiceData) cells.Signal<mailServiceMessageFailed> { data.messageFailedEvent.Clone() }).Connect(fn(value mailServiceMessageFailed) void capture($handler) { handler(value.id, value.error) }) }
+
+    fn EmitMessageFailed(self, id i64, error String) void { cells.Read(self.cell, fn(data mailServiceData) cells.Signal<mailServiceMessageFailed> { data.messageFailedEvent.Clone() }).Emit(mailServiceMessageFailed { id = id error = strings.Copy(error) }) }
+
+    fn ForgetMessageFailed(self, id u64) void { cells.Read(self.cell, fn(data mailServiceData) cells.Signal<mailServiceMessageFailed> { data.messageFailedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data mailServiceData) cells.Signal<i64> { data.messageSentEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data mailServiceData) cells.Signal<mailServiceMessageFailed> { data.messageFailedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Register(self, c sinty.Bus, objectPath String) Result<bool, values.Fault> {
+        self.SetConnection(.Some(c))
+        self.SetPath(strings.Copy(objectPath))
+        const owner = self.Clone()
+        const exported = c.Export(objectPath, mailServiceXml(), "dev.sinty.Lettere.Mail", fn(call sinty.Invocation, parameters sinty.Variant) void capture($owner) {
+            answerMail(owner, call, parameters)
+        }) else problem { return .Err(values.NewFault("GLib.IOError.EXISTS", problem)) }
+        keepObject($exported)
+        .Ok(true)
+    }
+
+    fn Unregister(self) void {
+        dropObjects()
+        self.SetConnection(.None)
+    }
+
+    fn RecentMessagesWith(self, emails cells.List<String>, limit i32) Result<appcore.Variant, values.Fault> {
+        if self.App().Store().IsNull() return .Ok(appcore.NewVariantBuilder("a(xsxb)").End())
+        return .Ok(self.App().Store().RecentWith(emails, limit))
+    }
+
+    fn ShowMessage(self, id i64) Result<bool, values.Fault> {
+        self.App().base().Native.ActivateAction("show-message", .Some(appcore.VariantInt64(id)))
+        .Ok(true)
+    }
+
+    fn Accounts(self) Result<cells.List<cells.Map<String, appcore.Variant>>, values.Fault> {
+        var list = cells.Handles<cells.Map<String, appcore.Variant>>()
+        for a in self.SendingAccounts().Items() {
+            const d = cells.TextMap<appcore.Variant>(fn(value appcore.Variant) appcore.Variant { value.Clone() })
+            d.Set("id", appcore.VariantString(a.IdValue()))
+            d.Set("name", appcore.VariantString(a.DisplayName()))
+            d.Set("address", appcore.VariantString(a.Email()))
+            d.Set("full-name", appcore.VariantString(a.FullName()))
+            list.Add(d.Clone())
+        }
+        return .Ok(list.Copy())
+    }
+
+    fn QueueMessages(self, account String, messages appcore.Variant, options appcore.Variant, sender String) Result<cells.List<i64>, values.Fault> {
+        const list = cells.Handles<values.Octets>()
+        var i u64 = 0
+        while i < values.UlongOfI32(messages.NChildren()) {
+            list.Add(octetsOf(messages.GetChildValue(values.IntOfU64(i))))
+            i = values.AddU64(i, 1)
+        }
+        const got = self.Queue(sender, account, list, options) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn QueueFiles(self, account String, paths cells.List<String>, options appcore.Variant, sender String) Result<cells.List<i64>, values.Fault> {
+        const list = cells.Handles<values.Octets>()
+        for p in paths.Items() {
+            var failure Option<values.Fault> = .None
+            while true {
+                var data = values.NoOctets()
+                const got = values.ReadFile(p) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                data = got.Clone()
+                list.Add(data.Copy())
+                break
+            }
+            match failure {
+                Some(e): {
+                    return .Err(values.NewFault("Singularity.Apps.Lettere.MailServiceError.INVALID", p + ": " + e.Message))
+                }
+                None: {}
+            }
+        }
+        const got = self.Queue(sender, account, list, options) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn Status(self, ids cells.List<i64>, sender String) Result<cells.List<MessageState>, values.Fault> {
+        const queued = cells.LongMap<lettere.OutboxItem>(fn(value lettere.OutboxItem) lettere.OutboxItem { value.Clone() })
+        for o in self.App().Store().Outbox(.None).Items() {
+            queued.Set(o.IdValue(), o.Clone())
+        }
+        var result = cells.NewList<MessageState>(fn(value MessageState) MessageState { value.Clone() }, fn(left MessageState, right MessageState) bool { false })
+        for id in ids.Items() {
+            var made = ZeroMessageState()
+            made.Id = id
+            made.State = "unknown"
+            made.Error = ""
+            var st = made.Clone()
+            if cells.IsText(self.Owners().Get(id), sender) {
+                const o2 = values.ValueOr<lettere.OutboxItem>(queued.Get(id), lettere.NoOutboxItem())
+                if !o2.IsNull() {
+                    st.Error = o2.Error()
+                    st.State = "sending" if self.App().IsSending(id) else ("retrying" if o2.Error() != "" else "queued")
+                } else {
+                    if self.Sent().Has(id) {
+                        st.State = "sent"
+                    }
+                }
+            }
+            result.Add(st.Clone())
+        }
+        return .Ok(result.Copy())
+    }
+
+    fn Cancel(self, ids cells.List<i64>, sender String) Result<cells.List<i64>, values.Fault> {
+        var done = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+        for id in ids.Items() {
+            if !cells.IsText(self.Owners().Get(id), sender) continue
+            if self.App().CancelOutbox(id) {
+                discard self.Owners().Unset(id)
+                done.Add(id)
+            }
+        }
+        return .Ok(done.Copy())
+    }
+
+    fn Prepare(self, a lettere.Account) String {
+        const token = cells.NewWriter()
+        for _ in range(0, 4, 1) { token.Append(values.Hex(u64.From(values.RandomUint()), 8)) }
+        self.Prepared().Set(token.Text(), a.IdValue())
+        self.App().base().Hold()
+        const key = token.Text()
+        const owner = self.Clone()
+        const key2 = strings.Copy(key)
+        discard sit.AddTimeoutSeconds(0, 900, fn() bool capture($owner, $key2) {
+            owner.Forget(key2)
+            return false
+        })
+        return token.Text()
+    }
+
+    fn SendPrepared(self, token String, message appcore.Variant, sender String) Result<i64, values.Fault> {
+        const account = self.Prepared().Get(token) if token != "" else .None
+        if account.IsNone() || !self.FromShell(sender) {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailServiceError.DENIED", "This message was not prepared for the desktop"))
+        }
+        const data = octetsOf(message)
+        if data.Size() > MailServiceMaxSize() {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailServiceError.INVALID", "A message is larger than 50 MB"))
+        }
+        const o = lettere.NewOutgoing(lettere.OutgoingNormalize(data))
+        if o.Recipients().Size() == 0 {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailServiceError.INVALID", "A message has no recipients"))
+        }
+        const a = self.FindAccount(cells.OrEmpty(account), self.SendingAccounts())
+        if a.IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailServiceError.NO_ACCOUNT", "No mail account can send messages"))
+        }
+        self.Forget(token)
+        const from = o.PickFrom(a)
+        const id = self.App().QueueRaw(a, o.WithFrom(from), o.Recipients(), from.Email(), o.Subject(), NoSentHook(), 0)
+        self.Owners().Set(id, sender)
+        return .Ok(id)
+    }
+
+    fn Forget(self, token String) void {
+        if self.Prepared().Unset(token) {
+            self.App().base().Release()
+        }
+    }
+
+    fn FromShell(self, sender String) bool {
+        const bus = self.Connection() else { return false }
+        const asked = appcore.VariantTuple(appcore.VariantsOf([appcore.VariantString(sender)]))
+        const reply = callBus(bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetConnectionUnixProcessID", asked, 5000) else { return false }
+        const target = gio.FileReadLink("/proc/" + format.U32(reply.GetChildValue(0).GetUint32()) + "/exe") else { return false }
+        values.BaseName(target) == "singularity-desktop"
+    }
+
+    fn SendingAccount(self, hint String) lettere.Account {
+        const list = self.SendingAccounts()
+        if list.Size() == 0 return lettere.NoAccount()
+        const found = self.FindAccount(hint, list)
+        return found.Clone() if !found.IsNull() else list.At(0)
+    }
+
+    fn SendingAccounts(self) cells.List<lettere.Account> {
+        const list = cells.Handles<lettere.Account>()
+        for a in self.App().Accounts().Accounts().Items() {
+            const s = values.ValueOr<lettere.AccountSync>(self.App().Syncs().Get(a.IdValue()), lettere.NoAccountSync())
+            if s.IsNull() || s.Backend().LocalOnly() continue
+            list.Add(a.Clone())
+        }
+        return list
+    }
+
+    fn OnResult(self, id i64, error String) void {
+        const owner = self.Owners().Get(id)
+        if owner.IsNone() || self.Connection().IsNone() return
+        if error == "" {
+            discard self.Sent().Add(id)
+        }
+        const bus = self.Connection() else { return }
+        const peer = cells.OrEmpty(owner)
+        if error == "" {
+            bus.EmitTo(peer, self.Path(), "dev.sinty.Lettere.Mail", "MessageSent", sinty.VariantTuple1(sinty.VariantInt64(id)))
+        } else {
+            bus.EmitTo(peer, self.Path(), "dev.sinty.Lettere.Mail", "MessageFailed", sinty.VariantTuple2(sinty.VariantInt64(id), sinty.VariantText(error)))
+        }
+    }
+
+    fn FindAccount(self, hint String, list cells.List<lettere.Account>) lettere.Account {
+        for a in list.Items() {
+            if a.IdValue() == hint || values.Down(a.Email()) == values.Down(hint) return a.Clone()
+        }
+        return lettere.NoAccount()
+    }
+
+    fn Queue(self, sender String, hint String, messages cells.List<values.Octets>, options appcore.Variant) Result<cells.List<i64>, values.Fault> {
+        if messages.Size() == 0 || messages.Size() > MailServiceMaxMessages() {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailServiceError.INVALID", "Between 1 and " + format.I32(MailServiceMaxMessages()) + " messages are accepted"))
+        }
+        const outgoing = cells.Handles<lettere.Outgoing>()
+        for data in messages.Items() {
+            if data.Size() > MailServiceMaxSize() {
+                return .Err(values.NewFault("Singularity.Apps.Lettere.MailServiceError.INVALID", "A message is larger than 50 MB"))
+            }
+            const o = lettere.NewOutgoing(lettere.OutgoingNormalize(data))
+            if o.Recipients().Size() == 0 {
+                return .Err(values.NewFault("Singularity.Apps.Lettere.MailServiceError.INVALID", "A message has no recipients"))
+            }
+            outgoing.Add(o.Clone())
+        }
+        const accounts = self.SendingAccounts()
+        if accounts.Size() == 0 {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailServiceError.NO_ACCOUNT", "No mail account can send messages"))
+        }
+        var appName = ""
+        var sendAt i64 = 0
+        var interval = 0
+        if options.IsOfType("a{sv}") {
+            const it = appcore.NewVariantIter(options)
+            var key Option<String> = .None
+            var val = appcore.NoVariant()
+            while true {
+                const entry = it.NextValue()
+                if !entry.IsNull() {
+                    key = .Some(entry.GetChildValue(0).GetString())
+                    val = entry.GetChildValue(1).GetVariant()
+                }
+                if !(!entry.IsNull()) break
+                if cells.IsText(key, "app-name") && val.IsOfType("s") {
+                    appName = val.GetString()
+                } else {
+                    if cells.IsText(key, "send-at") && val.IsOfType("x") {
+                        sendAt = val.GetInt64()
+                    } else {
+                        if cells.IsText(key, "interval") && val.IsOfType("u") {
+                            interval = values.IntOfU32(values.MinUint(val.GetUint32(), 3600))
+                        }
+                    }
+                }
+            }
+        }
+        const found = self.FindAccount(hint, accounts)
+        const preferred = found.Clone() if !found.IsNull() else accounts.At(0)
+        self.App().base().Hold()
+        const chosen = self.Confirm(appName, outgoing, accounts, preferred)
+        self.App().base().Release()
+        if chosen.IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailServiceError.DENIED", "The person did not allow sending"))
+        }
+        var ids = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+        const baseTime i64 = sendAt if sendAt > 0 else (platform.DateTimeNowUtc().ToUnix() if interval > 0 else 0)
+        for i in range(0, outgoing.Size(), 1) {
+            const o = outgoing.At(i)
+            const from = o.PickFrom(chosen)
+            const raw = o.WithFrom(from)
+            const at i64 = baseTime + i64.From(i) * i64.From(interval) if baseTime > 0 else 0
+            const id = self.App().QueueRaw(chosen, raw, o.Recipients(), from.Email(), o.Subject(), NoSentHook(), at)
+            self.Owners().Set(id, strings.Copy(sender))
+            ids.Add(id)
+        }
+        return .Ok(ids.Copy())
+    }
+
+    fn Confirm(self, appName String, outgoing cells.List<lettere.Outgoing>, accounts cells.List<lettere.Account>, preferred lettere.Account) lettere.Account {
+        const count = outgoing.Size()
+        const who = cells.Strip(appName) if cells.Strip(appName) != "" else i18n.TrIn("singularity-lettere", "An app")
+        const first = cells.Texts()
+        var total = 0
+        for o in outgoing.Items() {
+            for r in o.Recipients().Items() {
+                if first.Size() < 3 {
+                    first.Add(strings.Copy(r))
+                }
+                total += 1
+            }
+        }
+        var people = cells.Join(", ", first.Copy())
+        if total > first.Size() {
+            people += " " + i18n.Fill1(i18n.TrNIn("singularity-lettere", "and %d more", "and %d more", total - first.Size()), format.I32(total - first.Size()))
+        }
+        const dialog = sinty.NewApplicationConfirmDialog(self.App().base().Native, i18n.Fill1(i18n.TrNIn("singularity-lettere", "Send %d Message?", "Send %d Messages?", count), format.I32(count)), "mail-send-symbolic", i18n.Fill2(i18n.TrIn("singularity-lettere", "%s wants to send mail for you to %s. Lettere sends it from the account below and keeps a copy in Sent."), who, people), i18n.TrNIn("singularity-lettere", "Send", "Send All", count), sinty.ConfirmActionStyle.Suggested)
+        dialog.Dialog.Window.SetModal(true)
+        var labels = cells.Texts()
+        for a in accounts.Items() {
+            labels.Add(a.DisplayName())
+        }
+        const chosen = values.NewVar<lettere.Account>(preferred.Clone(), fn(value lettere.Account) lettere.Account { value.Clone() })
+        const group = sinty.NewPreferencesGroup("")
+        const row = sinty.NewSelectionRow(i18n.TrIn("singularity-lettere", "Send From"), values.PlainTexts(labels), preferred.DisplayName())
+        const accounts2 = accounts.Clone()
+        const chosen2 = chosen.Clone()
+        discard row.OnSelected(fn(v String) void capture(row, $accounts2, $chosen2) {
+            row.SetCurrentValue(v)
+            row.Expander.SetExpanded(false)
+            for a2 in accounts2.Items() {
+                if strings.Equal(a2.DisplayName(), v) {
+                    chosen2.Set(a2.Clone())
+                }
+            }
+        })
+        group.AddRow(row.AsWidget())
+        dialog.CustomArea().Append(group.AsWidget())
+        const allowed = values.NewFlagVar(false)
+        const done = values.NewFlagVar(false)
+        const waiting = fibers.Current()
+        const resume = NewSourceFunc(fn() bool capture($waiting) {
+            waiting.Resume()
+            false
+        })
+        const allowed2 = allowed.Clone()
+        const done2 = done.Clone()
+        const resume2 = resume.Clone()
+        discard dialog.OnResponse(fn(r sinty.ConfirmResponse) void capture($allowed2, $done2, $resume2) {
+            allowed2.Set(r.Same(sinty.ConfirmResponse.Primary))
+            if !done2.Get() {
+                done2.Set(true)
+                const resume2 = resume2.Clone()
+                discard sit.AddIdle(200, fn() bool capture($resume2) { resume2.Call() })
+            }
+        })
+        const done3 = done.Clone()
+        const resume4 = resume.Clone()
+        discard dialog.Dialog.Window.OnCloseRequest(fn() bool capture($done3, $resume4) {
+            if !done3.Get() {
+                done3.Set(true)
+                const resume3 = resume4.Clone()
+                discard sit.AddIdle(200, fn() bool capture($resume3) { resume3.Call() })
+            }
+            return false
+        })
+        dialog.Present()
+        fibers.Pause()
+        dialog.Dialog.CloseDialog()
+        return chosen.Get() if allowed.Get() else lettere.NoAccount()
+    }
+}
+
+fn NoMailService() MailService { MailService { cell = cells.NullCell<mailServiceData>() } }
+
+fn mailServiceFields() mailServiceData {
+
+    mailServiceData {
+        app = NoLettereApp()
+        connection = .None
+        path = ""
+        owners = cells.LongMap<String>(fn(value String) String { strings.Copy(value) })
+        sent = cells.LongSet()
+        prepared = cells.TextTable()
+        messageSentEvent = cells.NewSignal<i64>()
+        messageFailedEvent = cells.NewSignal<mailServiceMessageFailed>()
+    }
+}
+
+fn freshMailService() MailService {
+
+    MailService { cell = cells.NewCell(mailServiceFields()) }
+}
+
+fn NewMailService(app LettereApp) MailService {
+    const made = freshMailService()
+    made.SetApp(app.Clone())
+    const owner = made.Clone()
+    discard app.OnOutboxResult(fn(value1 i64, value2 String) void capture($owner) { discard owner.OnResult(value1, value2) })
+    made
+}
+
+fn MailServiceMaxMessages() i32 { 1000 }
+
+fn MailServiceMaxSize() i32 { 50 * 1024 * 1024 }
+
+@threadlocal
+var mailObjects collections.Vec<own sinty.Export> = collections.NewVec<own sinty.Export>()
+
+/// Keeps an object on the bus until the application leaves it.
+fn keepObject($exported own sinty.Export) void {
+    var pending Option<own sinty.Export> = .Some($exported)
+    mailObjects.Edit(fn(&all collections.Vec<own sinty.Export>) void capture(&pending) {
+        const kept = replace pending with .None else { return }
+        all.Push($kept)
+    })
+}
+
+fn dropObjects() void {
+    mailObjects.Edit(fn(&all collections.Vec<own sinty.Export>) void { all = collections.NewVec<own sinty.Export>() })
+}
+
+fn mailServiceXml() String {
+    "<node><interface name='dev.sinty.Lettere.Mail'>" +
+        "<method name='RecentMessagesWith'><arg type='as' name='emails' direction='in'/><arg type='i' name='limit' direction='in'/><arg type='a(xsxb)' name='result' direction='out'/></method>" +
+        "<method name='ShowMessage'><arg type='x' name='id' direction='in'/></method>" +
+        "<method name='Accounts'><arg type='aa{sv}' name='result' direction='out'/></method>" +
+        "<method name='QueueMessages'><arg type='s' name='account' direction='in'/><arg type='aay' name='messages' direction='in'/><arg type='a{sv}' name='options' direction='in'/><arg type='ax' name='result' direction='out'/></method>" +
+        "<method name='QueueFiles'><arg type='s' name='account' direction='in'/><arg type='as' name='paths' direction='in'/><arg type='a{sv}' name='options' direction='in'/><arg type='ax' name='result' direction='out'/></method>" +
+        "<method name='Status'><arg type='ax' name='ids' direction='in'/><arg type='a(xss)' name='result' direction='out'/></method>" +
+        "<method name='Cancel'><arg type='ax' name='ids' direction='in'/><arg type='ax' name='result' direction='out'/></method>" +
+        "<method name='SendPrepared'><arg type='s' name='token' direction='in'/><arg type='ay' name='message' direction='in'/><arg type='x' name='result' direction='out'/></method>" +
+        "<signal name='MessageSent'><arg type='x' name='id'/></signal>" +
+        "<signal name='MessageFailed'><arg type='x' name='id'/><arg type='s' name='error'/></signal></interface></node>"
+}
+
+fn answerMail(mail MailService, call sinty.Invocation, parameters sinty.Variant) void {
+    const sender = strings.Copy(call.Sender)
+    const method = strings.Copy(call.Method)
+    const given = appcore.VariantFromSinty(parameters)
+    const reply = call.DeferReply()
+    const refuse = call.DeferFailure()
+    const mail2 = mail.Clone()
+    fibers.Start(fn() void capture($mail2, $sender, $method, $given, $reply, $refuse) {
+        match runMail(mail2, method, given, sender) {
+            Ok(value): { reply(.Ok(appcore.SintyVariant(value))) }
+            Err(fault): { refuse(mailErrorName(fault), fault.Message) }
+        }
+    })
+}
+
+/// The bus name of an error of the mail service.
+fn mailErrorName(fault values.Fault) String {
+    if strings.EndsWith(fault.Code, ".DENIED") return "dev.sinty.Lettere.Mail.Error.Denied"
+    if strings.EndsWith(fault.Code, ".NO_ACCOUNT") return "dev.sinty.Lettere.Mail.Error.NoAccount"
+    if strings.EndsWith(fault.Code, "MailServiceError.INVALID") return "dev.sinty.Lettere.Mail.Error.Invalid"
+    "org.gtk.GDBus.UnmappedGError.Quark._g_2dio_2derror_2dquark.Code0"
+}
+
+fn runMail(mail MailService, method String, given appcore.Variant, sender String) Result<appcore.Variant, values.Fault> {
+    if method == "RecentMessagesWith" {
+        const found = mail.RecentMessagesWith(given.GetChildValue(0).GetStrv(), given.GetChildValue(1).GetInt32()) else fault { return .Err(fault) }
+        return .Ok(oneValue(found))
+    }
+    if method == "ShowMessage" {
+        const shown = mail.ShowMessage(given.GetChildValue(0).GetInt64()) else fault { return .Err(fault) }
+        discard shown
+        return .Ok(appcore.VariantTuple(appcore.NewVariants()))
+    }
+    if method == "Accounts" {
+        const found = mail.Accounts() else fault { return .Err(fault) }
+        const list = appcore.NewVariantBuilder("aa{sv}")
+        for d in found.Items() {
+            const entries = appcore.NewVariantBuilder("a{sv}")
+            for key in d.Keys().Items() { entries.AddEntry(appcore.VariantString(key), appcore.VariantVariant(d.At(key))) }
+            list.AddValue(entries.End())
+        }
+        return .Ok(oneValue(list.End()))
+    }
+    if method == "QueueMessages" {
+        const ids = mail.QueueMessages(given.GetChildValue(0).GetString(), given.GetChildValue(1), given.GetChildValue(2), sender) else fault { return .Err(fault) }
+        return .Ok(oneValue(longsVariant(ids)))
+    }
+    if method == "QueueFiles" {
+        const ids = mail.QueueFiles(given.GetChildValue(0).GetString(), given.GetChildValue(1).GetStrv(), given.GetChildValue(2), sender) else fault { return .Err(fault) }
+        return .Ok(oneValue(longsVariant(ids)))
+    }
+    if method == "Status" {
+        const found = mail.Status(longsOf(given.GetChildValue(0)), sender) else fault { return .Err(fault) }
+        const list = appcore.NewVariantBuilder("a(xss)")
+        for one in found.Items() {
+            list.AddValue(appcore.VariantTuple(appcore.VariantsOf([appcore.VariantInt64(one.Id), appcore.VariantString(one.State), appcore.VariantString(one.Error)])))
+        }
+        return .Ok(oneValue(list.End()))
+    }
+    if method == "Cancel" {
+        const ids = mail.Cancel(longsOf(given.GetChildValue(0)), sender) else fault { return .Err(fault) }
+        return .Ok(oneValue(longsVariant(ids)))
+    }
+    const id = mail.SendPrepared(given.GetChildValue(0).GetString(), given.GetChildValue(1), sender) else fault { return .Err(fault) }
+    .Ok(oneValue(appcore.VariantInt64(id)))
+}
+
+fn oneValue(value appcore.Variant) appcore.Variant { appcore.VariantTuple(appcore.VariantsOf([value.Clone()])) }
+
+fn longsVariant(ids cells.List<i64>) appcore.Variant {
+    const list = appcore.NewVariantBuilder("ax")
+    for id in ids.Items() { list.AddValue(appcore.VariantInt64(id)) }
+    list.End()
+}
+
+fn longsOf(value appcore.Variant) cells.List<i64> {
+    const list = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+    for i in range(0, value.NChildren(), 1) { list.Add(value.GetChildValue(i).GetInt64()) }
+    list
+}
+
+fn octetsOf(value appcore.Variant) values.Octets { values.OctetsOfBytes(appcore.SintyVariant(value).DataAsBytes()) }
+

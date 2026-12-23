@@ -1,0 +1,663 @@
+package lettere
+
+import sinty.appcore
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.numeric
+import sinty.platform
+import sinty.streams
+import sinty.values
+import sit.gio as gio
+import std.format
+import std.text as strings
+
+struct httpReplyData {
+    body values.Octets
+    status u32
+}
+
+struct HttpReply implements cells.Handle<HttpReply> {
+    cell cells.Cell<httpReplyData>
+
+    fn Clone(self) HttpReply { HttpReply { cell = self.cell.Clone() } }
+
+    fn Same(self, other HttpReply) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Body(self) values.Octets { cells.Read(self.cell, fn(data httpReplyData) values.Octets { data.body.Clone() }) }
+
+    fn SetBody(self, value values.Octets) void { self.cell.Edit(fn(&data httpReplyData) void capture(value) { data.body = value.Clone() }) }
+
+    fn Status(self) u32 { cells.Read(self.cell, fn(data httpReplyData) u32 { data.status }) }
+
+    fn SetStatus(self, value u32) void { self.cell.Edit(fn(&data httpReplyData) void capture(value) { data.status = value }) }
+}
+
+fn NoHttpReply() HttpReply { HttpReply { cell = cells.NullCell<httpReplyData>() } }
+
+fn httpReplyFields() httpReplyData {
+
+    httpReplyData {
+        body = values.NoOctets()
+        status = 0
+    }
+}
+
+fn freshHttpReply() HttpReply {
+
+    HttpReply { cell = cells.NewCell(httpReplyFields()) }
+}
+
+fn NewHttpReply(body values.Octets, status u32) HttpReply {
+    const made = freshHttpReply()
+    made.SetBody(body.Clone())
+    made.SetStatus(status)
+    made
+}
+
+struct apiClientData {
+    session appcore.HttpSession
+    owner weakAccountSync
+    login MailLogin
+    ntlm bool
+}
+
+struct ApiClient implements cells.Handle<ApiClient> {
+    cell cells.Cell<apiClientData>
+
+    fn Clone(self) ApiClient { ApiClient { cell = self.cell.Clone() } }
+
+    fn Same(self, other ApiClient) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Session(self) appcore.HttpSession { cells.Read(self.cell, fn(data apiClientData) appcore.HttpSession { data.session.Clone() }) }
+
+    fn SetSession(self, value appcore.HttpSession) void { self.cell.Edit(fn(&data apiClientData) void capture(value) { data.session = value.Clone() }) }
+
+    fn Owner(self) AccountSync { cells.Read(self.cell, fn(data apiClientData) AccountSync { data.owner.Get() }) }
+
+    fn SetOwner(self, value AccountSync) void { self.cell.Edit(fn(&data apiClientData) void capture(value) { data.owner = value.Weak() }) }
+
+    fn Login(self) MailLogin { cells.Read(self.cell, fn(data apiClientData) MailLogin { data.login.Clone() }) }
+
+    fn SetLogin(self, value MailLogin) void { self.cell.Edit(fn(&data apiClientData) void capture(value) { data.login = value.Clone() }) }
+
+    fn Ntlm(self) bool { cells.Read(self.cell, fn(data apiClientData) bool { data.ntlm }) }
+
+    fn SetNtlm(self, value bool) void { self.cell.Edit(fn(&data apiClientData) void capture(value) { data.ntlm = value }) }
+
+    fn Current(self) MailLogin {
+        return self.Login()
+    }
+
+    fn SignIn(self, refresh bool) Result<bool, values.Fault> {
+        const got = self.Owner().CurrentLogin(refresh) else fault { return .Err(fault) }
+        self.SetLogin(got.Clone())
+        .Ok(true)
+    }
+
+    fn Authorize(self, msg appcore.HttpMessage) void {
+        if self.Login().IsNull() return
+        if self.Login().IsToken() || self.Owner().Account().AuthMechanism() == "bearer" {
+            msg.GetRequestHeaders().Replace("Authorization", "Bearer " + self.Login().Secret())
+        } else {
+            if !self.Ntlm() {
+                const raw = self.Login().User() + ":" + self.Login().Secret()
+                msg.GetRequestHeaders().Replace("Authorization", "Basic " + values.EncodeBase64(values.OctetsOfText(raw)))
+            } else {
+                msg.SetNtlmLogin(self.Login().User(), self.Login().Secret())
+            }
+        }
+    }
+
+    fn CheckGraphUrl(self, url String) Result<bool, values.Fault> {
+        var endpoint = appcore.NoUri()
+        var request = appcore.NoUri()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = appcore.ParseUri(self.Owner().Account().ApiUrl() if self.Owner().Account().ApiUrl() != "" else "https://graph.microsoft.com/v1.0/") else fault {
+                failure = .Some(fault)
+                break
+            }
+            endpoint = got.Clone()
+            const got2 = appcore.ParseUri(url) else fault {
+                failure = .Some(fault)
+                break
+            }
+            request = got2.Clone()
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("GLib.UriError") {
+                    const e = raised.Clone()
+                    return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", i18n.TrIn("singularity-lettere", "Invalid Microsoft Graph address")))
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        const scheme = endpoint.GetScheme()
+        const host = endpoint.GetHost()
+        const loopback = cells.IsText(host, "127.0.0.1") || cells.IsText(host, "::1")
+        var path = endpoint.GetPath()
+        if !strings.EndsWith(path, "/") {
+            path += "/"
+        }
+        var endpointPort = endpoint.GetPort()
+        var requestPort = request.GetPort()
+        if endpointPort < 0 {
+            endpointPort = 443 if scheme == "https" else 80
+        }
+        if requestPort < 0 {
+            requestPort = 443 if request.GetScheme() == "https" else 80
+        }
+        if host.IsNone() || scheme != "https" && !(scheme == "http" && loopback) || !endpoint.GetUserinfo().IsNone() || !endpoint.GetFragment().IsNone() || !endpoint.GetQuery().IsNone() || request.GetScheme() != scheme || request.GetHost().IsNone() || values.AsciiDown(cells.OrEmpty(request.GetHost())) != values.AsciiDown(cells.OrEmpty(host)) || requestPort != endpointPort || !request.GetUserinfo().IsNone() || !request.GetFragment().IsNone() || !strings.StartsWith(request.GetPath(), path) || strings.Contains(request.GetPath(), "\\") {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", i18n.TrIn("singularity-lettere", "The Microsoft Graph address is outside the account endpoint")))
+        }
+        for part in cells.Split(request.GetPath(), "/", 0).Items() {
+            if part == "." || part == ".." {
+                return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", i18n.TrIn("singularity-lettere", "Invalid Microsoft Graph path")))
+            }
+        }
+        .Ok(true)
+    }
+
+    fn Request(self, method String, url String, contentType Option<String>, body values.Octets, headers cells.Map<String, String>) Result<HttpReply, values.Fault> {
+        const graph = self.Owner().Account().Protocol() == "graph"
+        var next = strings.Copy(url)
+        var redirects = 0
+        while true {
+            if graph {
+                const done = self.CheckGraphUrl(next) else fault { return .Err(fault) }
+                discard done
+            }
+            const msg = appcore.NewHttpMessage(method, next)
+            if msg.IsNull() {
+                return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", i18n.Fill1(i18n.TrIn("singularity-lettere", "Invalid address: %s"), next)))
+            }
+            if graph {
+                msg.SetFollowsRedirects(false)
+            }
+            self.Authorize(msg)
+            if !headers.IsNull() {
+                for key in headers.Keys().Items() {
+                    const entry = headers.At(key)
+                    msg.GetRequestHeaders().Replace(key, entry)
+                }
+            }
+            if !body.IsNull() {
+                msg.SetRequestBodyFromBytes(cells.Or(contentType, "application/octet-stream"), body)
+            }
+            var reply = values.NoOctets()
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = ApiClientReadBounded(self.Session(), msg, i64.From(256 * 1024 * 1024), 0, streams.NoCancellable()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                reply = got.Clone()
+                break
+            }
+            match failure {
+                Some(e): {
+                    if e.Matches("GLib.TlsError") {
+                        return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.TLS", e.Message))
+                    }
+                    return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.OFFLINE", i18n.Fill2(i18n.TrIn("singularity-lettere", "Can't reach %s: %s"), cells.OrEmpty(values.EitherText(msg.GetUri().GetHost(), .Some(strings.Copy(next)))), e.Message)))
+                }
+                None: {}
+            }
+            const status = msg.StatusCode()
+            if !graph || status != 301 && status != 302 && status != 303 && status != 307 && status != 308 return .Ok(NewHttpReply(reply, status))
+            const location = msg.GetResponseHeaders().GetOne("Location")
+            if redirects == 5 || location.IsNone() || cells.IsText(location, "") || method != "GET" && method != "HEAD" && status != 307 && status != 308 {
+                return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", i18n.TrIn("singularity-lettere", "The Microsoft Graph redirect could not be followed safely")))
+            }
+            var failure2 Option<values.Fault> = .None
+            while true {
+                const got = appcore.ResolveUri(.Some(strings.Copy(next)), cells.OrEmpty(location)) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                next = strings.Copy(got)
+                break
+            }
+            match failure2 {
+                Some(raised): {
+                    if raised.Matches("GLib.UriError") {
+                        const e = raised.Clone()
+                        return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", i18n.TrIn("singularity-lettere", "Invalid Microsoft Graph redirect")))
+                    } else {
+                        return .Err(raised.Clone())
+                    }
+                }
+                None: {}
+            }
+            redirects += 1
+        }
+        panic("not reached")
+    }
+
+    fn Send(self, method String, url String, contentType Option<String>, body values.Octets, headers cells.Map<String, String>) Result<HttpReply, values.Fault> {
+        if self.Owner().Account().Protocol() == "graph" {
+            const done = self.CheckGraphUrl(url) else fault { return .Err(fault) }
+            discard done
+        }
+        if self.Login().IsNull() {
+            const done = self.SignIn(false) else fault { return .Err(fault) }
+            discard done
+        }
+        for attempt in range(0, 2, 1) {
+            const got = self.Request(method, url, contentType, body, headers) else fault { return .Err(fault) }
+            const reply = got.Clone()
+            const status = reply.Status()
+            if status == 401 && attempt == 0 {
+                const done = self.SignIn(true) else fault { return .Err(fault) }
+                discard done
+                continue
+            }
+            if status == 401 || status == 403 && strings.Contains(BytesToString(reply.Body()), "InvalidAuthenticationToken") {
+                const done = self.Owner().LoginRefused(values.NewFault("Singularity.Apps.Lettere.MailError.AUTH", i18n.Fill1(i18n.TrIn("singularity-lettere", "The server refused the sign-in (HTTP %u)"), format.U32(status)))) else fault { return .Err(fault) }
+                discard done
+            }
+            return .Ok(reply)
+        }
+        return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.AUTH", i18n.TrIn("singularity-lettere", "The server refused the sign-in")))
+    }
+
+    fn Json(self, method String, url String, body jsondoc.Node, headers cells.Map<String, String>) Result<jsondoc.Node, values.Fault> {
+        var data = values.NoOctets()
+        if !body.IsNull() {
+            const g = jsondoc.NewGenerator()
+            g.SetRoot(body)
+            data = values.OctetsOfText(g.ToData())
+        }
+        const got = self.Send(method, url, .Some("application/json"), data, headers) else fault { return .Err(fault) }
+        const r = got.Clone()
+        const reply = r.Body()
+        const status = r.Status()
+        if status == 404 {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.SERVER", i18n.Fill1(i18n.TrIn("singularity-lettere", "Not found: %s"), ApiClientErrorText(reply, status))))
+        }
+        if status >= 400 {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.SERVER", ApiClientErrorText(reply, status)))
+        }
+        if reply.Size() == 0 return .Ok(jsondoc.NoNode())
+        const p = jsondoc.NewParser()
+        const got2 = p.LoadFromData(BytesToString(reply)) else fault { return .Err(fault) }
+        return .Ok(p.GetRoot())
+    }
+
+    fn Raw(self, method String, url String, contentType Option<String>, body values.Octets, headers cells.Map<String, String>) Result<values.Octets, values.Fault> {
+        const got = self.Send(method, url, contentType, body, headers) else fault { return .Err(fault) }
+        const r = got.Clone()
+        const reply = r.Body()
+        const status = r.Status()
+        if status >= 400 {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.SERVER", ApiClientErrorText(reply, status)))
+        }
+        return .Ok(reply)
+    }
+}
+
+fn NoApiClient() ApiClient { ApiClient { cell = cells.NullCell<apiClientData>() } }
+
+fn apiClientFields() apiClientData {
+
+    apiClientData {
+        session = appcore.NoHttpSession()
+        owner = NoAccountSync().Weak()
+        login = NoMailLogin()
+        ntlm = false
+    }
+}
+
+fn freshApiClient() ApiClient {
+
+    ApiClient { cell = cells.NewCell(apiClientFields()) }
+}
+
+fn NewApiClient(owner AccountSync, ntlm bool) ApiClient {
+    const made = freshApiClient()
+    made.SetOwner(owner.Clone())
+    made.SetNtlm(ntlm)
+    made.SetSession(appcore.NewHttpSession())
+    made.Session().SetTimeout(60)
+    made.Session().SetUserAgent("Lettere/1.0 (Singularity)")
+    made
+}
+
+fn ApiClientReadBounded(session appcore.HttpSession, message appcore.HttpMessage, limit i64, priority i32, cancellable streams.Cancellable) Result<values.Octets, values.Fault> {
+    const got = session.Send(message, cancellable) else fault { return .Err(fault) }
+    const stream = got.Clone()
+    if message.GetResponseHeaders().GetContentLength() > limit {
+        return .Err(values.NewFault("GLib.IOError.MESSAGE_TOO_LARGE", "The response is too large"))
+    }
+    const body = values.NewOctets(0)
+    const chunk = values.NewOctets(65536)
+    var n i64 = 0
+    while true {
+        const got2 = stream.Read(chunk, cancellable) else fault { return .Err(fault) }
+        n = got2
+        if !(n > 0) break
+        if i64.From(body.Size()) + n > limit {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got3 = stream.Close(streams.NoCancellable()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                break
+            }
+            return .Err(values.NewFault("GLib.IOError.MESSAGE_TOO_LARGE", "The response is too large"))
+        }
+        body.AddAll(chunk.Slice(0, values.IntOfI64(n)))
+    }
+    var failure Option<values.Fault> = .None
+    while true {
+        const got3 = stream.Close(streams.NoCancellable()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        break
+    }
+    return .Ok(body)
+}
+
+fn ApiClientErrorText(reply values.Octets, status u32) String {
+    const body = BytesToString(reply)
+    var failure Option<values.Fault> = .None
+    while true {
+        const p = jsondoc.NewParser()
+        const got = p.LoadFromData(body) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const root = p.GetRoot()
+        if !root.IsNull() && root.GetNodeType() == jsondoc.NodeType.Object {
+            const o = root.GetObject()
+            if o.HasMember("error") {
+                const err = o.GetMember("error")
+                if err.GetNodeType() == jsondoc.NodeType.Object && err.GetObject().HasMember("message") return err.GetObject().GetStringMember("message")
+                if err.GetNodeType() == jsondoc.NodeType.Value return cells.OrEmpty(err.GetString())
+            }
+            if o.HasMember("detail") return o.GetStringMember("detail")
+        }
+        break
+    }
+    return "HTTP " + format.U32(status)
+}
+
+struct builderData {
+    root XmlNode
+    stack cells.List<XmlNode>
+}
+
+struct Builder implements cells.Handle<Builder> {
+    cell cells.Cell<builderData>
+
+    fn Clone(self) Builder { Builder { cell = self.cell.Clone() } }
+
+    fn Same(self, other Builder) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Root(self) XmlNode { cells.Read(self.cell, fn(data builderData) XmlNode { data.root.Clone() }) }
+
+    fn SetRoot(self, value XmlNode) void { self.cell.Edit(fn(&data builderData) void capture(value) { data.root = value.Clone() }) }
+
+    fn Stack(self) cells.List<XmlNode> { cells.Read(self.cell, fn(data builderData) cells.List<XmlNode> { data.stack.Clone() }) }
+
+    fn SetStack(self, value cells.List<XmlNode>) void { self.cell.Edit(fn(&data builderData) void capture(value) { data.stack = value.Clone() }) }
+
+    fn Start(self, name String, attrNames cells.List<String>, attrValues cells.List<String>) void {
+        const n = NewXmlNode()
+        n.SetName(XmlNodeLocal(name))
+        for i in range(0, attrNames.Size(), 1) {
+            n.Attrs().Set(XmlNodeLocal(attrNames.At(i)), attrValues.At(i))
+        }
+        self.Stack().At(self.Stack().Size() - 1).Children().Add(n.Clone())
+        self.Stack().Add(n.Clone())
+    }
+
+    fn End(self, name String) void {
+        if self.Stack().Size() > 1 {
+            discard self.Stack().RemoveAt(self.Stack().Size() - 1)
+        }
+    }
+
+    fn Text(self, text String) void {
+        self.Stack().At(self.Stack().Size() - 1).Text().Append(text)
+    }
+}
+
+fn NoBuilder() Builder { Builder { cell = cells.NullCell<builderData>() } }
+
+fn builderFields() builderData {
+
+    builderData {
+        root = NewXmlNode()
+        stack = cells.Handles<XmlNode>()
+    }
+}
+
+fn freshBuilder() Builder {
+
+    Builder { cell = cells.NewCell(builderFields()) }
+}
+
+fn NewBuilder() Builder {
+    const made = freshBuilder()
+    made.Stack().Add(made.Root())
+    made
+}
+
+struct xmlNodeData {
+    name String
+    attrs cells.Map<String, String>
+    children cells.List<XmlNode>
+    text cells.Writer
+}
+
+struct XmlNode implements cells.Handle<XmlNode> {
+    cell cells.Cell<xmlNodeData>
+
+    fn Clone(self) XmlNode { XmlNode { cell = self.cell.Clone() } }
+
+    fn Same(self, other XmlNode) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data xmlNodeData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data xmlNodeData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Attrs(self) cells.Map<String, String> { cells.Read(self.cell, fn(data xmlNodeData) cells.Map<String, String> { data.attrs.Clone() }) }
+
+    fn SetAttrs(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data xmlNodeData) void capture(value) { data.attrs = value.Clone() }) }
+
+    fn Children(self) cells.List<XmlNode> { cells.Read(self.cell, fn(data xmlNodeData) cells.List<XmlNode> { data.children.Clone() }) }
+
+    fn SetChildren(self, value cells.List<XmlNode>) void { self.cell.Edit(fn(&data xmlNodeData) void capture(value) { data.children = value.Clone() }) }
+
+    fn Text(self) cells.Writer { cells.Read(self.cell, fn(data xmlNodeData) cells.Writer { data.text.Clone() }) }
+
+    fn SetText(self, value cells.Writer) void { self.cell.Edit(fn(&data xmlNodeData) void capture(value) { data.text = value.Clone() }) }
+
+    fn Child(self, n String) XmlNode {
+        for c in self.Children().Items() {
+            if c.Name() == n return c
+        }
+        return NoXmlNode()
+    }
+
+    fn All(self, n String) cells.List<XmlNode> {
+        const list = cells.Handles<XmlNode>()
+        for c in self.Children().Items() {
+            if c.Name() == n {
+                list.Add(c.Clone())
+            }
+        }
+        return list
+    }
+
+    fn FindAll(self, n String, into cells.List<XmlNode>) void {
+        for c in self.Children().Items() {
+            if c.Name() == n {
+                into.Add(c.Clone())
+            }
+            c.FindAll(n, into)
+        }
+    }
+
+    fn Find(self, n String) XmlNode {
+        for c in self.Children().Items() {
+            if c.Name() == n return c
+            const d = c.Find(n)
+            if !d.IsNull() return d
+        }
+        return NoXmlNode()
+    }
+
+    fn Value(self, n String) String {
+        const c = self.Child(n)
+        return cells.Strip(c.Text().Text()) if !c.IsNull() else ""
+    }
+
+    fn Attr(self, n String) String {
+        return cells.Or(self.Attrs().Get(n), "")
+    }
+}
+
+fn NoXmlNode() XmlNode { XmlNode { cell = cells.NullCell<xmlNodeData>() } }
+
+fn xmlNodeFields() xmlNodeData {
+
+    xmlNodeData {
+        name = ""
+        attrs = cells.TextTable()
+        children = cells.Handles<XmlNode>()
+        text = cells.NewWriter()
+    }
+}
+
+fn freshXmlNode() XmlNode {
+
+    XmlNode { cell = cells.NewCell(xmlNodeFields()) }
+}
+
+fn NewXmlNode() XmlNode {
+    const made = freshXmlNode()
+    made
+}
+
+fn XmlNodeLocal(n String) String {
+    const c = cells.IndexOfChar(n, 58, 0)
+    return cells.Substring(n, c + 1, -1) if c >= 0 else strings.Copy(n)
+}
+
+fn XmlNodeParse(xml String) Result<XmlNode, values.Fault> {
+    const builder = NewBuilder()
+    var body = cells.Strip(xml)
+    if strings.StartsWith(body, "<?xml") {
+        const end = cells.IndexOf(body, "?>", 0)
+        if end > 0 {
+            body = cells.Substring(body, end + 2, -1)
+        }
+    }
+    const onStart = builder.Clone()
+    const onEnd = builder.Clone()
+    const onText = builder.Clone()
+    const parsed = readMarkup(body, gio.MarkupTreatCdataAsText(),
+        fn(name String, names cells.List<String>, found cells.List<String>) void capture($onStart) { onStart.Start(name, names, found) },
+        fn(name String) void capture($onEnd) { onEnd.End(name) },
+        fn(text String) void capture($onText) { onText.Text(text) }
+    ) else problem { return .Err(problem) }
+    discard parsed
+    return .Ok(builder.Root())
+}
+
+fn XmlNodeEsc(s String) String {
+    return cells.EscapeMarkup(s)
+}
+
+fn JsStr(o jsondoc.Object, key String, fallback String) String {
+    if o.IsNull() || !o.HasMember(key) return strings.Copy(fallback)
+    const n = o.GetMember(key)
+    if n.GetNodeType() != jsondoc.NodeType.Value return strings.Copy(fallback)
+    if n.GetValueKind() == jsondoc.ValueKind.Text return cells.Or(n.GetString(), fallback)
+    if n.GetValueKind() == jsondoc.ValueKind.Int return format.I64(n.GetInt())
+    if n.GetValueKind() == jsondoc.ValueKind.Bool {
+        return "true" if n.GetBoolean() else "false"
+    }
+    return strings.Copy(fallback)
+}
+
+fn Num(o jsondoc.Object, key String, fallback i64) i64 {
+    if o.IsNull() || !o.HasMember(key) return fallback
+    const n = o.GetMember(key)
+    if n.GetNodeType() != jsondoc.NodeType.Value return fallback
+    if n.GetValueKind() == jsondoc.ValueKind.Int return n.GetInt()
+    if n.GetValueKind() == jsondoc.ValueKind.Real return values.LongOfF64(n.GetDouble())
+    if n.GetValueKind() == jsondoc.ValueKind.Text return numeric.ParseInt64(cells.OrEmpty(n.GetString()))
+    return fallback
+}
+
+fn Flag(o jsondoc.Object, key String) bool {
+    if o.IsNull() || !o.HasMember(key) return false
+    const n = o.GetMember(key)
+    return n.GetNodeType() == jsondoc.NodeType.Value && n.GetValueKind() == jsondoc.ValueKind.Bool && n.GetBoolean()
+}
+
+fn Obj(o jsondoc.Object, key String) jsondoc.Object {
+    if o.IsNull() || !o.HasMember(key) return jsondoc.NoObject()
+    const n = o.GetMember(key)
+    return n.GetObject() if n.GetNodeType() == jsondoc.NodeType.Object else jsondoc.NoObject()
+}
+
+fn Arr(o jsondoc.Object, key String) jsondoc.Array {
+    if o.IsNull() || !o.HasMember(key) return jsondoc.NoArray()
+    const n = o.GetMember(key)
+    return n.GetArray() if n.GetNodeType() == jsondoc.NodeType.Array else jsondoc.NoArray()
+}
+
+fn JsParse(text String) Result<jsondoc.Node, values.Fault> {
+    const p = jsondoc.NewParser()
+    const got = p.LoadFromData(text) else fault { return .Err(fault) }
+    return .Ok(p.GetRoot())
+}
+
+fn IsoTime(v String) i64 {
+    if v == "" return 0
+    const d = platform.DateTimeFromIso8601(v, platform.TimeZoneUtc())
+    return d.ToUnix() if !d.IsNull() else 0
+}
+
+fn JsIso(t i64) String {
+    return platform.DateTimeFromUnixUtc(t).Format("%Y-%m-%dT%H:%M:%SZ")
+}
+
+fn B64url(data values.Octets) String {
+    return values.Replaced(values.Replaced(values.Replaced(values.EncodeBase64(data), "+", "-"), "/", "_"), "=", "")
+}
+
+fn FromB64url(s String) values.Octets {
+    var t = values.Replaced(values.Replaced(s, "-", "+"), "_", "/")
+    while cells.Length(t) % 4 != 0 {
+        t += "="
+    }
+    return values.DecodeBase64(t)
+}

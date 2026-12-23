@@ -1,0 +1,75 @@
+package lettere
+
+import sinty.cells
+import sinty.numeric
+import sinty.streams
+import sinty.values
+import std.format
+import std.text as strings
+
+struct fixtureRequest {
+    method String
+    path String
+    query String
+    authorization String
+    body String
+}
+
+struct fixtureReply {
+    status i32
+    location String
+    kind String
+    body String
+}
+
+fn statusReply(status i32) fixtureReply { fixtureReply { status = status location = "" kind = "" body = "" } }
+
+fn redirectReply(status i32, location String) fixtureReply { fixtureReply { status = status location = strings.Copy(location) kind = "" body = "" } }
+
+fn jsonReply(body String) fixtureReply { fixtureReply { status = 200 location = "" kind = "application/json" body = strings.Copy(body) } }
+
+/// Answers every request on a port of its own with what the handler gives.
+fn serveFixture($answer fn(fixtureRequest) fixtureReply) streams.SocketListener {
+    const listener = streams.ListenOn("127.0.0.1", 0) else fault { panic(fault.Message) }
+    listener.Serve(fn(connection streams.IOStream) void capture($answer) {
+        const asked = readRequest(connection.Input()) else { return }
+        const reply = answer(asked)
+        var head = "HTTP/1.1 " + format.I32(reply.status) + " Fixture\r\nConnection: close\r\nContent-Length: " + format.I32(cells.Length(reply.body)) + "\r\n"
+        if reply.location != "" { head += "Location: " + reply.location + "\r\n" }
+        if reply.kind != "" { head += "Content-Type: " + reply.kind + "\r\n" }
+        connection.Output().PutString(head + "\r\n" + reply.body, streams.NoCancellable()) else { return }
+        connection.Close(streams.NoCancellable()) else { return }
+    })
+    listener
+}
+
+fn readRequest(input streams.InputStream) Option<fixtureRequest> {
+    input.SetNewlineType(streams.Newline.CrLf)
+    const first = input.ReadLine(streams.NoCancellable()) else { return .None }
+    const parts = cells.Split(cells.OrEmpty(first), " ", 0)
+    if parts.Size() < 2 return .None
+    var authorization = ""
+    var length = 0
+    while true {
+        const read = input.ReadLine(streams.NoCancellable()) else { return .None }
+        const line = cells.OrEmpty(read)
+        if line == "" break
+        const at = cells.IndexOf(line, ":", 0)
+        if at < 0 continue
+        const name = values.Down(cells.Substring(line, 0, at))
+        const value = cells.Strip(cells.Substring(line, at + 1, -1))
+        if name == "authorization" { authorization = strings.Copy(value) }
+        if name == "content-length" { length = numeric.ParseInt(value) }
+    }
+    var body = ""
+    if length > 0 {
+        const held = input.ReadExactly(length, streams.NoCancellable()) else { return .None }
+        body = held.Text()
+    }
+    const target = parts.At(1)
+    const mark = cells.IndexOf(target, "?", 0)
+    .Some(fixtureRequest {
+        method = parts.At(0) path = strings.Copy(target) if mark < 0 else cells.Substring(target, 0, mark)
+        query = "" if mark < 0 else cells.Substring(target, mark + 1, -1) authorization = authorization body = body
+    })
+}

@@ -1,0 +1,2025 @@
+package lettere
+
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.streams
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+enum Security {
+    Tls
+    Starttls
+    None
+}
+
+methods Security {
+    fn Value(self) i32 {
+        match self {
+            Tls: 0
+            Starttls: 1
+            None: 2
+        }
+    }
+
+    fn ToId(self) String {
+        match self {
+            Starttls: {
+                return "starttls"
+            }
+            None: {
+                return "none"
+            }
+            _: {
+                return "tls"
+            }
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn SecurityOf(value i32) Security {
+    if value == 1 return Security.Starttls
+    if value == 2 return Security.None
+    Security.Tls
+}
+
+fn SecurityFromId(id String) Security {
+    const subject = values.Down(id)
+    if subject == "starttls" return Security.Starttls
+    if subject == "none" || subject == "plain" return Security.None
+    return Security.Tls
+}
+
+enum ImapKind {
+    Atom
+    String
+    List
+    Nil
+}
+
+methods ImapKind {
+    fn Value(self) i32 {
+        match self {
+            Atom: 0
+            String: 1
+            List: 2
+            Nil: 3
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn ImapKindOf(value i32) ImapKind {
+    if value == 1 return ImapKind.String
+    if value == 2 return ImapKind.List
+    if value == 3 return ImapKind.Nil
+    ImapKind.Atom
+}
+
+struct imapValueData {
+    kind ImapKind
+    text String
+    data values.Octets
+    items cells.List<ImapValue>
+}
+
+struct ImapValue implements cells.Handle<ImapValue> {
+    cell cells.Cell<imapValueData>
+
+    fn Clone(self) ImapValue { ImapValue { cell = self.cell.Clone() } }
+
+    fn Same(self, other ImapValue) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) ImapKind { cells.Read(self.cell, fn(data imapValueData) ImapKind { data.kind }) }
+
+    fn SetKind(self, value ImapKind) void { self.cell.Edit(fn(&data imapValueData) void capture(value) { data.kind = value }) }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data imapValueData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data imapValueData) void capture(value) { data.text = strings.Copy(value) }) }
+
+    fn Data(self) values.Octets { cells.Read(self.cell, fn(data imapValueData) values.Octets { data.data.Clone() }) }
+
+    fn SetData(self, value values.Octets) void { self.cell.Edit(fn(&data imapValueData) void capture(value) { data.data = value.Clone() }) }
+
+    fn Items(self) cells.List<ImapValue> { cells.Read(self.cell, fn(data imapValueData) cells.List<ImapValue> { data.items.Clone() }) }
+
+    fn SetItems(self, value cells.List<ImapValue>) void { self.cell.Edit(fn(&data imapValueData) void capture(value) { data.items = value.Clone() }) }
+
+    fn IsList(self) bool {
+        return self.Kind() == ImapKind.List
+    }
+
+    fn Str(self) String {
+        if self.Kind() == ImapKind.Nil return ""
+        if !self.Data().IsNull() return BytesToString(self.Data())
+        return self.Text()
+    }
+
+    fn Number(self) i64 {
+        var v i64 = 0
+        discard values.TryLong(self.Text(), &v)
+        return v
+    }
+
+    fn Bytes(self) values.Octets {
+        if !self.Data().IsNull() return self.Data().Copy()
+        return values.OctetsOfText(self.Text())
+    }
+}
+
+fn NoImapValue() ImapValue { ImapValue { cell = cells.NullCell<imapValueData>() } }
+
+fn imapValueFields() imapValueData {
+
+    imapValueData {
+        kind = ImapKind.Atom
+        text = ""
+        data = values.NoOctets()
+        items = cells.Handles<ImapValue>()
+    }
+}
+
+fn freshImapValue() ImapValue {
+
+    ImapValue { cell = cells.NewCell(imapValueFields()) }
+}
+
+fn NewImapValue(kind ImapKind) ImapValue {
+    const made = freshImapValue()
+    made.SetKind(kind)
+    made
+}
+
+struct imapParserData {
+    buf values.Octets
+    pos i32
+}
+
+struct ImapParser implements cells.Handle<ImapParser> {
+    cell cells.Cell<imapParserData>
+
+    fn Clone(self) ImapParser { ImapParser { cell = self.cell.Clone() } }
+
+    fn Same(self, other ImapParser) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Buf(self) values.Octets { cells.Read(self.cell, fn(data imapParserData) values.Octets { data.buf.Clone() }) }
+
+    fn SetBuf(self, value values.Octets) void { self.cell.Edit(fn(&data imapParserData) void capture(value) { data.buf = value.Clone() }) }
+
+    fn Pos(self) i32 { cells.Read(self.cell, fn(data imapParserData) i32 { data.pos }) }
+
+    fn SetPos(self, value i32) void { self.cell.Edit(fn(&data imapParserData) void capture(value) { data.pos = value }) }
+
+    fn AtEnd(self) bool {
+        self.SkipSpaces()
+        return self.Pos() >= self.Buf().Size() || i32.From(self.Buf().At(self.Pos())) == 13 || i32.From(self.Buf().At(self.Pos())) == 10
+    }
+
+    fn Position(self) i32 {
+        return self.Pos()
+    }
+
+    fn SkipSpaces(self) void {
+        while self.Pos() < self.Buf().Size() && i32.From(self.Buf().At(self.Pos())) == 32 {
+            self.SetPos(self.Pos() + 1)
+        }
+    }
+
+    fn Rest(self) String {
+        if self.Pos() >= self.Buf().Size() return ""
+        var end = self.Buf().Size()
+        while end > self.Pos() && (i32.From(self.Buf().At(end - 1)) == 10 || i32.From(self.Buf().At(end - 1)) == 13) {
+            end -= 1
+        }
+        const r = BytesToString(self.Buf().Slice(self.Pos(), end))
+        self.SetPos(self.Buf().Size())
+        return r
+    }
+
+    fn Next(self) Result<ImapValue, values.Fault> {
+        self.SkipSpaces()
+        if self.Pos() >= self.Buf().Size() return .Ok(NoImapValue())
+        const c = self.Buf().At(self.Pos())
+        if i32.From(c) == 13 || i32.From(c) == 10 return .Ok(NoImapValue())
+        if i32.From(c) == 40 {
+            self.SetPos(self.Pos() + 1)
+            const list = NewImapValue(ImapKind.List)
+            while true {
+                self.SkipSpaces()
+                if self.Pos() >= self.Buf().Size() {
+                    return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", "Unterminated list"))
+                }
+                if i32.From(self.Buf().At(self.Pos())) == 41 {
+                    self.SetPos(self.Pos() + 1)
+                    break
+                }
+                const got = self.Next() else fault { return .Err(fault) }
+                const v = got.Clone()
+                if v.IsNull() {
+                    return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", "Unterminated list"))
+                }
+                list.Items().Add(v.Clone())
+            }
+            return .Ok(list)
+        }
+        if i32.From(c) == 41 {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", "Unexpected )"))
+        }
+        if i32.From(c) == 34 {
+            self.SetPos(self.Pos() + 1)
+            const b = values.NewOctets(0)
+            while self.Pos() < self.Buf().Size() && i32.From(self.Buf().At(self.Pos())) != 34 {
+                if i32.From(self.Buf().At(self.Pos())) == 92 && self.Pos() + 1 < self.Buf().Size() {
+                    self.SetPos(self.Pos() + 1)
+                }
+                b.AddAll(values.OctetsOfInts([i32.From(self.Buf().At(self.Pos()))]))
+                self.SetPos(self.Pos() + 1)
+            }
+            if self.Pos() >= self.Buf().Size() {
+                return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", "Unterminated string"))
+            }
+            self.SetPos(self.Pos() + 1)
+            const v = NewImapValue(ImapKind.String)
+            v.SetData(b.Clone())
+            return .Ok(v)
+        }
+        if i32.From(c) == 123 || i32.From(c) == 126 && self.Pos() + 1 < self.Buf().Size() && i32.From(self.Buf().At(self.Pos() + 1)) == 123 {
+            if i32.From(c) == 126 {
+                self.SetPos(self.Pos() + 1)
+            }
+            var close = self.Pos()
+            while close < self.Buf().Size() && i32.From(self.Buf().At(close)) != 125 {
+                close += 1
+            }
+            if close >= self.Buf().Size() {
+                return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", "Bad literal"))
+            }
+            const num = values.Replaced(BytesToString(self.Buf().Slice(self.Pos() + 1, close)), "+", "")
+            var n i64 = 0
+            if !values.TryLong(num, &n) || n < 0 {
+                return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", "Bad literal size"))
+            }
+            self.SetPos(close + 1)
+            if self.Pos() < self.Buf().Size() && i32.From(self.Buf().At(self.Pos())) == 13 {
+                self.SetPos(self.Pos() + 1)
+            }
+            if self.Pos() < self.Buf().Size() && i32.From(self.Buf().At(self.Pos())) == 10 {
+                self.SetPos(self.Pos() + 1)
+            }
+            if i64.From(self.Pos()) + n > i64.From(self.Buf().Size()) {
+                return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", "Truncated literal"))
+            }
+            const v = NewImapValue(ImapKind.String)
+            v.SetData(self.Buf().Slice(self.Pos(), self.Pos() + values.IntOfI64(n)))
+            self.SetPos(self.Pos() + values.IntOfI64(n))
+            return .Ok(v)
+        }
+        const start = self.Pos()
+        var depth = 0
+        while self.Pos() < self.Buf().Size() {
+            const d = self.Buf().At(self.Pos())
+            if i32.From(d) == 91 {
+                depth += 1
+            } else {
+                if i32.From(d) == 93 && depth > 0 {
+                    depth -= 1
+                } else {
+                    if depth == 0 && (i32.From(d) == 32 || i32.From(d) == 40 || i32.From(d) == 41 || i32.From(d) == 13 || i32.From(d) == 10 || i32.From(d) == 123) break
+                }
+            }
+            self.SetPos(self.Pos() + 1)
+        }
+        const atom = BytesToString(self.Buf().Slice(start, self.Pos()))
+        if values.Up(atom) == "NIL" return .Ok(NewImapValue(ImapKind.Nil))
+        const v = NewImapValue(ImapKind.Atom)
+        v.SetText(strings.Copy(atom))
+        return .Ok(v)
+    }
+}
+
+fn NoImapParser() ImapParser { ImapParser { cell = cells.NullCell<imapParserData>() } }
+
+fn imapParserFields() imapParserData {
+
+    imapParserData {
+        buf = values.NoOctets()
+        pos = 0
+    }
+}
+
+fn freshImapParser() ImapParser {
+
+    ImapParser { cell = cells.NewCell(imapParserFields()) }
+}
+
+fn NewImapParser(buf values.Octets, start i32) ImapParser {
+    const made = freshImapParser()
+    made.SetBuf(buf.Copy())
+    made.SetPos(start)
+    made
+}
+
+struct imapResponseData {
+    tag String
+    status String
+    code String
+    text String
+    values cells.List<ImapValue>
+    raw values.Octets
+}
+
+struct ImapResponse implements cells.Handle<ImapResponse> {
+    cell cells.Cell<imapResponseData>
+
+    fn Clone(self) ImapResponse { ImapResponse { cell = self.cell.Clone() } }
+
+    fn Same(self, other ImapResponse) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Tag(self) String { cells.Read(self.cell, fn(data imapResponseData) String { strings.Copy(data.tag) }) }
+
+    fn SetTag(self, value String) void { self.cell.Edit(fn(&data imapResponseData) void capture(value) { data.tag = strings.Copy(value) }) }
+
+    fn Status(self) String { cells.Read(self.cell, fn(data imapResponseData) String { strings.Copy(data.status) }) }
+
+    fn SetStatus(self, value String) void { self.cell.Edit(fn(&data imapResponseData) void capture(value) { data.status = strings.Copy(value) }) }
+
+    fn Code(self) String { cells.Read(self.cell, fn(data imapResponseData) String { strings.Copy(data.code) }) }
+
+    fn SetCode(self, value String) void { self.cell.Edit(fn(&data imapResponseData) void capture(value) { data.code = strings.Copy(value) }) }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data imapResponseData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data imapResponseData) void capture(value) { data.text = strings.Copy(value) }) }
+
+    fn Values(self) cells.List<ImapValue> { cells.Read(self.cell, fn(data imapResponseData) cells.List<ImapValue> { data.values.Clone() }) }
+
+    fn SetValues(self, value cells.List<ImapValue>) void { self.cell.Edit(fn(&data imapResponseData) void capture(value) { data.values = value.Clone() }) }
+
+    fn Raw(self) values.Octets { cells.Read(self.cell, fn(data imapResponseData) values.Octets { data.raw.Clone() }) }
+
+    fn SetRaw(self, value values.Octets) void { self.cell.Edit(fn(&data imapResponseData) void capture(value) { data.raw = value.Clone() }) }
+
+    fn CodeWord(self) String {
+        const sp = cells.IndexOfChar(self.Code(), 32, 0)
+        return values.Up(self.Code() if sp < 0 else cells.Substring(self.Code(), 0, sp))
+    }
+
+    fn CodeArg(self) String {
+        const sp = cells.IndexOfChar(self.Code(), 32, 0)
+        return "" if sp < 0 else cells.Strip(cells.Substring(self.Code(), sp + 1, -1))
+    }
+
+    fn Word(self, i i32) String {
+        if i >= self.Values().Size() return ""
+        return values.Up(self.Values().At(i).Text()) if self.Values().At(i).Kind() == ImapKind.Atom else ""
+    }
+}
+
+fn NoImapResponse() ImapResponse { ImapResponse { cell = cells.NullCell<imapResponseData>() } }
+
+fn imapResponseFields() imapResponseData {
+
+    imapResponseData {
+        tag = ""
+        status = ""
+        code = ""
+        text = ""
+        values = cells.Handles<ImapValue>()
+        raw = values.NoOctets()
+    }
+}
+
+fn freshImapResponse() ImapResponse {
+
+    ImapResponse { cell = cells.NewCell(imapResponseFields()) }
+}
+
+fn NewImapResponse() ImapResponse {
+    const made = freshImapResponse()
+    made
+}
+
+fn ImapResponseParse(raw values.Octets) Result<ImapResponse, values.Fault> {
+    const r = NewImapResponse()
+    r.SetRaw(raw.Copy())
+    const p = NewImapParser(raw, 0)
+    const got = p.Next() else fault { return .Err(fault) }
+    const tag = got.Clone()
+    if tag.IsNull() {
+        return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", "Empty response"))
+    }
+    r.SetTag(tag.Text())
+    if r.Tag() == "+" {
+        r.SetText(p.Rest())
+        return .Ok(r)
+    }
+    const got2 = p.Next() else fault { return .Err(fault) }
+    const first = got2.Clone()
+    if first.IsNull() return .Ok(r)
+    const word = values.Up(first.Text())
+    if word == "OK" || word == "NO" || word == "BAD" || word == "BYE" || word == "PREAUTH" {
+        r.SetStatus(strings.Copy(word))
+        var rest = cells.Strip(p.Rest())
+        if strings.StartsWith(rest, "[") {
+            const close = cells.IndexOfChar(rest, 93, 0)
+            if close > 0 {
+                r.SetCode(cells.Substring(rest, 1, close - 1))
+                rest = cells.Strip(cells.Substring(rest, close + 1, -1))
+            }
+        }
+        r.SetText(strings.Copy(rest))
+        return .Ok(r)
+    }
+    r.Values().Add(first.Clone())
+    if word == "CAPABILITY" || word == "ENABLED" {
+        for s in cells.Split(p.Rest(), " ", 0).Items() {
+            if cells.Strip(s) == "" continue
+            const v = NewImapValue(ImapKind.Atom)
+            v.SetText(cells.Strip(s))
+            r.Values().Add(v.Clone())
+        }
+        return .Ok(r)
+    }
+    while !p.AtEnd() {
+        const got3 = p.Next() else fault { return .Err(fault) }
+        const v = got3.Clone()
+        if v.IsNull() break
+        r.Values().Add(v.Clone())
+    }
+    return .Ok(r)
+}
+
+struct fetchItemData {
+    seq i64
+    uid i64
+    flags cells.List<String>
+    hasFlags bool
+    size i64
+    modseq i64
+    internaldate String
+    header values.Octets
+    body values.Octets
+}
+
+struct FetchItem implements cells.Handle<FetchItem> {
+    cell cells.Cell<fetchItemData>
+
+    fn Clone(self) FetchItem { FetchItem { cell = self.cell.Clone() } }
+
+    fn Same(self, other FetchItem) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Seq(self) i64 { cells.Read(self.cell, fn(data fetchItemData) i64 { data.seq }) }
+
+    fn SetSeq(self, value i64) void { self.cell.Edit(fn(&data fetchItemData) void capture(value) { data.seq = value }) }
+
+    fn Uid(self) i64 { cells.Read(self.cell, fn(data fetchItemData) i64 { data.uid }) }
+
+    fn SetUid(self, value i64) void { self.cell.Edit(fn(&data fetchItemData) void capture(value) { data.uid = value }) }
+
+    fn Flags(self) cells.List<String> { cells.Read(self.cell, fn(data fetchItemData) cells.List<String> { data.flags.Clone() }) }
+
+    fn SetFlags(self, value cells.List<String>) void { self.cell.Edit(fn(&data fetchItemData) void capture(value) { data.flags = value.Clone() }) }
+
+    fn HasFlags(self) bool { cells.Read(self.cell, fn(data fetchItemData) bool { data.hasFlags }) }
+
+    fn SetHasFlags(self, value bool) void { self.cell.Edit(fn(&data fetchItemData) void capture(value) { data.hasFlags = value }) }
+
+    fn Size(self) i64 { cells.Read(self.cell, fn(data fetchItemData) i64 { data.size }) }
+
+    fn SetSize(self, value i64) void { self.cell.Edit(fn(&data fetchItemData) void capture(value) { data.size = value }) }
+
+    fn Modseq(self) i64 { cells.Read(self.cell, fn(data fetchItemData) i64 { data.modseq }) }
+
+    fn SetModseq(self, value i64) void { self.cell.Edit(fn(&data fetchItemData) void capture(value) { data.modseq = value }) }
+
+    fn Internaldate(self) String { cells.Read(self.cell, fn(data fetchItemData) String { strings.Copy(data.internaldate) }) }
+
+    fn SetInternaldate(self, value String) void { self.cell.Edit(fn(&data fetchItemData) void capture(value) { data.internaldate = strings.Copy(value) }) }
+
+    fn Header(self) values.Octets { cells.Read(self.cell, fn(data fetchItemData) values.Octets { data.header.Clone() }) }
+
+    fn SetHeader(self, value values.Octets) void { self.cell.Edit(fn(&data fetchItemData) void capture(value) { data.header = value.Clone() }) }
+
+    fn Body(self) values.Octets { cells.Read(self.cell, fn(data fetchItemData) values.Octets { data.body.Clone() }) }
+
+    fn SetBody(self, value values.Octets) void { self.cell.Edit(fn(&data fetchItemData) void capture(value) { data.body = value.Clone() }) }
+
+    fn Has(self, flag String) bool {
+        for s in self.Flags().Items() {
+            if values.Down(s) == values.Down(flag) return true
+        }
+        return false
+    }
+}
+
+fn NoFetchItem() FetchItem { FetchItem { cell = cells.NullCell<fetchItemData>() } }
+
+fn fetchItemFields() fetchItemData {
+
+    fetchItemData {
+        seq = 0
+        uid = 0
+        flags = cells.Texts()
+        hasFlags = false
+        size = 0
+        modseq = 0
+        internaldate = ""
+        header = values.NoOctets()
+        body = values.NoOctets()
+    }
+}
+
+fn freshFetchItem() FetchItem {
+
+    FetchItem { cell = cells.NewCell(fetchItemFields()) }
+}
+
+fn NewFetchItem() FetchItem {
+    const made = freshFetchItem()
+    made
+}
+
+fn FetchItemFrom(r ImapResponse) FetchItem {
+    if r.Tag() != "*" || r.Values().Size() < 3 || r.Word(1) != "FETCH" || !r.Values().At(2).IsList() return NoFetchItem()
+    const f = NewFetchItem()
+    f.SetSeq(r.Values().At(0).Number())
+    const items = r.Values().At(2).Items()
+    var i = 0
+    while i + 1 < items.Size() {
+        const key = values.Up(items.At(i).Text())
+        const val = items.At(i + 1)
+        if key == "UID" {
+            f.SetUid(val.Number())
+        } else {
+            if key == "FLAGS" {
+                f.SetHasFlags(true)
+                for fl in val.Items().Items() {
+                    f.Flags().Add(fl.Text())
+                }
+            } else {
+                if key == "RFC822.SIZE" {
+                    f.SetSize(val.Number())
+                } else {
+                    if key == "MODSEQ" {
+                        if val.Items().Size() > 0 {
+                            f.SetModseq(val.Items().At(0).Number())
+                        }
+                    } else {
+                        if key == "INTERNALDATE" {
+                            f.SetInternaldate(val.Str())
+                        } else {
+                            if strings.StartsWith(key, "BODY[HEADER") || key == "RFC822.HEADER" {
+                                f.SetHeader(values.NewOctets(0) if val.Kind() == ImapKind.Nil else val.Bytes())
+                            } else {
+                                if strings.StartsWith(key, "BODY[]") || key == "RFC822" || strings.StartsWith(key, "BINARY[]") {
+                                    f.SetBody(values.NewOctets(0) if val.Kind() == ImapKind.Nil else val.Bytes())
+                                } else {
+                                    if strings.StartsWith(key, "BODY[") && strings.EndsWith(key, "]") {
+                                        f.SetBody(val.Bytes())
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        i += 2
+    }
+    return f
+}
+
+struct mailboxInfoData {
+    name String
+    delimiter String
+    attributes cells.List<String>
+}
+
+struct MailboxInfo implements cells.Handle<MailboxInfo> {
+    cell cells.Cell<mailboxInfoData>
+
+    fn Clone(self) MailboxInfo { MailboxInfo { cell = self.cell.Clone() } }
+
+    fn Same(self, other MailboxInfo) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data mailboxInfoData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data mailboxInfoData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Delimiter(self) String { cells.Read(self.cell, fn(data mailboxInfoData) String { strings.Copy(data.delimiter) }) }
+
+    fn SetDelimiter(self, value String) void { self.cell.Edit(fn(&data mailboxInfoData) void capture(value) { data.delimiter = strings.Copy(value) }) }
+
+    fn Attributes(self) cells.List<String> { cells.Read(self.cell, fn(data mailboxInfoData) cells.List<String> { data.attributes.Clone() }) }
+
+    fn SetAttributes(self, value cells.List<String>) void { self.cell.Edit(fn(&data mailboxInfoData) void capture(value) { data.attributes = value.Clone() }) }
+
+    fn Has(self, attr String) bool {
+        for a in self.Attributes().Items() {
+            if values.Down(a) == values.Down(attr) return true
+        }
+        return false
+    }
+}
+
+fn NoMailboxInfo() MailboxInfo { MailboxInfo { cell = cells.NullCell<mailboxInfoData>() } }
+
+fn mailboxInfoFields() mailboxInfoData {
+
+    mailboxInfoData {
+        name = ""
+        delimiter = "/"
+        attributes = cells.Texts()
+    }
+}
+
+fn freshMailboxInfo() MailboxInfo {
+
+    MailboxInfo { cell = cells.NewCell(mailboxInfoFields()) }
+}
+
+fn NewMailboxInfo() MailboxInfo {
+    const made = freshMailboxInfo()
+    made
+}
+
+struct selectInfoData {
+    exists i64
+    uidvalidity i64
+    uidnext i64
+    highestmodseq i64
+    readOnly bool
+}
+
+struct SelectInfo implements cells.Handle<SelectInfo> {
+    cell cells.Cell<selectInfoData>
+
+    fn Clone(self) SelectInfo { SelectInfo { cell = self.cell.Clone() } }
+
+    fn Same(self, other SelectInfo) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Exists(self) i64 { cells.Read(self.cell, fn(data selectInfoData) i64 { data.exists }) }
+
+    fn SetExists(self, value i64) void { self.cell.Edit(fn(&data selectInfoData) void capture(value) { data.exists = value }) }
+
+    fn Uidvalidity(self) i64 { cells.Read(self.cell, fn(data selectInfoData) i64 { data.uidvalidity }) }
+
+    fn SetUidvalidity(self, value i64) void { self.cell.Edit(fn(&data selectInfoData) void capture(value) { data.uidvalidity = value }) }
+
+    fn Uidnext(self) i64 { cells.Read(self.cell, fn(data selectInfoData) i64 { data.uidnext }) }
+
+    fn SetUidnext(self, value i64) void { self.cell.Edit(fn(&data selectInfoData) void capture(value) { data.uidnext = value }) }
+
+    fn Highestmodseq(self) i64 { cells.Read(self.cell, fn(data selectInfoData) i64 { data.highestmodseq }) }
+
+    fn SetHighestmodseq(self, value i64) void { self.cell.Edit(fn(&data selectInfoData) void capture(value) { data.highestmodseq = value }) }
+
+    fn ReadOnly(self) bool { cells.Read(self.cell, fn(data selectInfoData) bool { data.readOnly }) }
+
+    fn SetReadOnly(self, value bool) void { self.cell.Edit(fn(&data selectInfoData) void capture(value) { data.readOnly = value }) }
+}
+
+fn NoSelectInfo() SelectInfo { SelectInfo { cell = cells.NullCell<selectInfoData>() } }
+
+fn selectInfoFields() selectInfoData {
+
+    selectInfoData {
+        exists = 0
+        uidvalidity = 0
+        uidnext = 0
+        highestmodseq = 0
+        readOnly = false
+    }
+}
+
+fn freshSelectInfo() SelectInfo {
+
+    SelectInfo { cell = cells.NewCell(selectInfoFields()) }
+}
+
+fn NewSelectInfo() SelectInfo {
+    const made = freshSelectInfo()
+    made
+}
+
+struct certificateTrustData {
+    host String
+    fingerprint String
+    problem String
+}
+
+struct CertificateTrust implements cells.Handle<CertificateTrust> {
+    cell cells.Cell<certificateTrustData>
+
+    fn Clone(self) CertificateTrust { CertificateTrust { cell = self.cell.Clone() } }
+
+    fn Same(self, other CertificateTrust) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Host(self) String { cells.Read(self.cell, fn(data certificateTrustData) String { strings.Copy(data.host) }) }
+
+    fn SetHost(self, value String) void { self.cell.Edit(fn(&data certificateTrustData) void capture(value) { data.host = strings.Copy(value) }) }
+
+    fn Fingerprint(self) String { cells.Read(self.cell, fn(data certificateTrustData) String { strings.Copy(data.fingerprint) }) }
+
+    fn SetFingerprint(self, value String) void { self.cell.Edit(fn(&data certificateTrustData) void capture(value) { data.fingerprint = strings.Copy(value) }) }
+
+    fn Problem(self) String { cells.Read(self.cell, fn(data certificateTrustData) String { strings.Copy(data.problem) }) }
+
+    fn SetProblem(self, value String) void { self.cell.Edit(fn(&data certificateTrustData) void capture(value) { data.problem = strings.Copy(value) }) }
+}
+
+fn NoCertificateTrust() CertificateTrust { CertificateTrust { cell = cells.NullCell<certificateTrustData>() } }
+
+fn certificateTrustFields() certificateTrustData {
+
+    certificateTrustData {
+        host = ""
+        fingerprint = ""
+        problem = ""
+    }
+}
+
+fn freshCertificateTrust() CertificateTrust {
+
+    CertificateTrust { cell = cells.NewCell(certificateTrustFields()) }
+}
+
+fn NewCertificateTrust(host String, fingerprint String, problem String) CertificateTrust {
+    const made = freshCertificateTrust()
+    made.SetHost(strings.Copy(host))
+    made.SetFingerprint(strings.Copy(fingerprint))
+    made.SetProblem(strings.Copy(problem))
+    made
+}
+
+struct waiterData {
+    cb SourceFunc
+}
+
+struct Waiter implements cells.Handle<Waiter> {
+    cell cells.Cell<waiterData>
+
+    fn Clone(self) Waiter { Waiter { cell = self.cell.Clone() } }
+
+    fn Same(self, other Waiter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Cb(self) SourceFunc { cells.Read(self.cell, fn(data waiterData) SourceFunc { data.cb.Clone() }) }
+
+    fn SetCb(self, value SourceFunc) void { self.cell.Edit(fn(&data waiterData) void capture(value) { data.cb = value.Clone() }) }
+}
+
+fn NoWaiter() Waiter { Waiter { cell = cells.NullCell<waiterData>() } }
+
+fn waiterFields() waiterData {
+
+    waiterData {
+        cb = NoSourceFunc()
+    }
+}
+
+fn freshWaiter() Waiter {
+
+    Waiter { cell = cells.NewCell(waiterFields()) }
+}
+
+fn NewWaiter(cb SourceFunc) Waiter {
+    const made = freshWaiter()
+    made.SetCb(cb.Clone())
+    made
+}
+
+struct imapClientData {
+    capabilities cells.Set<String>
+    tlsFailure CertificateTrust
+    selected String
+    debug bool
+    socketConn streams.IOStream
+    stream streams.IOStream
+    input streams.InputStream
+    output streams.OutputStream
+    tagCounter i32
+    busy bool
+    waiters cells.List<Waiter>
+    cancel streams.Cancellable
+    connected bool
+    untaggedEvent cells.Signal<ImapResponse>
+    closedEvent cells.Signal<bool>
+}
+
+struct ImapClient implements cells.Handle<ImapClient> {
+    cell cells.Cell<imapClientData>
+
+    fn Clone(self) ImapClient { ImapClient { cell = self.cell.Clone() } }
+
+    fn Same(self, other ImapClient) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Capabilities(self) cells.Set<String> { cells.Read(self.cell, fn(data imapClientData) cells.Set<String> { data.capabilities.Clone() }) }
+
+    fn SetCapabilities(self, value cells.Set<String>) void { self.cell.Edit(fn(&data imapClientData) void capture(value) { data.capabilities = value.Clone() }) }
+
+    fn TlsFailure(self) CertificateTrust { cells.Read(self.cell, fn(data imapClientData) CertificateTrust { data.tlsFailure.Clone() }) }
+
+    fn SetTlsFailure(self, value CertificateTrust) void { self.cell.Edit(fn(&data imapClientData) void capture(value) { data.tlsFailure = value.Clone() }) }
+
+    fn Selected(self) String { cells.Read(self.cell, fn(data imapClientData) String { strings.Copy(data.selected) }) }
+
+    fn SetSelected(self, value String) void { self.cell.Edit(fn(&data imapClientData) void capture(value) { data.selected = strings.Copy(value) }) }
+
+    fn Debug(self) bool { cells.Read(self.cell, fn(data imapClientData) bool { data.debug }) }
+
+    fn SetDebug(self, value bool) void { self.cell.Edit(fn(&data imapClientData) void capture(value) { data.debug = value }) }
+
+    fn SocketConn(self) streams.IOStream { cells.Read(self.cell, fn(data imapClientData) streams.IOStream { data.socketConn.Clone() }) }
+
+    fn SetSocketConn(self, value streams.IOStream) void { self.cell.Edit(fn(&data imapClientData) void capture(value) { data.socketConn = value.Clone() }) }
+
+    fn Stream(self) streams.IOStream { cells.Read(self.cell, fn(data imapClientData) streams.IOStream { data.stream.Clone() }) }
+
+    fn SetStream(self, value streams.IOStream) void { self.cell.Edit(fn(&data imapClientData) void capture(value) { data.stream = value.Clone() }) }
+
+    fn Input(self) streams.InputStream { cells.Read(self.cell, fn(data imapClientData) streams.InputStream { data.input.Clone() }) }
+
+    fn SetInput(self, value streams.InputStream) void { self.cell.Edit(fn(&data imapClientData) void capture(value) { data.input = value.Clone() }) }
+
+    fn Output(self) streams.OutputStream { cells.Read(self.cell, fn(data imapClientData) streams.OutputStream { data.output.Clone() }) }
+
+    fn SetOutput(self, value streams.OutputStream) void { self.cell.Edit(fn(&data imapClientData) void capture(value) { data.output = value.Clone() }) }
+
+    fn TagCounter(self) i32 { cells.Read(self.cell, fn(data imapClientData) i32 { data.tagCounter }) }
+
+    fn SetTagCounter(self, value i32) void { self.cell.Edit(fn(&data imapClientData) void capture(value) { data.tagCounter = value }) }
+
+    fn Busy(self) bool { cells.Read(self.cell, fn(data imapClientData) bool { data.busy }) }
+
+    fn SetBusy(self, value bool) void { self.cell.Edit(fn(&data imapClientData) void capture(value) { data.busy = value }) }
+
+    fn Waiters(self) cells.List<Waiter> { cells.Read(self.cell, fn(data imapClientData) cells.List<Waiter> { data.waiters.Clone() }) }
+
+    fn SetWaiters(self, value cells.List<Waiter>) void { self.cell.Edit(fn(&data imapClientData) void capture(value) { data.waiters = value.Clone() }) }
+
+    fn Cancel(self) streams.Cancellable { cells.Read(self.cell, fn(data imapClientData) streams.Cancellable { data.cancel.Clone() }) }
+
+    fn SetCancel(self, value streams.Cancellable) void { self.cell.Edit(fn(&data imapClientData) void capture(value) { data.cancel = value.Clone() }) }
+
+    fn Connected(self) bool { cells.Read(self.cell, fn(data imapClientData) bool { data.connected }) }
+
+    fn SetConnected(self, value bool) void { self.cell.Edit(fn(&data imapClientData) void capture(value) { data.connected = value }) }
+
+    fn OnUntagged(self, $handler fn(ImapResponse) void) u64 { cells.Read(self.cell, fn(data imapClientData) cells.Signal<ImapResponse> { data.untaggedEvent.Clone() }).Connect($handler) }
+
+    fn EmitUntagged(self, r ImapResponse) void { cells.Read(self.cell, fn(data imapClientData) cells.Signal<ImapResponse> { data.untaggedEvent.Clone() }).Emit(r) }
+
+    fn ForgetUntagged(self, id u64) void { cells.Read(self.cell, fn(data imapClientData) cells.Signal<ImapResponse> { data.untaggedEvent.Clone() }).Disconnect(id) }
+
+    fn OnClosed(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data imapClientData) cells.Signal<bool> { data.closedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitClosed(self) void { cells.Read(self.cell, fn(data imapClientData) cells.Signal<bool> { data.closedEvent.Clone() }).Emit(true) }
+
+    fn ForgetClosed(self, id u64) void { cells.Read(self.cell, fn(data imapClientData) cells.Signal<bool> { data.closedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data imapClientData) cells.Signal<ImapResponse> { data.untaggedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data imapClientData) cells.Signal<bool> { data.closedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn HasCap(self, cap String) bool {
+        return self.Capabilities().Has(values.Up(cap))
+    }
+
+    fn Acquire(self) void {
+        while self.Busy() {
+            const waiting = fibers.Current()
+            const resume = NewSourceFunc(fn() bool capture($waiting) {
+                waiting.Resume()
+                false
+            })
+            self.Waiters().Add(NewWaiter(resume))
+            fibers.Pause()
+        }
+        self.SetBusy(true)
+    }
+
+    fn Release(self) void {
+        self.SetBusy(false)
+        const w = self.Waiters().RemoveAt(0)
+        if !w.IsNull() {
+            const hook = w.Cb()
+            discard sit.AddIdle(200, fn() bool capture($hook) { hook.Call() })
+        }
+    }
+
+    fn Open(self, host String, port u16, security Security, trustedFingerprint String, timeoutValue i32) Result<bool, values.Fault> {
+        var client = streams.NewSocketClient()
+        client.Timeout = values.UintOfI32(timeoutValue)
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = client.ConnectToHost(host, port, self.Cancel()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            self.SetSocketConn(got.Clone())
+            break
+        }
+        match failure {
+            Some(e): {
+                return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.OFFLINE", i18n.Fill2(i18n.TrIn("singularity-lettere", "Can't reach %s: %s"), host, e.Message)))
+            }
+            None: {}
+        }
+        self.SetStream(self.SocketConn())
+        if security == Security.Tls {
+            const outcome = NewOutcome()
+            var failure2 Option<values.Fault> = .None
+            while true {
+                const got = Wrap(self.SocketConn(), host, port, trustedFingerprint, outcome, self.Cancel()) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                self.SetStream(got.Clone())
+                break
+            }
+            match failure2 {
+                Some(e): {
+                    self.SetTlsFailure(outcome.Failure())
+                    return .Err(e.Clone())
+                }
+                None: {}
+            }
+        }
+        self.SetStreams()
+        const got = self.ReadResponse() else fault { return .Err(fault) }
+        const greeting = got.Clone()
+        if greeting.Status() == "BYE" {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.SERVER", greeting.Text()))
+        }
+        if greeting.CodeWord() == "CAPABILITY" {
+            self.ParseCaps(greeting.CodeArg())
+        }
+        if security == Security.Starttls {
+            if self.Capabilities().Size() == 0 {
+                const done = self.LoadCapabilities() else fault { return .Err(fault) }
+                discard done
+            }
+            if !self.HasCap("STARTTLS") {
+                return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.TLS", i18n.Fill1(i18n.TrIn("singularity-lettere", "%s does not offer STARTTLS"), host)))
+            }
+            const got2 = self.Run("STARTTLS", streams.NoCancellable(), false) else fault { return .Err(fault) }
+            const outcome = NewOutcome()
+            var failure2 Option<values.Fault> = .None
+            while true {
+                const got3 = Wrap(self.SocketConn(), host, port, trustedFingerprint, outcome, self.Cancel()) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                self.SetStream(got3.Clone())
+                break
+            }
+            match failure2 {
+                Some(e): {
+                    self.SetTlsFailure(outcome.Failure())
+                    return .Err(e.Clone())
+                }
+                None: {}
+            }
+            self.SetStreams()
+            self.Capabilities().Clear()
+        }
+        self.SetConnected(true)
+        if self.Capabilities().Size() == 0 {
+            const done = self.LoadCapabilities() else fault { return .Err(fault) }
+            discard done
+        }
+        .Ok(true)
+    }
+
+    fn SetStreams(self) void {
+        if !self.Input().IsNull() {
+            discard self.Input().IsNull()
+        }
+        self.SetInput(self.Stream().Input().Clone())
+        self.Input().SetNewlineType(streams.Newline.Any)
+        self.SetOutput(self.Stream().Output())
+    }
+
+    fn SetIdleTimeout(self, seconds u32) void {
+        if !self.SocketConn().IsNull() {
+            self.SocketConn().SetTimeout(seconds)
+        }
+    }
+
+    fn ParseCaps(self, text String) void {
+        self.Capabilities().Clear()
+        for c in cells.Split(text, " ", 0).Items() {
+            if cells.Strip(c) != "" {
+                discard self.Capabilities().Add(values.Up(cells.Strip(c)))
+            }
+        }
+    }
+
+    fn LoadCapabilities(self) Result<bool, values.Fault> {
+        const got = self.Run("CAPABILITY", streams.NoCancellable(), false) else fault { return .Err(fault) }
+        const res = got.Clone()
+        for r in res.Items() {
+            if r.Tag() == "*" && r.Word(0) == "CAPABILITY" {
+                self.Capabilities().Clear()
+                for i in range(1, r.Values().Size(), 1) {
+                    discard self.Capabilities().Add(values.Up(r.Values().At(i).Text()))
+                }
+            }
+        }
+        .Ok(true)
+    }
+
+    fn Login(self, user String, password String) Result<bool, values.Fault> {
+        var res = cells.NullList<ImapResponse>()
+        var failure Option<values.Fault> = .None
+        while true {
+            if self.HasCap("AUTH=PLAIN") {
+                const token = ImapClientSaslPlain(user, password)
+                if self.HasCap("SASL-IR") {
+                    const got = self.Run("AUTHENTICATE PLAIN " + token, streams.NoCancellable(), true) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    res = got.Clone()
+                } else {
+                    const got = self.RunContinued("AUTHENTICATE PLAIN", token) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    res = got.Clone()
+                }
+            } else {
+                if self.HasCap("LOGINDISABLED") {
+                    failure = .Some(values.NewFault("Singularity.Apps.Lettere.MailError.AUTH", i18n.TrIn("singularity-lettere", "The server does not accept passwords on this connection")))
+                    break
+                }
+                const got = self.RunLogin(user, password) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                res = got.Clone()
+            }
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Lettere.MailError") {
+                    const e = raised.Clone()
+                    return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.AUTH", e.Message))
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        const done = self.SignedIn(res) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn SignedIn(self, res cells.List<ImapResponse>) Result<bool, values.Fault> {
+        for r in res.Items() {
+            if r.Status() == "OK" && r.CodeWord() == "CAPABILITY" {
+                self.ParseCaps(r.CodeArg())
+            }
+        }
+        if !self.HasCap("IMAP4REV1") && !self.HasCap("IMAP4REV2") {
+            const done = self.LoadCapabilities() else fault { return .Err(fault) }
+            discard done
+        }
+        .Ok(true)
+    }
+
+    fn LoginXoauth2(self, response String) Result<bool, values.Fault> {
+        const list = cells.Handles<ImapResponse>()
+        self.Acquire()
+        var left Option<values.Fault> = .None
+        while true {
+            const tag = self.NextTag()
+            const initial = self.HasCap("SASL-IR")
+            if self.Debug() {
+                values.PrintError("C: " + tag + " AUTHENTICATE XOAUTH2 [hidden]\n")
+            }
+            const done = self.WriteAll(values.OctetsOfText(tag + " AUTHENTICATE XOAUTH2" + (" " + response if initial else "") + "\r\n")) else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done
+            var sent = initial
+            while true {
+                const got = self.ReadResponse() else fault {
+                    left = .Some(fault)
+                    break
+                }
+                const r = got.Clone()
+                if r.Tag() == "+" {
+                    const done2 = self.WriteAll(values.OctetsOfText(("" if sent else strings.Copy(response)) + "\r\n")) else fault {
+                        left = .Some(fault)
+                        break
+                    }
+                    discard done2
+                    sent = true
+                    continue
+                }
+                list.Add(r.Clone())
+                if r.Tag() == "*" {
+                    self.EmitUntagged(r)
+                    continue
+                }
+                if r.Tag() == tag {
+                    if r.Status() != "OK" {
+                        left = .Some(values.NewFault("Singularity.Apps.Lettere.MailError.AUTH", r.Text() if r.Text() != "" else r.Status()))
+                        break
+                    }
+                    break
+                }
+            }
+            if !left.IsNone() break
+            break
+        }
+        self.Release()
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        const done = self.SignedIn(list) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn RunLogin(self, user String, password String) Result<cells.List<ImapResponse>, values.Fault> {
+        const literal = ImapClientNeedsLiteral(user) || ImapClientNeedsLiteral(password)
+        if !literal {
+            const got = self.Run("LOGIN " + ImapClientQuote(user) + " " + ImapClientQuote(password), streams.NoCancellable(), true) else fault { return .Err(fault) }
+            return .Ok(got.Clone())
+        }
+        const lits = octetsList()
+        lits.Add(values.OctetsOfText(user))
+        lits.Add(values.OctetsOfText(password))
+        const got = self.RunParts("LOGIN ", lits, true) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn WriteAll(self, data values.Octets) Result<bool, values.Fault> {
+        var written u64 = 0
+        var count i64 = 0
+        const got = self.Output().WriteAll(data, &count, self.Cancel()) else fault { return .Err(fault) }
+        written = values.UlongOfI64(count)
+        const got2 = self.Output().Flush(self.Cancel()) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn NextTag(self) String {
+        self.SetTagCounter(self.TagCounter() + 1)
+        return "L" + values.PadZero(format.I32(self.TagCounter()), 4)
+    }
+
+    fn ReadRaw(self) Result<values.Octets, values.Fault> {
+        const buf = values.NewOctets(0)
+        while true {
+            var len u64 = 0
+            const got = self.Input().ReadLine(self.Cancel()) else fault { return .Err(fault) }
+            const line = cells.CopyOption(got)
+            if line.IsNone() {
+                self.SetConnected(false)
+                self.EmitClosed()
+                return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.CLOSED", i18n.TrIn("singularity-lettere", "The server closed the connection")))
+            }
+            const lb = values.OctetsOfText(cells.OrEmpty(line))
+            lb.Resize(values.IntOfU64(len))
+            buf.AddAll(lb)
+            buf.AddAll(values.OctetsOfText("\r\n"))
+            const lit = ImapClientLiteralSize(cells.OrEmpty(line), len)
+            if lit < 0 break
+            if lit > 0 {
+                const chunk = values.NewOctets(values.IntOfI64(lit))
+                var got2 u64 = 0
+                var count i64 = 0
+                const got3 = self.Input().ReadAll(chunk, &count, self.Cancel()) else fault { return .Err(fault) }
+                got2 = values.UlongOfI64(count)
+                if got2 < values.UlongOfI64(lit) {
+                    self.SetConnected(false)
+                    return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.CLOSED", i18n.TrIn("singularity-lettere", "The server closed the connection")))
+                }
+                buf.AddAll(chunk)
+            }
+        }
+        if self.Debug() {
+            values.PrintError("S: " + cells.Substring(BytesToString(buf), 0, numeric.MinInt(400, buf.Size())))
+        }
+        return .Ok(buf.Clone())
+    }
+
+    fn ReadResponse(self) Result<ImapResponse, values.Fault> {
+        const got = self.ReadRaw() else fault { return .Err(fault) }
+        const raw = got.Clone()
+        const got2 = ImapResponseParse(raw) else fault { return .Err(fault) }
+        return .Ok(got2.Clone())
+    }
+
+    fn Run(self, command String, c streams.Cancellable, secret bool) Result<cells.List<ImapResponse>, values.Fault> {
+        self.Acquire()
+        var left Option<values.Fault> = .None
+        while true {
+            const tag = self.NextTag()
+            if self.Debug() {
+                values.PrintError("C: " + tag + " " + ("[hidden]" if secret else strings.Copy(command)) + "\n")
+            }
+            const done = self.WriteAll(values.OctetsOfText(tag + " " + command + "\r\n")) else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done
+            const got = self.Collect(tag) else fault {
+                left = .Some(fault)
+                break
+            }
+            const result = got.Clone()
+            self.Release()
+            return .Ok(result)
+        }
+        self.Release()
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn Collect(self, tag String) Result<cells.List<ImapResponse>, values.Fault> {
+        const list = cells.Handles<ImapResponse>()
+        while true {
+            const got = self.ReadResponse() else fault { return .Err(fault) }
+            const r = got.Clone()
+            list.Add(r.Clone())
+            if r.Tag() == "*" {
+                if r.Status() == "BYE" {
+                    self.SetConnected(false)
+                }
+                self.EmitUntagged(r)
+                continue
+            }
+            if r.Tag() == tag {
+                if r.Status() != "OK" {
+                    return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.SERVER", r.Text() if r.Text() != "" else r.Status()))
+                }
+                return .Ok(list)
+            }
+        }
+        panic("not reached")
+    }
+
+    fn RunContinued(self, command String, response String) Result<cells.List<ImapResponse>, values.Fault> {
+        self.Acquire()
+        var left Option<values.Fault> = .None
+        while true {
+            const tag = self.NextTag()
+            const done = self.WriteAll(values.OctetsOfText(tag + " " + command + "\r\n")) else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done
+            const got = self.ReadResponse() else fault {
+                left = .Some(fault)
+                break
+            }
+            const r = got.Clone()
+            if r.Tag() == tag {
+                if r.Status() != "OK" {
+                    left = .Some(values.NewFault("Singularity.Apps.Lettere.MailError.SERVER", r.Text()))
+                    break
+                }
+                const l = cells.Handles<ImapResponse>()
+                l.Add(r.Clone())
+                const result = l.Clone()
+                self.Release()
+                return .Ok(result)
+            }
+            if r.Tag() != "+" {
+                left = .Some(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", "Expected continuation"))
+                break
+            }
+            const done2 = self.WriteAll(values.OctetsOfText(response + "\r\n")) else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done2
+            const got2 = self.Collect(tag) else fault {
+                left = .Some(fault)
+                break
+            }
+            const result = got2.Clone()
+            self.Release()
+            return .Ok(result)
+        }
+        self.Release()
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn RunParts(self, prefix String, literals cells.List<values.Octets>, secret bool) Result<cells.List<ImapResponse>, values.Fault> {
+        self.Acquire()
+        var left Option<values.Fault> = .None
+        while true {
+            const tag = self.NextTag()
+            const plus = self.HasCap("LITERAL+")
+            const head = cells.NewWriterWith(tag + " " + prefix)
+            for i in range(0, literals.Size(), 1) {
+                if i > 0 {
+                    head.Append(" ")
+                }
+                head.Append("{" + format.I32(literals.At(i).Size()) + ("+" if plus else "") + "}\r\n")
+                const done = self.WriteAll(values.OctetsOfText(head.Text())) else fault {
+                    left = .Some(fault)
+                    break
+                }
+                discard done
+                head.Truncate(0)
+                if !plus {
+                    const got = self.ReadResponse() else fault {
+                        left = .Some(fault)
+                        break
+                    }
+                    const r = got.Clone()
+                    if r.Tag() == tag {
+                        left = .Some(values.NewFault("Singularity.Apps.Lettere.MailError.SERVER", r.Text()))
+                        break
+                    }
+                    if r.Tag() != "+" {
+                        left = .Some(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", "Expected continuation"))
+                        break
+                    }
+                }
+                const done2 = self.WriteAll(literals.At(i)) else fault {
+                    left = .Some(fault)
+                    break
+                }
+                discard done2
+            }
+            if !left.IsNone() break
+            const done = self.WriteAll(values.OctetsOfText("\r\n")) else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done
+            const got = self.Collect(tag) else fault {
+                left = .Some(fault)
+                break
+            }
+            const result = got.Clone()
+            self.Release()
+            return .Ok(result)
+        }
+        self.Release()
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn EnableCondstore(self) void {
+        if !self.HasCap("CONDSTORE") return
+        if self.HasCap("ENABLE") {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = self.Run("ENABLE CONDSTORE", streams.NoCancellable(), false) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                break
+            }
+        }
+    }
+
+    fn List(self) Result<cells.List<MailboxInfo>, values.Fault> {
+        const cmd = "LIST \"\" \"*\" RETURN (SPECIAL-USE)" if self.HasCap("SPECIAL-USE") else "LIST \"\" \"*\""
+        var res = cells.NullList<ImapResponse>()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Run(cmd, streams.NoCancellable(), false) else fault {
+                failure = .Some(fault)
+                break
+            }
+            res = got.Clone()
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Lettere.MailError") {
+                    const e = raised.Clone()
+                    const got = self.Run("LIST \"\" \"*\"", streams.NoCancellable(), false) else fault { return .Err(fault) }
+                    res = got.Clone()
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        const list = cells.Handles<MailboxInfo>()
+        for r in res.Items() {
+            if r.Tag() != "*" || r.Word(0) != "LIST" || r.Values().Size() < 4 continue
+            const info = NewMailboxInfo()
+            for a in r.Values().At(1).Items().Items() {
+                info.Attributes().Add(a.Text())
+            }
+            info.SetDelimiter(r.Values().At(2).Str())
+            info.SetName(Decode(r.Values().At(3).Str()))
+            if info.Has("\\NoSelect") || info.Has("\\NonExistent") continue
+            list.Add(info.Clone())
+        }
+        return .Ok(list)
+    }
+
+    fn ListPattern(self, pattern String) Result<cells.List<MailboxInfo>, values.Fault> {
+        const got = self.Run("LIST \"\" " + ImapClientMailboxArg(pattern), streams.NoCancellable(), false) else fault { return .Err(fault) }
+        const res = got.Clone()
+        const list = cells.Handles<MailboxInfo>()
+        for r in res.Items() {
+            if r.Tag() != "*" || r.Word(0) != "LIST" || r.Values().Size() < 4 continue
+            const info = NewMailboxInfo()
+            for a in r.Values().At(1).Items().Items() {
+                info.Attributes().Add(a.Text())
+            }
+            info.SetDelimiter(r.Values().At(2).Str())
+            info.SetName(Decode(r.Values().At(3).Str()))
+            if info.Has("\\NoSelect") || info.Has("\\NonExistent") continue
+            list.Add(info.Clone())
+        }
+        return .Ok(list)
+    }
+
+    fn Select(self, mailbox String, readOnly bool) Result<SelectInfo, values.Fault> {
+        var cmd = ("EXAMINE" if readOnly else "SELECT") + " " + ImapClientMailboxArg(mailbox)
+        if self.HasCap("CONDSTORE") {
+            cmd += " (CONDSTORE)"
+        }
+        const got = self.Run(cmd, streams.NoCancellable(), false) else fault { return .Err(fault) }
+        const res = got.Clone()
+        const info = NewSelectInfo()
+        for r in res.Items() {
+            if r.Tag() == "*" && r.Values().Size() >= 2 && r.Word(1) == "EXISTS" {
+                info.SetExists(r.Values().At(0).Number())
+            }
+            const arg = r.CodeArg()
+            const subject = r.CodeWord()
+            if subject == "UIDVALIDITY" {
+                info.SetUidvalidity(numeric.ParseInt64(arg))
+            }
+            if subject == "UIDNEXT" {
+                info.SetUidnext(numeric.ParseInt64(arg))
+            }
+            if subject == "HIGHESTMODSEQ" {
+                info.SetHighestmodseq(numeric.ParseInt64(arg))
+            }
+            if subject == "READ-ONLY" {
+                info.SetReadOnly(true)
+            }
+        }
+        self.SetSelected(strings.Copy(mailbox))
+        return .Ok(info)
+    }
+
+    fn Fetch(self, uidSet String, items String, modifier String) Result<cells.List<FetchItem>, values.Fault> {
+        const got = self.Run("UID FETCH " + uidSet + " (" + items + ")" + (" " + modifier if modifier != "" else ""), streams.NoCancellable(), false) else fault { return .Err(fault) }
+        const res = got.Clone()
+        const list = cells.Handles<FetchItem>()
+        for r in res.Items() {
+            const f = FetchItemFrom(r)
+            if !f.IsNull() && f.Uid() > 0 {
+                list.Add(f.Clone())
+            }
+        }
+        return .Ok(list)
+    }
+
+    fn Search(self, criteria String) Result<cells.List<i64>, values.Fault> {
+        const cmd = "UID SEARCH " + criteria
+        var res = cells.NullList<ImapResponse>()
+        if ImapClientNeedsLiteral(criteria) {
+            const got = self.Run("UID SEARCH CHARSET UTF-8 " + criteria, streams.NoCancellable(), false) else fault { return .Err(fault) }
+            res = got.Clone()
+        } else {
+            const got = self.Run(cmd, streams.NoCancellable(), false) else fault { return .Err(fault) }
+            res = got.Clone()
+        }
+        const list = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+        for r in res.Items() {
+            if r.Tag() == "*" && r.Word(0) == "SEARCH" {
+                var i = 1
+                while i < r.Values().Size() {
+                    if r.Values().At(i).IsList() {
+                        i += 1
+                        continue
+                    }
+                    list.Add(r.Values().At(i).Number())
+                    i += 1
+                }
+            }
+        }
+        return .Ok(list)
+    }
+
+    fn StoreFlags(self, uidSet String, op String, flags String) Result<bool, values.Fault> {
+        const got = self.Run("UID STORE " + uidSet + " " + op + ".SILENT (" + flags + ")", streams.NoCancellable(), false) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn Move(self, uidSet String, dest String) Result<bool, values.Fault> {
+        if self.HasCap("MOVE") {
+            const got = self.Run("UID MOVE " + uidSet + " " + ImapClientMailboxArg(dest), streams.NoCancellable(), false) else fault { return .Err(fault) }
+            return .Ok(true)
+        }
+        const got = self.Run("UID COPY " + uidSet + " " + ImapClientMailboxArg(dest), streams.NoCancellable(), false) else fault { return .Err(fault) }
+        const done = self.StoreFlags(uidSet, "+FLAGS", "\\Deleted") else fault { return .Err(fault) }
+        discard done
+        const done2 = self.Expunge(uidSet) else fault { return .Err(fault) }
+        discard done2
+        .Ok(true)
+    }
+
+    fn Expunge(self, uidSet String) Result<bool, values.Fault> {
+        if self.HasCap("UIDPLUS") {
+            const got = self.Run("UID EXPUNGE " + uidSet, streams.NoCancellable(), false) else fault { return .Err(fault) }
+        } else {
+            const got = self.Run("EXPUNGE", streams.NoCancellable(), false) else fault { return .Err(fault) }
+        }
+        .Ok(true)
+    }
+
+    fn Append(self, mailbox String, flags String, message values.Octets) Result<i64, values.Fault> {
+        const lits = octetsList()
+        lits.Add(message.Copy())
+        const got = self.RunParts("APPEND " + ImapClientMailboxArg(mailbox) + " (" + flags + ") ", lits, false) else fault { return .Err(fault) }
+        const res = got.Clone()
+        for r in res.Items() {
+            if r.Status() == "OK" && r.CodeWord() == "APPENDUID" {
+                const p = cells.Split(r.CodeArg(), " ", 0)
+                if p.Size() >= 2 return .Ok(numeric.ParseInt64(p.At(1)))
+            }
+        }
+        return .Ok(0)
+    }
+
+    fn Create(self, mailbox String) Result<bool, values.Fault> {
+        const got = self.Run("CREATE " + ImapClientMailboxArg(mailbox), streams.NoCancellable(), false) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn Noop(self) Result<bool, values.Fault> {
+        const got = self.Run("NOOP", streams.NoCancellable(), false) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn Idle(self, stop streams.Cancellable) Result<bool, values.Fault> {
+        self.Acquire()
+        var changed = false
+        var handler u64 = 0
+        var left Option<values.Fault> = .None
+        while true {
+            const tag = self.NextTag()
+            const done = self.WriteAll(values.OctetsOfText(tag + " IDLE\r\n")) else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done
+            const got = self.ReadResponse() else fault {
+                left = .Some(fault)
+                break
+            }
+            const first = got.Clone()
+            if first.Tag() == tag {
+                left = .Some(values.NewFault("Singularity.Apps.Lettere.MailError.SERVER", first.Text()))
+                break
+            }
+            if first.Tag() != "+" {
+                self.EmitUntagged(first)
+                changed = true
+            }
+            const doneSent = values.NewFlagVar(false)
+            const doneSent2 = doneSent.Clone()
+            const owner = self.Clone()
+            handler = stop.OnCancelled(fn() void capture($doneSent2, $owner) {
+                if doneSent2.Get() return
+                doneSent2.Set(true)
+                const sender = owner.Clone()
+                discard sit.AddIdle(200, fn() bool capture($sender) {
+                    const writer = sender.Clone()
+                    fibers.Start(fn() void capture($writer) {
+                        const sent = writer.WriteAll(values.OctetsOfText("DONE\r\n")) else { return }
+                        discard sent
+                    })
+                    return false
+                })
+            })
+            if stop.IsCancelled() && !doneSent.Get() {
+                doneSent.Set(true)
+                const done2 = self.WriteAll(values.OctetsOfText("DONE\r\n")) else fault {
+                    left = .Some(fault)
+                    break
+                }
+                discard done2
+            }
+            while true {
+                const got2 = self.ReadResponse() else fault {
+                    left = .Some(fault)
+                    break
+                }
+                const r = got2.Clone()
+                if r.Tag() == tag {
+                    if r.Status() != "OK" {
+                        left = .Some(values.NewFault("Singularity.Apps.Lettere.MailError.SERVER", r.Text()))
+                        break
+                    }
+                    break
+                }
+                if r.Tag() == "*" {
+                    const w = r.Word(1)
+                    if w == "EXISTS" || w == "EXPUNGE" || w == "FETCH" || r.Word(0) == "VANISHED" {
+                        changed = true
+                    }
+                    self.EmitUntagged(r)
+                    if changed && !doneSent.Get() {
+                        doneSent.Set(true)
+                        const done2 = self.WriteAll(values.OctetsOfText("DONE\r\n")) else fault {
+                            left = .Some(fault)
+                            break
+                        }
+                        discard done2
+                    }
+                }
+            }
+            if !left.IsNone() break
+            break
+        }
+        if handler != 0 {
+            stop.Disconnect(handler)
+        }
+        self.Release()
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        return .Ok(changed)
+    }
+
+    fn Logout(self) void {
+        if !self.Connected() {
+            self.Close()
+            return
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Run("LOGOUT", streams.NoCancellable(), false) else fault {
+                failure = .Some(fault)
+                break
+            }
+            break
+        }
+        self.Close()
+    }
+
+    fn Close(self) void {
+        self.SetConnected(false)
+        self.Cancel().Cancel()
+        if !self.Stream().IsNull() {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = self.Stream().Close(streams.NoCancellable()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                break
+            }
+        }
+        self.SetStream(streams.NoIOStream())
+    }
+}
+
+fn NoImapClient() ImapClient { ImapClient { cell = cells.NullCell<imapClientData>() } }
+
+fn imapClientFields() imapClientData {
+
+    imapClientData {
+        capabilities = cells.TextSet()
+        tlsFailure = NoCertificateTrust()
+        selected = ""
+        debug = false
+        socketConn = streams.NoIOStream()
+        stream = streams.NoIOStream()
+        input = streams.NoInputStream()
+        output = streams.NoOutputStream()
+        tagCounter = 0
+        busy = false
+        waiters = cells.Handles<Waiter>()
+        cancel = streams.NewCancellable()
+        connected = false
+        untaggedEvent = cells.NewSignal<ImapResponse>()
+        closedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshImapClient() ImapClient {
+
+    ImapClient { cell = cells.NewCell(imapClientFields()) }
+}
+
+fn NewImapClient() ImapClient {
+    const made = freshImapClient()
+    made
+}
+
+fn ImapClientSaslPlain(user String, password String) String {
+    const b = values.NewOctets(0)
+    b.AddAll(values.OctetsOfInts([0]))
+    b.AddAll(values.OctetsOfText(user))
+    b.AddAll(values.OctetsOfInts([0]))
+    b.AddAll(values.OctetsOfText(password))
+    return values.EncodeBase64(b)
+}
+
+fn ImapClientNeedsLiteral(s String) bool {
+    for i in range(0, cells.Length(s), 1) {
+        const c = cells.ByteAt(s, i)
+        if i32.From(c) > 126 || i32.From(c) < 32 return true
+    }
+    return false
+}
+
+fn ImapClientQuote(s String) String {
+    return "\"" + values.Replaced(values.Replaced(s, "\\", "\\\\"), "\"", "\\\"") + "\""
+}
+
+fn ImapClientMailboxArg(name String) String {
+    return ImapClientQuote(Encode(name))
+}
+
+fn ImapClientLiteralSize(line String, len u64) i64 {
+    if len < 3 || cells.ByteAt(line, values.IntOfI64(values.LongOfU64(len) - 1)) != 125 return -1
+    const open = values.LastIndexOfChar(line, 123, 0)
+    if open < 0 return -1
+    const num = values.Replaced(cells.Substring(line, open + 1, values.IntOfI64(values.LongOfU64(len) - i64.From(open) - 2)), "+", "")
+    var n i64 = 0
+    if !values.TryLong(num, &n) return -1
+    return n
+}
+
+struct outcomeData {
+    failure CertificateTrust
+}
+
+struct Outcome implements cells.Handle<Outcome> {
+    cell cells.Cell<outcomeData>
+
+    fn Clone(self) Outcome { Outcome { cell = self.cell.Clone() } }
+
+    fn Same(self, other Outcome) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Failure(self) CertificateTrust { cells.Read(self.cell, fn(data outcomeData) CertificateTrust { data.failure.Clone() }) }
+
+    fn SetFailure(self, value CertificateTrust) void { self.cell.Edit(fn(&data outcomeData) void capture(value) { data.failure = value.Clone() }) }
+}
+
+fn NoOutcome() Outcome { Outcome { cell = cells.NullCell<outcomeData>() } }
+
+fn outcomeFields() outcomeData {
+
+    outcomeData {
+        failure = NoCertificateTrust()
+    }
+}
+
+fn freshOutcome() Outcome {
+
+    Outcome { cell = cells.NewCell(outcomeFields()) }
+}
+
+fn NewOutcome() Outcome {
+    const made = freshOutcome()
+    made
+}
+
+fn Fingerprint(cert streams.Certificate) String {
+    const der = cert.Data()
+    if der.IsNull() return ""
+    return platform.ComputeForOctets(platform.ChecksumType.Sha256, der)
+}
+
+fn Describe(errors i32) String {
+    const parts = cells.Texts()
+    if (errors & streams.UnknownCa()) != 0 {
+        parts.Add(i18n.TrIn("singularity-lettere", "it is not signed by a known authority"))
+    }
+    if (errors & streams.BadIdentity()) != 0 {
+        parts.Add(i18n.TrIn("singularity-lettere", "it belongs to a different server"))
+    }
+    if (errors & streams.Expired()) != 0 {
+        parts.Add(i18n.TrIn("singularity-lettere", "it has expired"))
+    }
+    if (errors & streams.NotActivated()) != 0 {
+        parts.Add(i18n.TrIn("singularity-lettere", "it is not valid yet"))
+    }
+    if (errors & streams.Revoked()) != 0 {
+        parts.Add(i18n.TrIn("singularity-lettere", "it was revoked"))
+    }
+    if (errors & streams.Insecure()) != 0 {
+        parts.Add(i18n.TrIn("singularity-lettere", "it uses an insecure algorithm"))
+    }
+    if parts.Size() == 0 {
+        parts.Add(i18n.TrIn("singularity-lettere", "it could not be verified"))
+    }
+    return cells.Join(", ", parts.Copy())
+}
+
+fn Wrap(baseStream streams.IOStream, host String, port u16, trusted String, outcome Outcome, cancel streams.Cancellable) Result<streams.IOStream, values.Fault> {
+    const tls = streams.SecureClient(baseStream, streams.HostAddress(host, port).Host)
+    const bad = values.NewVar<CertificateTrust>(NoCertificateTrust(), fn(value CertificateTrust) CertificateTrust { value.Clone() })
+    const trusted2 = strings.Copy(trusted)
+    const bad2 = bad.Clone()
+    const host2 = strings.Copy(host)
+    tls.OnAcceptCertificate(fn(cert streams.Certificate, errors i32) bool capture($trusted2, $bad2, $host2) {
+        const fp = Fingerprint(cert)
+        if trusted2 == "*" || trusted2 != "" && strings.Equal(fp, trusted2) return true
+        bad2.Set(NewCertificateTrust(host2, fp, Describe(errors)))
+        return false
+    })
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = tls.Handshake(cancel) else fault {
+            failure = .Some(fault)
+            break
+        }
+        break
+    }
+    match failure {
+        Some(e): {
+            outcome.SetFailure(bad.Get())
+            if !bad.Get().IsNull() {
+                return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.TLS", i18n.Fill2(i18n.TrIn("singularity-lettere", "The certificate of %s is not trusted: %s"), host, bad.Get().Problem())))
+            }
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.TLS", i18n.Fill2(i18n.TrIn("singularity-lettere", "Secure connection to %s failed: %s"), host, e.Message)))
+        }
+        None: {}
+    }
+    return .Ok(tls)
+}
+
+fn Alphabet() String { "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+," }
+
+fn Decode(s String) String {
+    if !strings.Contains(s, "&") return strings.Copy(s)
+    const sb = cells.NewWriter()
+    var i = 0
+    while i < cells.Length(s) {
+        const c = cells.ByteAt(s, i)
+        if c != 38 {
+            sb.Append(values.ByteText(c))
+            i += 1
+            continue
+        }
+        const end = cells.IndexOfChar(s, 45, i)
+        if end < 0 {
+            sb.Append(cells.Substring(s, i, -1))
+            break
+        }
+        if end == i + 1 {
+            sb.AppendChar(38)
+            i = end + 1
+            continue
+        }
+        const b64 = cells.Substring(s, i + 1, end - i - 1)
+        var bits u32 = 0
+        var nbits = 0
+        const units = cells.NewList<u16>(fn(value u16) u16 { value }, fn(left u16, right u16) bool { left == right })
+        for k in range(0, cells.Length(b64), 1) {
+            const v = cells.IndexOfChar(Alphabet(), values.UintOfI8(values.SmallOfU8(cells.ByteAt(b64, k))), 0)
+            if v < 0 continue
+            bits = values.ShlU32(bits, 6) | values.UintOfI32(v)
+            nbits += 6
+            if nbits >= 16 {
+                nbits -= 16
+                units.Add(values.UshortOfU32((bits >> values.UintOfI32(nbits)) & 0xffff))
+            }
+        }
+        var k = 0
+        while k < units.Size() {
+            const u = u32.From(units.At(k))
+            if u >= 0xd800 && u <= 0xdbff && k + 1 < units.Size() {
+                const lo = u32.From(units.At(k + 1))
+                sb.AppendChar(values.AddU32(values.AddU32(u32.From(0x10000), values.ShlU32(values.SubU32(u, 0xd800), 10)), values.SubU32(lo, 0xdc00)))
+                k += 1
+            } else {
+                sb.AppendChar(u)
+            }
+            k += 1
+        }
+        i = end + 1
+    }
+    return sb.Text()
+}
+
+fn Encode(s String) String {
+    const sb = cells.NewWriter()
+    const pending = cells.NewList<u16>(fn(value u16) u16 { value }, fn(left u16, right u16) bool { left == right })
+    var ch u32 = 0
+    var idx = 0
+    while true {
+        const more = cells.NextChar(s, &idx, &ch)
+        const direct = more && ch >= 0x20 && ch <= 0x7e
+        if (direct || !more) && pending.Size() > 0 {
+            sb.AppendChar(38)
+            var bits u32 = 0
+            var nbits = 0
+            for u in pending.Items() {
+                bits = values.ShlU32(bits, 16) | u32.From(u)
+                nbits += 16
+                while nbits >= 6 {
+                    nbits -= 6
+                    sb.Append(values.ByteText(cells.ByteAt(Alphabet(), values.IntOfU32((bits >> values.UintOfI32(nbits)) & 0x3f))))
+                }
+            }
+            if nbits > 0 {
+                sb.Append(values.ByteText(cells.ByteAt(Alphabet(), values.IntOfU32(values.ShlU32(bits, values.IntOfU32(values.UintOfI32(6 - nbits))) & 0x3f))))
+            }
+            sb.AppendChar(45)
+            pending.Clear()
+        }
+        if !more break
+        if direct {
+            if ch == 38 {
+                sb.Append("&-")
+            } else {
+                sb.AppendChar(ch)
+            }
+        } else {
+            if ch >= 0x10000 {
+                const v = values.SubU32(ch, 0x10000)
+                pending.Add(values.UshortOfU32(values.AddU32(u32.From(0xd800), v >> 10)))
+                pending.Add(values.UshortOfU32(values.AddU32(u32.From(0xdc00), v & 0x3ff)))
+            } else {
+                pending.Add(values.UshortOfU32(ch))
+            }
+        }
+    }
+    return sb.Text()
+}

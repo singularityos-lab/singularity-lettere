@@ -1,0 +1,10 @@
+package lettere
+
+import sinty.cells
+import sinty.values
+
+fn octetsList() cells.List<values.Octets> { cells.NewList<values.Octets>(copyOctets, sameOctets) }
+
+fn copyOctets(value values.Octets) values.Octets { value.Clone() }
+
+fn sameOctets(left values.Octets, right values.Octets) bool { left.Same(right) }

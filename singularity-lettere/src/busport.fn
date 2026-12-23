@@ -1,0 +1,56 @@
+package main
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.values
+import std.text as strings
+
+struct busAnswer {
+    value appcore.Variant
+    problem String
+
+    fn Clone(self) busAnswer { busAnswer { value = self.value.Clone() problem = strings.Copy(self.problem) } }
+}
+
+/// Returns the session bus, or why it cannot be reached.
+fn sessionBus() Result<sinty.Bus, values.Fault> {
+    const bus = sinty.SessionBusResult() else problem { return .Err(values.NewFault("GLib.IOError.FAILED", problem)) }
+    .Ok(bus)
+}
+
+/// Calls a method on the bus and waits for the answer without blocking the windows.
+fn callBus(bus sinty.Bus, name String, path String, iface String, method String, parameters appcore.Variant, limit i32) Result<appcore.Variant, values.Fault> {
+    const sent = appcore.SintyVariant(parameters)
+    const reply = fibers.Await<busAnswer>(fn(answer fibers.Answer<busAnswer>) void capture(bus, name, path, iface, method, sent, limit) {
+        const answer2 = answer.Clone()
+        bus.CallWith(name, path, iface, method, sent, 0, limit, fn(value Option<sinty.Variant>, problem String) void capture($answer2) {
+            match value {
+                Some(found): { answer2.Give(busAnswer { value = appcore.VariantFromSinty(found) problem = "" }) }
+                None: { answer2.Give(busAnswer { value = appcore.NoVariant() problem = strings.Copy(problem) }) }
+            }
+        })
+    })
+    if reply.value.IsNull() return .Err(busFault(reply.problem))
+    .Ok(reply.value.Clone())
+}
+
+/// Turns the text of a failed call into a fault that keeps the name of the remote error apart.
+fn busFault(problem String) values.Fault {
+    const name = sinty.RemoteErrorName(problem) else { return values.NewFault("GLib.IOError.FAILED", problem) }
+    values.NewFault("GLib.DBusError." + name, cells.Substring(problem, cells.IndexOf(problem, name, 0) + cells.Length(name) + 2, -1))
+}
+
+/// Tells whether a call failed because nothing on the bus offers the service.
+fn serviceMissing(fault values.Fault) bool {
+    strings.EndsWith(fault.Code, "org.freedesktop.DBus.Error.ServiceUnknown")
+}
+
+/// The two letter language of the session, or what stands for none.
+fn sessionLanguage(none String) String {
+    var name = strings.Copy(values.LanguageNames().At(0))
+    if strings.Contains(name, "_") { name = cells.Substring(name, 0, cells.IndexOf(name, "_", 0)) }
+    if name == "C" || name == "POSIX" return strings.Copy(none)
+    name
+}

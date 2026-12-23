@@ -1,0 +1,407 @@
+package main
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.collections
+import sinty.fibers
+import sinty.i18n
+import lettere
+import sinty.platform
+import sinty.services
+import sinty.collections
+import sinty.values
+import sit
+import sit.gio
+import std.format
+import std.text as strings
+
+struct dailySummaryData {
+    app weakLettereApp
+    calendars Option<sinty.CalendarManager>
+    mail Option<sinty.PreferencesGroup>
+    agenda Option<sinty.PreferencesGroup>
+    follow Option<sinty.PreferencesGroup>
+    mailHandler u64
+    folderHandler u64
+    eventHandler i32
+    providerHandler i32
+    refreshTimer u32
+    loading bool
+    refreshAgain bool
+    closed bool
+}
+
+struct DailySummary implements cells.Handle<DailySummary> {
+    native Option<sinty.AppDialog>
+    cell cells.Cell<dailySummaryData>
+
+    fn Clone(self) DailySummary { DailySummary { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other DailySummary) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.AppDialog { values.Must(self.native) }
+
+    fn App(self) LettereApp { cells.Read(self.cell, fn(data dailySummaryData) LettereApp { data.app.Get() }) }
+
+    fn SetApp(self, value LettereApp) void { self.cell.Edit(fn(&data dailySummaryData) void capture(value) { data.app = value.Weak() }) }
+
+    fn Calendars(self) sinty.CalendarManager { cells.Read(self.cell, fn(data dailySummaryData) sinty.CalendarManager { values.Must(data.calendars) }) }
+
+    fn SetCalendars(self, value sinty.CalendarManager) void { self.cell.Edit(fn(&data dailySummaryData) void capture(value) { data.calendars = .Some(value) }) }
+
+    fn Mail(self) sinty.PreferencesGroup { cells.Read(self.cell, fn(data dailySummaryData) sinty.PreferencesGroup { values.Must(data.mail) }) }
+
+    fn SetMail(self, value sinty.PreferencesGroup) void { self.cell.Edit(fn(&data dailySummaryData) void capture(value) { data.mail = .Some(value) }) }
+
+    fn Agenda(self) sinty.PreferencesGroup { cells.Read(self.cell, fn(data dailySummaryData) sinty.PreferencesGroup { values.Must(data.agenda) }) }
+
+    fn SetAgenda(self, value sinty.PreferencesGroup) void { self.cell.Edit(fn(&data dailySummaryData) void capture(value) { data.agenda = .Some(value) }) }
+
+    fn Follow(self) sinty.PreferencesGroup { cells.Read(self.cell, fn(data dailySummaryData) sinty.PreferencesGroup { values.Must(data.follow) }) }
+
+    fn SetFollow(self, value sinty.PreferencesGroup) void { self.cell.Edit(fn(&data dailySummaryData) void capture(value) { data.follow = .Some(value) }) }
+
+    fn MailHandler(self) u64 { cells.Read(self.cell, fn(data dailySummaryData) u64 { data.mailHandler }) }
+
+    fn SetMailHandler(self, value u64) void { self.cell.Edit(fn(&data dailySummaryData) void capture(value) { data.mailHandler = value }) }
+
+    fn FolderHandler(self) u64 { cells.Read(self.cell, fn(data dailySummaryData) u64 { data.folderHandler }) }
+
+    fn SetFolderHandler(self, value u64) void { self.cell.Edit(fn(&data dailySummaryData) void capture(value) { data.folderHandler = value }) }
+
+    fn EventHandler(self) i32 { cells.Read(self.cell, fn(data dailySummaryData) i32 { data.eventHandler }) }
+
+    fn SetEventHandler(self, value i32) void { self.cell.Edit(fn(&data dailySummaryData) void capture(value) { data.eventHandler = value }) }
+
+    fn ProviderHandler(self) i32 { cells.Read(self.cell, fn(data dailySummaryData) i32 { data.providerHandler }) }
+
+    fn SetProviderHandler(self, value i32) void { self.cell.Edit(fn(&data dailySummaryData) void capture(value) { data.providerHandler = value }) }
+
+    fn RefreshTimer(self) u32 { cells.Read(self.cell, fn(data dailySummaryData) u32 { data.refreshTimer }) }
+
+    fn SetRefreshTimer(self, value u32) void { self.cell.Edit(fn(&data dailySummaryData) void capture(value) { data.refreshTimer = value }) }
+
+    fn Loading(self) bool { cells.Read(self.cell, fn(data dailySummaryData) bool { data.loading }) }
+
+    fn SetLoading(self, value bool) void { self.cell.Edit(fn(&data dailySummaryData) void capture(value) { data.loading = value }) }
+
+    fn RefreshAgain(self) bool { cells.Read(self.cell, fn(data dailySummaryData) bool { data.refreshAgain }) }
+
+    fn SetRefreshAgain(self, value bool) void { self.cell.Edit(fn(&data dailySummaryData) void capture(value) { data.refreshAgain = value }) }
+
+    fn Closed(self) bool { cells.Read(self.cell, fn(data dailySummaryData) bool { data.closed }) }
+
+    fn SetClosed(self, value bool) void { self.cell.Edit(fn(&data dailySummaryData) void capture(value) { data.closed = value }) }
+
+    fn QueueRefresh(self) void {
+        if self.RefreshTimer() != 0 || self.Closed() return
+        const owner2 = self.Clone()
+        self.SetRefreshTimer(sit.AddTimeout(0, 100, fn() bool capture($owner2) {
+            owner2.SetRefreshTimer(0)
+            const owner = owner2.Clone()
+            fibers.Start(fn() void capture($owner) {
+                owner.Refresh()
+            })
+            return false
+        }))
+    }
+
+    fn Refresh(self) void {
+        if self.Closed() return
+        if self.Loading() {
+            self.SetRefreshAgain(true)
+            return
+        }
+        self.SetLoading(true)
+        const now = platform.DateTimeNowLocal()
+        const start = platform.DateTimeLocal(now.GetYear(), now.GetMonth(), now.GetDayOfMonth(), 0, 0, 0.0)
+        const end = start.AddDays(1)
+        self.FillMail()
+        self.FillFollow(end.ToUnix() - 1)
+        const events = self.EventsBetween(start, end)
+        if !self.Closed() {
+            events.Sort(fn(a sinty.CalendarEvent, b sinty.CalendarEvent) i32 { a.StartTime.Compare(b.StartTime) })
+            self.Agenda().Clear()
+            var shown = 0
+            for event in events.Items() {
+                const before = shown
+                shown += 1
+                if before >= 8 break
+                const taskValue = event.CalendarId == "local-dev.sinty.tasks" && strings.StartsWith(event.Id, "task-")
+                const whenValue = (i18n.TrIn("singularity-lettere", "Due Today") if taskValue else i18n.TrIn("singularity-lettere", "All Day")) if event.AllDay else platform.DateTimeFromUnixLocal(event.StartTime.ToUnix()).Format("%R")
+                const row = sinty.NewActionRow(event.Title, whenValue)
+                row.SetIconName("object-select-symbolic" if taskValue else "x-office-calendar-symbolic")
+                const row2 = row
+                const event3 = event.Clone()
+                const owner2 = self.Clone()
+                discard row2.OnActivated(fn() void capture($event3, $owner2) {
+                    const owner = owner2.Clone()
+                    const event2 = event3.Clone()
+                    fibers.Start(fn() void capture($owner, $event2) {
+                        owner.OpenEvent(event2)
+                    })
+                })
+                self.Agenda().AddRow(row2.AsWidget())
+            }
+            if events.Size() == 0 {
+                self.Agenda().AddRow(sinty.NewActionRow(i18n.TrIn("singularity-lettere", "No appointments or tasks today"), "").AsWidget())
+            }
+            if events.Size() > 8 {
+                const row = sinty.NewActionRow(i18n.TrIn("singularity-lettere", "Open Calendar"), "")
+                row.SetIconName("go-next-symbolic")
+                const more = row
+                const start3 = start.Clone()
+                const owner2 = self.Clone()
+                discard more.OnActivated(fn() void capture($start3, $owner2) {
+                    const owner = owner2.Clone()
+                    const start2 = start3.Clone()
+                    fibers.Start(fn() void capture($owner, $start2) {
+                        owner.OpenDay(start2)
+                    })
+                })
+                self.Agenda().AddRow(more.AsWidget())
+            }
+        }
+        self.SetLoading(false)
+        if self.RefreshAgain() && !self.Closed() {
+            self.SetRefreshAgain(false)
+            self.QueueRefresh()
+        }
+    }
+
+    fn EventsBetween(self, start platform.DateTime, end platform.DateTime) cells.List<sinty.CalendarEvent> {
+        const calendars = self.Calendars()
+        const first = gio.NewDateTimeFromUnixLocal(start.ToUnix())
+        const last = gio.NewDateTimeFromUnixLocal(end.ToUnix())
+        fibers.Await<cells.List<sinty.CalendarEvent>>(fn(answer fibers.Answer<cells.List<sinty.CalendarEvent>>) void capture(calendars, first, last) {
+            const answer2 = answer.Clone()
+            calendars.GetEvents(first, last, fn(found collections.Vec<sinty.CalendarEvent>) void capture($answer2) {
+                const list = cells.NewList<sinty.CalendarEvent>(fn(value sinty.CalendarEvent) sinty.CalendarEvent { value.Clone() }, fn(left sinty.CalendarEvent, right sinty.CalendarEvent) bool { false })
+                found.Each(fn(index i32, event sinty.CalendarEvent) void capture(list) { list.Add(event.Clone()) })
+                answer2.Give(list)
+            })
+        })
+    }
+
+    fn FillMail(self) void {
+        self.Mail().Clear()
+        const count = self.App().Store().UnreadInboxes()
+        const row = sinty.NewActionRow(i18n.Fill1(i18n.TrNIn("singularity-lettere", "%d Unread Message", "%d Unread Messages", count), format.I32(count)), "")
+        row.SetIconName("mail-unread-symbolic")
+        const total = row
+        const owner = self.Clone()
+        discard total.OnActivated(fn() void capture($owner) {
+            owner.App().base().Native.ActivateAction("show-inbox", .None)
+        })
+        self.Mail().AddRow(total.AsWidget())
+        const folders = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+        for account in self.App().Accounts().Accounts().Items() {
+            for folder in self.App().Store().Folders(account.IdValue()).Items() {
+                if folder.Role() == "inbox" {
+                    folders.Add(folder.IdValue())
+                }
+            }
+        }
+        const options = lettere.NewListOptions()
+        options.SetFilter(lettere.ListFilter.Unread)
+        options.SetLimit(6)
+        for message in self.App().Store().List(folders, false, cells.NullList<i64>(), 6, options).Items() {
+            if (message.Flags() & (256 | 8)) != 0 continue
+            const row2 = sinty.NewActionRow(message.Subject() if message.Subject() != "" else i18n.TrIn("singularity-lettere", "(No Subject)"), message.SenderDisplay())
+            const owner2 = self.Clone()
+            const message2 = message.Clone()
+            discard row2.OnActivated(fn() void capture($owner2, $message2) {
+                owner2.App().base().Native.ActivateAction("show-message", .Some(appcore.VariantInt64(message2.IdValue())))
+            })
+            self.Mail().AddRow(row2.AsWidget())
+        }
+    }
+
+    fn FillFollow(self, before i64) void {
+        self.Follow().Clear()
+        var shown = 0
+        for message in self.App().Store().DueMessages(before).Items() {
+            if (message.Flags() & (16 | 256)) != 0 continue
+            const before2 = shown
+            shown += 1
+            if before2 >= 6 break
+            const row = sinty.NewActionRow(message.Subject() if message.Subject() != "" else i18n.TrIn("singularity-lettere", "(No Subject)"), platform.DateTimeFromUnixLocal(message.Due()).Format("%x"))
+            row.SetIconName("flag-symbolic")
+            const row2 = row
+            const owner = self.Clone()
+            const message2 = message.Clone()
+            discard row2.OnActivated(fn() void capture($owner, $message2) {
+                owner.App().base().Native.ActivateAction("show-message", .Some(appcore.VariantInt64(message2.IdValue())))
+            })
+            self.Follow().AddRow(row2.AsWidget())
+        }
+        self.Follow().Root.SetVisible(shown > 0)
+    }
+
+    fn OpenEvent(self, event sinty.CalendarEvent) void {
+        var failure Option<values.Fault> = .None
+        while true {
+            const bus = sessionBus() else fault {
+                failure = .Some(fault)
+                break
+            }
+            if event.CalendarId == "local-dev.sinty.tasks" && strings.StartsWith(event.Id, "task-") {
+                const asked = appcore.VariantTuple(appcore.VariantsOf([appcore.VariantString(cells.Substring(event.Id, 5, -1))]))
+                const reply = callBus(bus, "dev.sinty.tasks", "/dev/sinty/tasks/Tasks", "dev.sinty.Tasks1", "ShowTask", asked, 5000) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard reply
+            } else {
+                const asked = appcore.VariantTuple(appcore.VariantsOf([appcore.VariantString(event.CalendarId), appcore.VariantString(event.Id), appcore.VariantInt64(event.StartTime.ToUnix())]))
+                const reply = callBus(bus, "dev.sinty.calendar", "/dev/sinty/calendar/Calendar", "dev.sinty.Calendar1", "OpenEvent", asked, 5000) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard reply
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                self.App().EmitToast(i18n.Fill1(i18n.TrIn("singularity-lettere", "Can't open this item: %s"), e.Message), .None, NoToastAction())
+            }
+            None: {}
+        }
+    }
+
+    fn OpenDay(self, day platform.DateTime) void {
+        var failure Option<values.Fault> = .None
+        while true {
+            const bus = sessionBus() else fault {
+                failure = .Some(fault)
+                break
+            }
+            const reply = callBus(bus, "dev.sinty.calendar", "/dev/sinty/calendar/Calendar", "dev.sinty.Calendar1", "ShowDay", appcore.VariantTuple(appcore.VariantsOf([appcore.VariantInt64(day.ToUnix())])), 5000) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard reply
+            break
+        }
+        match failure {
+            Some(e): {
+                self.App().EmitToast(i18n.Fill1(i18n.TrIn("singularity-lettere", "Can't open Calendar: %s"), e.Message), .None, NoToastAction())
+            }
+            None: {}
+        }
+    }
+}
+
+fn NoDailySummary() DailySummary { DailySummary { native = .None cell = cells.NullCell<dailySummaryData>() } }
+
+fn dailySummaryFields() dailySummaryData {
+
+    dailySummaryData {
+        app = NoLettereApp().Weak()
+        calendars = .None
+        mail = .None
+        agenda = .None
+        follow = .None
+        mailHandler = 0
+        folderHandler = 0
+        eventHandler = 0
+        providerHandler = 0
+        refreshTimer = 0
+        loading = false
+        refreshAgain = false
+        closed = false
+    }
+}
+
+fn freshDailySummary(app LettereApp) DailySummary {
+    const base = sinty.NewApplicationDialog(.Some(app.base().Native), i18n.TrIn("singularity-lettere", "Daily Summary"), 460, false)
+    DailySummary { native = .Some(base) cell = cells.NewCell(dailySummaryFields()) }
+}
+
+fn NewDailySummary(app LettereApp) DailySummary {
+    const made = freshDailySummary(app)
+    made.SetApp(app.Clone())
+    made.base().Window.SetTransientFor(app.MainWindow().base().Window)
+    made.base().Window.SetDefaultSize(460, 520)
+    const box = sit.NewBox(sit.Orientation.Vertical, 12)
+    box.SetMarginStart(16)
+    box.SetMarginEnd(16)
+    box.SetMarginBottom(16)
+    const date = sit.NewLabel(platform.DateTimeNowLocal().Format("%A, %x"))
+    date.SetXalign(0)
+    date.AddCssClass("heading")
+    box.Append(date)
+    made.SetMail(sinty.NewPreferencesGroup(i18n.TrIn("singularity-lettere", "Unread Mail")))
+    made.SetAgenda(sinty.NewPreferencesGroup(i18n.TrIn("singularity-lettere", "Today's Appointments and Tasks")))
+    made.SetFollow(sinty.NewPreferencesGroup(i18n.TrIn("singularity-lettere", "Due Follow-ups")))
+    box.Append(made.Mail().AsWidget())
+    box.Append(made.Agenda().AsWidget())
+    box.Append(made.Follow().AsWidget())
+    const startup = sinty.NewSwitchRow(i18n.TrIn("singularity-lettere", "Show at Startup"), "", false)
+    startup.Switch.UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.TrIn("singularity-lettere", "Show at Startup")))
+    sit.SettingsBind(app.Settings().Store(), "startup-summary", startup.Switch, "active", sit.SettingsBindDefault())
+    box.Append(startup.AsWidget())
+    const close = sit.NewButtonWithLabel(i18n.TrIn("singularity-lettere", "Close"))
+    close.SetHalign(sit.Align.End)
+    close.AddCssClass("pill")
+    const owner = made.Clone()
+    discard close.OnClicked(fn() void capture($owner) {
+        owner.base().CloseDialog()
+    })
+    box.Append(close)
+    const scroll = sit.NewScrolledWindow()
+    const policy = scroll.GetPolicy()
+    scroll.SetPolicy(sit.PolicyType.Never, policy.VscrollbarPolicy)
+    scroll.SetVexpand(true)
+    scroll.SetChild(box)
+    made.base().Content.Append(scroll)
+    made.SetCalendars(sinty.CalendarManagerDefault())
+    sinty.LocalProviderRegisterAll(made.Calendars())
+    sinty.WebCalendarRegisterAll(made.Calendars())
+    services.AccountCalendarsRegisterAll(made.Calendars())
+    const owner2 = made.Clone()
+    made.SetMailHandler(app.Store().OnChanged(fn(account String) void capture($owner2) {
+        owner2.QueueRefresh()
+    }))
+    const owner3 = made.Clone()
+    made.SetFolderHandler(app.Store().OnFoldersChanged(fn(account String) void capture($owner3) {
+        owner3.QueueRefresh()
+    }))
+    const owner4 = made.Clone()
+    made.SetEventHandler(made.Calendars().OnEventsChanged(fn() void capture($owner4) {
+        owner4.QueueRefresh()
+    }))
+    const owner5 = made.Clone()
+    made.SetProviderHandler(made.Calendars().OnProvidersChanged(fn() void capture($owner5) {
+        owner5.QueueRefresh()
+    }))
+    const owner6 = made.Clone()
+    discard made.base().Window.OnNotify("is-active", fn() void capture($owner6) {
+        if owner6.base().Window.IsActive() {
+            owner6.QueueRefresh()
+        }
+    })
+    const owner7 = made.Clone()
+    const app2 = app.Clone()
+    discard made.base().Window.AsWidget().OnUnrealize(fn() void capture($owner7, $app2) {
+        owner7.SetClosed(true)
+        if owner7.RefreshTimer() != 0 {
+            discard sit.RemoveSource(owner7.RefreshTimer())
+        }
+        app2.Store().DisconnectHandler(owner7.MailHandler())
+        app2.Store().DisconnectHandler(owner7.FolderHandler())
+        owner7.Calendars().DisconnectEventsChanged(owner7.EventHandler())
+        owner7.Calendars().DisconnectProvidersChanged(owner7.ProviderHandler())
+    })
+    const owner8 = made.Clone()
+    fibers.Start(fn() void capture($owner8) {
+        owner8.Refresh()
+    })
+    made
+}

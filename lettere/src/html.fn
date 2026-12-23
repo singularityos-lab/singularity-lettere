@@ -1,0 +1,642 @@
+package lettere
+
+import sinty.cells
+import sinty.platform
+import sinty.values
+import std.text as strings
+
+struct markupWriterData {
+    result cells.Writer
+    bold i32
+    italic i32
+    underline i32
+    heading i32
+    link String
+    run cells.Writer
+    last u8
+}
+
+struct MarkupWriter implements cells.Handle<MarkupWriter> {
+    cell cells.Cell<markupWriterData>
+
+    fn Clone(self) MarkupWriter { MarkupWriter { cell = self.cell.Clone() } }
+
+    fn Same(self, other MarkupWriter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Result(self) cells.Writer { cells.Read(self.cell, fn(data markupWriterData) cells.Writer { data.result.Clone() }) }
+
+    fn SetResult(self, value cells.Writer) void { self.cell.Edit(fn(&data markupWriterData) void capture(value) { data.result = value.Clone() }) }
+
+    fn Bold(self) i32 { cells.Read(self.cell, fn(data markupWriterData) i32 { data.bold }) }
+
+    fn SetBold(self, value i32) void { self.cell.Edit(fn(&data markupWriterData) void capture(value) { data.bold = value }) }
+
+    fn Italic(self) i32 { cells.Read(self.cell, fn(data markupWriterData) i32 { data.italic }) }
+
+    fn SetItalic(self, value i32) void { self.cell.Edit(fn(&data markupWriterData) void capture(value) { data.italic = value }) }
+
+    fn Underline(self) i32 { cells.Read(self.cell, fn(data markupWriterData) i32 { data.underline }) }
+
+    fn SetUnderline(self, value i32) void { self.cell.Edit(fn(&data markupWriterData) void capture(value) { data.underline = value }) }
+
+    fn Heading(self) i32 { cells.Read(self.cell, fn(data markupWriterData) i32 { data.heading }) }
+
+    fn SetHeading(self, value i32) void { self.cell.Edit(fn(&data markupWriterData) void capture(value) { data.heading = value }) }
+
+    fn Link(self) String { cells.Read(self.cell, fn(data markupWriterData) String { strings.Copy(data.link) }) }
+
+    fn SetLink(self, value String) void { self.cell.Edit(fn(&data markupWriterData) void capture(value) { data.link = strings.Copy(value) }) }
+
+    fn Run(self) cells.Writer { cells.Read(self.cell, fn(data markupWriterData) cells.Writer { data.run.Clone() }) }
+
+    fn SetRun(self, value cells.Writer) void { self.cell.Edit(fn(&data markupWriterData) void capture(value) { data.run = value.Clone() }) }
+
+    fn Last(self) u8 { cells.Read(self.cell, fn(data markupWriterData) u8 { data.last }) }
+
+    fn SetLast(self, value u8) void { self.cell.Edit(fn(&data markupWriterData) void capture(value) { data.last = value }) }
+
+    fn Text(self, s String) void {
+        if s == "" return
+        self.Run().Append(s)
+        self.SetLast(cells.ByteAt(s, cells.Length(s) - 1))
+    }
+
+    fn Space(self) void {
+        if self.Last() != 32 && self.Last() != 10 {
+            self.Text(" ")
+        }
+    }
+
+    fn Flush(self) void {
+        if self.Run().Len() == 0 return
+        var t = cells.EscapeMarkup(DecodeEntities(self.Run().Text()))
+        self.Run().Truncate(0)
+        var attrs = ""
+        if self.Bold() > 0 || self.Heading() > 0 {
+            attrs += " weight=\"bold\""
+        }
+        if self.Italic() > 0 {
+            attrs += " style=\"italic\""
+        }
+        if self.Underline() > 0 {
+            attrs += " underline=\"single\""
+        }
+        if self.Heading() > 0 {
+            attrs += " size=\"" + ("x-large" if self.Heading() == 1 else ("large" if self.Heading() == 2 else "medium")) + "\""
+        }
+        if attrs != "" {
+            t = "<span" + attrs + ">" + t + "</span>"
+        }
+        if self.Link() != "" {
+            t = "<a href=\"" + cells.EscapeMarkup(self.Link()) + "\">" + t + "</a>"
+        }
+        self.Result().Append(t)
+    }
+
+    fn Newline(self, count i32) void {
+        self.Flush()
+        if self.Result().Len() == 0 return
+        var have = 0
+        while have < self.Result().Len() && cells.ByteAt(self.Result().Text(), self.Result().Len() - 1 - have) == 10 {
+            have += 1
+        }
+        while have < count {
+            self.Result().AppendChar(10)
+            have += 1
+        }
+        self.SetLast(10)
+    }
+}
+
+fn NoMarkupWriter() MarkupWriter { MarkupWriter { cell = cells.NullCell<markupWriterData>() } }
+
+fn markupWriterFields() markupWriterData {
+
+    markupWriterData {
+        result = cells.NewWriter()
+        bold = 0
+        italic = 0
+        underline = 0
+        heading = 0
+        link = ""
+        run = cells.NewWriter()
+        last = 10
+    }
+}
+
+fn freshMarkupWriter() MarkupWriter {
+
+    MarkupWriter { cell = cells.NewCell(markupWriterFields()) }
+}
+
+fn NewMarkupWriter() MarkupWriter {
+    const made = freshMarkupWriter()
+    made
+}
+
+fn FoldStyle() String { "<style>.lq{margin:6px 0;}.lq-t{display:none;}.lq-b{max-height:5.4em;overflow:hidden;-webkit-mask-image:linear-gradient(#000 15%,transparent);mask-image:linear-gradient(#000 15%,transparent);}.lq-t:checked~.lq-b{max-height:none;-webkit-mask-image:none;mask-image:none;}.lq-l{display:inline-block;margin-top:2px;padding:0 12px;border-radius:999px;background:rgba(0,0,0,0.07);color:#55555c;font-size:13px;font-weight:700;line-height:18px;letter-spacing:2px;cursor:pointer;user-select:none;-webkit-user-select:none;}.lq-l:hover{background:rgba(0,0,0,0.12);}blockquote{border-left-color:#d6d6da;}</style>" }
+
+fn DarkStyle() String { "<style>html{filter:invert(1) hue-rotate(180deg);}html,body{background:transparent !important;}img,video,picture,svg,[style*=\"background-image\"]{filter:invert(1) hue-rotate(180deg);}</style>" }
+
+fn LightStyle() String { "<style>html{background:transparent !important;}</style>" }
+
+fn HtmlEscape(text String) String {
+    return values.Replaced(values.Replaced(values.Replaced(values.Replaced(text, "&", "&amp;"), "<", "&lt;"), ">", "&gt;"), "\"", "&quot;")
+}
+
+fn Entity(name String) String {
+    if name == "amp" return "&"
+    if name == "lt" return "<"
+    if name == "gt" return ">"
+    if name == "quot" return "\""
+    if name == "apos" return "'"
+    if name == "nbsp" return " "
+    if name == "copy" return "©"
+    if name == "reg" return "®"
+    if name == "hellip" return "..."
+    if name == "mdash" return "-"
+    if name == "ndash" return "-"
+    if name == "laquo" return "«"
+    if name == "raquo" return "»"
+    if name == "rsquo" return "'"
+    if name == "lsquo" return "'"
+    if name == "rdquo" return "\""
+    if name == "ldquo" return "\""
+    if name == "euro" return "€"
+    if name == "zwnj" return ""
+    if name == "shy" return ""
+    if strings.StartsWith(name, "#x") || strings.StartsWith(name, "#X") {
+        var v i64 = 0
+        if parseWhole(cells.Substring(name, 2, -1), 16, &v) && v > 0 && v < 0x110000 return cells.CharText(values.UintOfI64(v))
+    } else {
+        if strings.StartsWith(name, "#") {
+            var v i64 = 0
+            if values.TryLong(cells.Substring(name, 1, -1), &v) && v > 0 && v < 0x110000 return cells.CharText(values.UintOfI64(v))
+        }
+    }
+    return "&" + name + ";"
+}
+
+fn DecodeEntities(s String) String {
+    if !strings.Contains(s, "&") return strings.Copy(s)
+    const sb = cells.NewWriter()
+    const n = cells.Length(s)
+    var i = 0
+    while i < n {
+        if cells.ByteAt(s, i) == 38 {
+            var semi = i + 1
+            while semi < n && semi - i < 12 && cells.ByteAt(s, semi) != 59 {
+                semi += 1
+            }
+            if semi < n && semi - i < 12 && cells.ByteAt(s, semi) == 59 {
+                sb.Append(Entity(cells.Substring(cells.Substring(s, i + 1, -1), 0, semi - i - 1)))
+                i = semi + 1
+                continue
+            }
+        }
+        sb.Append(values.ByteText(cells.ByteAt(s, i)))
+        i += 1
+    }
+    return sb.Text()
+}
+
+fn ToText(html String) String {
+    const sb = cells.NewWriter()
+    var i = 0
+    const n = cells.Length(html)
+    var skipUntil = ""
+    while i < n {
+        const c = cells.ByteAt(html, i)
+        if c == 60 {
+            const end = cells.IndexOfChar(html, 62, i)
+            if end < 0 break
+            const tag = values.Down(cells.Strip(cells.Substring(cells.Substring(html, i + 1, -1), 0, end - i - 1)))
+            var tname = strings.Copy(tag)
+            const sp = cells.IndexOfChar(tname, 32, 0)
+            if sp > 0 {
+                tname = cells.Substring(tname, 0, sp)
+            }
+            if strings.EndsWith(tname, "/") {
+                tname = cells.Substring(tname, 0, cells.Length(tname) - 1)
+            }
+            if skipUntil != "" {
+                if tname == "/" + skipUntil {
+                    skipUntil = ""
+                }
+                i = end + 1
+                continue
+            }
+            if strings.StartsWith(tag, "!--") {
+                const cend = cells.IndexOf(html, "-->", i)
+                i = n if cend < 0 else cend + 3
+                continue
+            }
+            if tname == "style" || tname == "script" || tname == "head" || tname == "title" {
+                skipUntil = strings.Copy(tname)
+            }
+            if tname == "br" {
+                sb.AppendChar(10)
+            }
+            if tname == "p" || tname == "/p" || tname == "div" || tname == "/div" || tname == "tr" || tname == "/table" || tname == "h1" || tname == "h2" || tname == "h3" || tname == "/h1" || tname == "/h2" || tname == "/h3" || tname == "blockquote" || tname == "/blockquote" {
+                if sb.Len() > 0 && !strings.EndsWith(sb.Text(), "\n") {
+                    sb.AppendChar(10)
+                }
+            }
+            if tname == "li" {
+                if sb.Len() > 0 && !strings.EndsWith(sb.Text(), "\n") {
+                    sb.AppendChar(10)
+                }
+                sb.Append("• ")
+            }
+            if tname == "td" {
+                sb.AppendChar(32)
+            }
+            i = end + 1
+            continue
+        }
+        if skipUntil != "" {
+            i += 1
+            continue
+        }
+        if c == 13 || c == 10 || c == 9 {
+            if sb.Len() > 0 && !strings.EndsWith(sb.Text(), " ") && !strings.EndsWith(sb.Text(), "\n") {
+                sb.AppendChar(32)
+            }
+            i += 1
+            continue
+        }
+        sb.Append(values.ByteText(c))
+        i += 1
+    }
+    const text = DecodeEntities(sb.Text())
+    const lines = cells.NewWriter()
+    var blank = 0
+    for line in cells.Split(text, "\n", 0).Items() {
+        const t = cells.Strip(line)
+        if t == "" {
+            blank += 1
+            if blank > 1 continue
+        } else {
+            blank = 0
+        }
+        lines.Append(t)
+        lines.AppendChar(10)
+    }
+    return cells.Strip(lines.Text())
+}
+
+fn LinkTarget(tag String) String {
+    const at = cells.IndexOf(values.Down(tag), "href", 0)
+    if at < 0 return ""
+    const eq = cells.IndexOfChar(tag, 61, at)
+    if eq < 0 return ""
+    var start = eq + 1
+    while start < cells.Length(tag) && cells.ByteAt(tag, start) == 32 {
+        start += 1
+    }
+    if start >= cells.Length(tag) return ""
+    const quote = cells.ByteAt(tag, start)
+    var stop = 0
+    if quote == 34 || quote == 39 {
+        start += 1
+        stop = cells.IndexOfChar(tag, values.UintOfI8(values.SmallOfU8(quote)), start)
+    } else {
+        stop = start
+        while stop < cells.Length(tag) && cells.ByteAt(tag, stop) != 32 && cells.ByteAt(tag, stop) != 62 {
+            stop += 1
+        }
+    }
+    if stop < 0 {
+        stop = cells.Length(tag)
+    }
+    const url = cells.Strip(DecodeEntities(cells.Substring(tag, start, stop - start)))
+    const lower = values.Down(url)
+    if !strings.StartsWith(lower, "http://") && !strings.StartsWith(lower, "https://") && !strings.StartsWith(lower, "mailto:") return ""
+    return url
+}
+
+fn TextMarkup(text String) String {
+    return Linkify(cells.EscapeMarkup(text))
+}
+
+fn ToMarkup(html String) String {
+    const w = NewMarkupWriter()
+    var i = 0
+    const n = cells.Length(html)
+    var skipUntil = ""
+    while i < n {
+        const c = cells.ByteAt(html, i)
+        if c == 60 {
+            const end = cells.IndexOfChar(html, 62, i)
+            if end < 0 break
+            const tag = values.Down(cells.Strip(cells.Substring(cells.Substring(html, i + 1, -1), 0, end - i - 1)))
+            var tname = strings.Copy(tag)
+            const sp = cells.IndexOfChar(tname, 32, 0)
+            if sp > 0 {
+                tname = cells.Substring(tname, 0, sp)
+            }
+            if strings.EndsWith(tname, "/") {
+                tname = cells.Substring(tname, 0, cells.Length(tname) - 1)
+            }
+            if skipUntil != "" {
+                if tname == "/" + skipUntil {
+                    skipUntil = ""
+                }
+                i = end + 1
+                continue
+            }
+            if strings.StartsWith(tag, "!--") {
+                const cend = cells.IndexOf(html, "-->", i)
+                i = n if cend < 0 else cend + 3
+                continue
+            }
+            if tname == "style" || tname == "script" || tname == "head" || tname == "title" {
+                skipUntil = strings.Copy(tname)
+            }
+            if tname == "b" || tname == "strong" {
+                w.Flush()
+                w.SetBold(w.Bold() + 1)
+            }
+            if tname == "/b" || tname == "/strong" {
+                w.Flush()
+                if w.Bold() > 0 {
+                    w.SetBold(w.Bold() - 1)
+                }
+            }
+            if tname == "i" || tname == "em" {
+                w.Flush()
+                w.SetItalic(w.Italic() + 1)
+            }
+            if tname == "/i" || tname == "/em" {
+                w.Flush()
+                if w.Italic() > 0 {
+                    w.SetItalic(w.Italic() - 1)
+                }
+            }
+            if tname == "u" {
+                w.Flush()
+                w.SetUnderline(w.Underline() + 1)
+            }
+            if tname == "/u" {
+                w.Flush()
+                if w.Underline() > 0 {
+                    w.SetUnderline(w.Underline() - 1)
+                }
+            }
+            if tname == "h1" || tname == "h2" || tname == "h3" {
+                w.Newline(2)
+                w.SetHeading(i32.From(values.SmallOfU8(cells.ByteAt(tname, 1))) - 48)
+            }
+            if tname == "/h1" || tname == "/h2" || tname == "/h3" {
+                w.Flush()
+                w.SetHeading(0)
+                w.Newline(2)
+            }
+            if tname == "br" {
+                w.Newline(1)
+            }
+            if tname == "p" || tname == "/p" {
+                w.Newline(2)
+            }
+            if tname == "div" || tname == "/div" || tname == "tr" || tname == "/table" || tname == "blockquote" || tname == "/blockquote" || tname == "ul" || tname == "/ul" || tname == "ol" || tname == "/ol" {
+                w.Newline(1)
+            }
+            if tname == "li" {
+                w.Newline(1)
+                w.Text("• ")
+            }
+            if tname == "td" {
+                w.Space()
+            }
+            if tname == "a" {
+                w.Flush()
+                w.SetLink(LinkTarget(cells.Substring(cells.Substring(html, i + 1, -1), 0, end - i - 1)))
+            }
+            if tname == "/a" {
+                w.Flush()
+                w.SetLink("")
+            }
+            i = end + 1
+            continue
+        }
+        if skipUntil != "" {
+            i += 1
+            continue
+        }
+        if c == 13 || c == 10 || c == 9 || c == 32 {
+            w.Space()
+            i += 1
+            continue
+        }
+        var next = cells.IndexOfChar(html, 60, i)
+        if next < 0 {
+            next = n
+        }
+        var stop = i
+        while stop < next && cells.ByteAt(html, stop) != 13 && cells.ByteAt(html, stop) != 10 && cells.ByteAt(html, stop) != 9 && cells.ByteAt(html, stop) != 32 {
+            stop += 1
+        }
+        w.Text(cells.Substring(cells.Substring(html, i, -1), 0, stop - i))
+        i = stop
+    }
+    w.Flush()
+    return cells.Strip(w.Result().Text())
+}
+
+fn HasRemote(html String) bool {
+    const low = values.Down(html)
+    const ln = cells.Length(low)
+    const keys = cells.TextsOf(["src=", "background=", "url(", "srcset=", "poster=", "href="])
+    for k in keys.Items() {
+        var pos = 0
+        while true {
+            pos = cells.IndexOf(low, k, pos)
+            if !(pos >= 0) break
+            var v = pos + cells.Length(k)
+            while v < ln && (cells.ByteAt(low, v) == 34 || cells.ByteAt(low, v) == 39 || cells.ByteAt(low, v) == 32) {
+                v += 1
+            }
+            const rest = cells.Substring(low, v, -1)
+            const remote = strings.StartsWith(rest, "http:") || strings.StartsWith(rest, "https:") || strings.StartsWith(rest, "//")
+            if remote && k != "href=" return true
+            if remote && k == "href=" {
+                var tagStart = pos
+                while tagStart > 0 && cells.ByteAt(low, tagStart) != 60 {
+                    tagStart -= 1
+                }
+                if tagStart >= 0 && strings.StartsWith(cells.Substring(low, tagStart, -1), "<link") return true
+            }
+            pos = v
+        }
+    }
+    return false
+}
+
+fn InlineCids(html String, parts cells.Map<String, Attachment>) String {
+    if parts.Size() == 0 || !strings.Contains(values.Down(html), "cid:") return strings.Copy(html)
+    const sb = cells.NewWriter()
+    var pos = 0
+    const low = values.Down(html)
+    const hn = cells.Length(html)
+    while true {
+        const at = cells.IndexOf(low, "cid:", pos)
+        if at < 0 break
+        var end = at + 4
+        while end < hn && cells.ByteAt(html, end) != 34 && cells.ByteAt(html, end) != 39 && cells.ByteAt(html, end) != 41 && cells.ByteAt(html, end) != 32 && cells.ByteAt(html, end) != 62 {
+            end += 1
+        }
+        const id = cells.Or(platform.UriUnescape(cells.Substring(html, at + 4, end - at - 4), ""), cells.Substring(html, at + 4, end - at - 4))
+        sb.Append(cells.Substring(html, pos, at - pos))
+        const a = values.ValueOr<Attachment>(parts.Get(id), NoAttachment())
+        if !a.IsNull() && a.Data().Size() < 8 * 1024 * 1024 {
+            sb.Append("data:" + a.ContentType() + ";base64," + values.EncodeBase64(a.Data()))
+        } else {
+            sb.Append("about:blank")
+        }
+        pos = end
+    }
+    sb.Append(cells.Substring(html, pos, -1))
+    return sb.Text()
+}
+
+fn Policy(allowRemote bool) String {
+    const img = "data: https: http:" if allowRemote else "data:"
+    return "default-src 'none'; img-src " + img + "; style-src 'unsafe-inline'" + (" https: http:" if allowRemote else "") + "; font-src data:; media-src 'none'; script-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'"
+}
+
+fn Document(html String, parts cells.Map<String, Attachment>, allowRemote bool) String {
+    const body = InlineCids(html, parts)
+    const meta = "<meta http-equiv=\"Content-Security-Policy\" content=\"" + Policy(allowRemote) + "\"><meta charset=\"utf-8\"><meta name=\"color-scheme\" content=\"light\"><style>html{background:#ffffff;color:#1d1d1f;}body{margin:18px;font-family:sans-serif;font-size:14px;line-height:1.45;word-wrap:break-word;overflow-wrap:anywhere;}img{max-width:100%;height:auto;}blockquote{margin:0 0 0 8px;padding-left:10px;border-left:3px solid #c9c9cf;color:#55555c;}pre{white-space:pre-wrap;}</style>"
+    return "<!DOCTYPE html><html><head>" + meta + "</head><body>" + body + "</body></html>"
+}
+
+fn FromText(text String) String {
+    const sb = cells.NewWriter()
+    for line in cells.Split(text, "\n", 0).Items() {
+        sb.Append(HtmlEscape(line))
+        sb.Append("<br>\n")
+    }
+    return sb.Text()
+}
+
+fn Linkify(escaped String) String {
+    const sb = cells.NewWriter()
+    const n = cells.Length(escaped)
+    var i = 0
+    while i < n {
+        const h = cells.IndexOf(escaped, "http", i)
+        if h < 0 {
+            sb.Append(cells.Substring(escaped, i, -1))
+            break
+        }
+        const rest = cells.Substring(escaped, h, -1)
+        if !strings.StartsWith(rest, "http://") && !strings.StartsWith(rest, "https://") {
+            sb.Append(cells.Substring(cells.Substring(escaped, i, -1), 0, h - i + 4))
+            i = h + 4
+            continue
+        }
+        var e = h
+        while e < n && cells.ByteAt(escaped, e) != 32 && cells.ByteAt(escaped, e) != 10 && cells.ByteAt(escaped, e) != 60 && cells.ByteAt(escaped, e) != 34 && cells.ByteAt(escaped, e) != 9 && !(cells.ByteAt(escaped, e) == 38 && strings.StartsWith(cells.Substring(escaped, e, -1), "&gt;")) {
+            e += 1
+        }
+        while e > h && (cells.ByteAt(escaped, e - 1) == 46 || cells.ByteAt(escaped, e - 1) == 44 || cells.ByteAt(escaped, e - 1) == 41 || cells.ByteAt(escaped, e - 1) == 59) {
+            e -= 1
+        }
+        const url = cells.Substring(cells.Substring(escaped, h, -1), 0, e - h)
+        sb.Append(cells.Substring(cells.Substring(escaped, i, -1), 0, h - i))
+        sb.Append("<a href=\"" + url + "\">" + url + "</a>")
+        i = e
+    }
+    return sb.Text()
+}
+
+fn PlainBody(text String) String {
+    const sb = cells.NewWriterWith("<div class=\"lettere-plain\">")
+    var depth = 0
+    for raw in cells.Split(cells.Chomp(values.Replaced(text, "\r\n", "\n")), "\n", 0).Items() {
+        var q = 0
+        var line = strings.Copy(raw)
+        while strings.StartsWith(line, ">") {
+            q += 1
+            line = cells.Substring(line, 1, -1)
+            if strings.StartsWith(line, " ") {
+                line = cells.Substring(line, 1, -1)
+            }
+        }
+        while depth < q {
+            sb.Append("<blockquote>")
+            depth += 1
+        }
+        while depth > q {
+            sb.Append("</blockquote>")
+            depth -= 1
+        }
+        sb.Append(Linkify(HtmlEscape(line)))
+        sb.Append("<br>\n")
+    }
+    while true {
+        const before = depth
+        depth -= 1
+        if !(before > 0) break
+        sb.Append("</blockquote>")
+    }
+    sb.Append("</div>")
+    return sb.Text()
+}
+
+fn MessageDocument(msg MimeMessage, allowRemote bool, dark bool, overrideText String) String {
+    var body Option<String> = .None
+    if overrideText != "" {
+        body = .Some(PlainBody(overrideText))
+    } else {
+        if msg.TextHtml() != "" {
+            body = .Some(msg.TextHtml())
+        } else {
+            body = .Some(PlainBody(msg.TextPlain()))
+        }
+    }
+    const doc = Document(cells.OrEmpty(body), msg.InlineParts(), allowRemote)
+    const extra = "<style>.lettere-plain{white-space:normal;font-family:sans-serif;}body{margin:4px 2px;}</style>" + FoldStyle() + (DarkStyle() if dark else LightStyle())
+    return values.Replaced(doc, "</head>", extra + "</head>")
+}
+
+fn OuterPolicy(allowRemote bool) String {
+    const img = "data: https: http:" if allowRemote else "data:"
+    return "default-src 'none'; img-src " + img + "; style-src 'unsafe-inline'" + (" https: http:" if allowRemote else "") + "; font-src data:; frame-src 'self' about: data:; child-src 'self' about: data:; script-src 'none'; object-src 'none'; form-action 'none'"
+}
+
+fn Attr(s String) String {
+    return values.Replaced(values.Replaced(values.Replaced(values.Replaced(s, "&", "&amp;"), "\"", "&quot;"), "<", "&lt;"), ">", "&gt;")
+}
+
+fn parseWhole(value String, base i32, &result i64) bool {
+    const size = cells.Length(value)
+    var index = 0
+    var negative = false
+    if size > 0 && (cells.ByteAt(value, 0) == 45 || cells.ByteAt(value, 0) == 43) {
+        negative = cells.ByteAt(value, 0) == 45
+        index = 1
+    }
+    if index >= size return false
+    var total i64 = 0
+    while index < size {
+        const digit = hexDigit(i32.From(cells.ByteAt(value, index)))
+        if digit < 0 || digit >= base return false
+        if total > 9223372036854775 return false
+        total = total * i64.From(base) + i64.From(digit)
+        index += 1
+    }
+    result = -total if negative else total
+    true
+}
+
+fn hexDigit(byte i32) i32 {
+    if byte >= 48 && byte <= 57 return byte - 48
+    if byte >= 65 && byte <= 70 return byte - 55
+    if byte >= 97 && byte <= 102 return byte - 87
+    -1
+}

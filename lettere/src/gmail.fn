@@ -1,0 +1,800 @@
+package lettere
+
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.platform
+import sinty.streams
+import sinty.values
+import std.text as strings
+
+struct gmailBackendData {
+    owner weakAccountSync
+    api ApiClient
+    connected bool
+    labelNames cells.Map<String, String>
+    labelIds cells.Map<String, String>
+}
+
+struct GmailBackend implements cells.Handle<GmailBackend> {
+    base MailBackend
+    cell cells.Cell<gmailBackendData>
+
+    fn Clone(self) GmailBackend { GmailBackend { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other GmailBackend) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Owner(self) AccountSync { cells.Read(self.cell, fn(data gmailBackendData) AccountSync { data.owner.Get() }) }
+
+    fn SetOwner(self, value AccountSync) void { self.cell.Edit(fn(&data gmailBackendData) void capture(value) { data.owner = value.Weak() }) }
+
+    fn Api(self) ApiClient { cells.Read(self.cell, fn(data gmailBackendData) ApiClient { data.api.Clone() }) }
+
+    fn SetApi(self, value ApiClient) void { self.cell.Edit(fn(&data gmailBackendData) void capture(value) { data.api = value.Clone() }) }
+
+    fn Connected(self) bool { cells.Read(self.cell, fn(data gmailBackendData) bool { data.connected }) }
+
+    fn SetConnected(self, value bool) void { self.cell.Edit(fn(&data gmailBackendData) void capture(value) { data.connected = value }) }
+
+    fn LabelNames(self) cells.Map<String, String> { cells.Read(self.cell, fn(data gmailBackendData) cells.Map<String, String> { data.labelNames.Clone() }) }
+
+    fn SetLabelNames(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data gmailBackendData) void capture(value) { data.labelNames = value.Clone() }) }
+
+    fn LabelIds(self) cells.Map<String, String> { cells.Read(self.cell, fn(data gmailBackendData) cells.Map<String, String> { data.labelIds.Clone() }) }
+
+    fn SetLabelIds(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data gmailBackendData) void capture(value) { data.labelIds = value.Clone() }) }
+
+    fn ConcurrentBodies(self) bool {
+        return true
+    }
+
+    fn Online(self) bool {
+        return self.Connected()
+    }
+
+    fn SendsMail(self) bool {
+        return true
+    }
+
+    fn SavesSent(self) bool {
+        return true
+    }
+
+    fn SupportsRules(self) bool {
+        return true
+    }
+
+    fn SupportsAutoReply(self) bool {
+        return true
+    }
+
+    fn ProtocolName(self) String {
+        return "Gmail"
+    }
+
+    fn Root(self) String {
+        const u = self.base.Account().ApiUrl() if self.base.Account().ApiUrl() != "" else "https://gmail.googleapis.com/gmail/v1/users/me/"
+        return strings.Copy(u) if strings.EndsWith(u, "/") else u + "/"
+    }
+
+    fn UploadRoot(self) String {
+        return values.Replaced(self.Root(), "/gmail/v1/", "/upload/gmail/v1/")
+    }
+
+    fn Connect(self) Result<bool, values.Fault> {
+        const got = self.Api().Json("GET", self.Root() + "profile", jsondoc.NoNode(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+        const node = got.Clone()
+        if self.base.Store().GetValue(self.base.Account().IdValue(), "gmail-history").IsNone() {
+            self.base.Store().SetValue(self.base.Account().IdValue(), "gmail-history", .Some(JsStr(node.GetObject(), "historyId", "")))
+        }
+        self.SetConnected(true)
+        .Ok(true)
+    }
+
+    fn Disconnect(self) void {
+        self.SetConnected(false)
+    }
+
+    fn ListFolders(self) Result<cells.List<RemoteFolder>, values.Fault> {
+        const got = self.Api().Json("GET", self.Root() + "labels", jsondoc.NoNode(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+        const node = got.Clone()
+        const list = cells.Handles<RemoteFolder>()
+        self.LabelNames().Clear()
+        self.LabelIds().Clear()
+        const labels = Arr(node.GetObject(), "labels")
+        const all = NewRemoteFolder()
+        all.SetPath("ALL")
+        all.SetName(i18n.TrIn("singularity-lettere", "All Mail"))
+        all.SetRole("archive")
+        list.Add(all.Clone())
+        if !labels.IsNull() {
+            for n in labels.GetElements().Items() {
+                const o = n.GetObject()
+                const id = JsStr(o, "id", "")
+                const name = JsStr(o, "name", "")
+                self.LabelNames().Set(strings.Copy(id), strings.Copy(name))
+                self.LabelIds().Set(values.Down(name), strings.Copy(id))
+                const typeValue = JsStr(o, "type", "")
+                if typeValue == "system" && GmailBackendRoleOf(id) == "" continue
+                const r = NewRemoteFolder()
+                r.SetPath(strings.Copy(id))
+                r.SetDelimiter("/")
+                r.SetName(cells.Substring(name, values.LastIndexOfChar(name, 47, 0) + 1, -1) if strings.Contains(name, "/") else strings.Copy(name))
+                if strings.Contains(name, "/") {
+                    const parentName = cells.Substring(name, 0, values.LastIndexOfChar(name, 47, 0))
+                    for p in labels.GetElements().Items() {
+                        if JsStr(p.GetObject(), "name", "") == parentName {
+                            r.SetParent(JsStr(p.GetObject(), "id", ""))
+                        }
+                    }
+                }
+                r.SetRole(GmailBackendRoleOf(id))
+                list.Add(r.Clone())
+            }
+        }
+        return .Ok(list)
+    }
+
+    fn LabelQuery(self, f Folder) String {
+        if f.Path() == "ALL" return ""
+        return "labelIds=" + platform.UriEscape(f.Path(), "", false) + "&"
+    }
+
+    fn ListIds(self, f Folder, query String, cap i32) Result<cells.List<String>, values.Fault> {
+        const ids = cells.Texts()
+        var token = ""
+        while ids.Size() < cap {
+            const url = self.Root() + "messages?" + self.LabelQuery(f) + "maxResults=500" + ("&q=" + platform.UriEscape(query, "", false) if query != "" else "") + ("&pageToken=" + token if token != "" else "") + ("&includeSpamTrash=true" if f.Path() == "TRASH" || f.Path() == "SPAM" else "")
+            const got = self.Api().Json("GET", url, jsondoc.NoNode(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+            const node = got.Clone()
+            const o = node.GetObject()
+            const msgs = Arr(o, "messages")
+            if !msgs.IsNull() {
+                for n in msgs.GetElements().Items() {
+                    ids.Add(JsStr(n.GetObject(), "id", ""))
+                }
+            }
+            token = JsStr(o, "nextPageToken", "")
+            if token == "" break
+        }
+        return .Ok(ids)
+    }
+
+    fn FlagsOf(self, labels jsondoc.Array) i32 {
+        var flags = 1
+        if labels.IsNull() return flags
+        for n in labels.GetElements().Items() {
+            const subject = n.GetString()
+            if cells.IsText(subject, "UNREAD") {
+                flags = flags & (~1)
+            }
+            if cells.IsText(subject, "STARRED") {
+                flags = flags | 2
+            }
+            if cells.IsText(subject, "DRAFT") {
+                flags = flags | 8
+            }
+        }
+        return flags
+    }
+
+    fn CategoriesOf(self, labels jsondoc.Array) String {
+        const parts = cells.Texts()
+        if labels.IsNull() return ""
+        for n in labels.GetElements().Items() {
+            const id = n.GetString()
+            if !strings.StartsWith(cells.OrEmpty(id), "Label_") continue
+            const name = self.LabelNames().Get(cells.OrEmpty(id))
+            if !name.IsNone() {
+                parts.Add(cells.OrEmpty(name))
+            }
+        }
+        return cells.Join(cells.CharText(31), parts.Copy())
+    }
+
+    fn SyncFolder(self, f Folder, notify bool, fresh cells.List<MessageInfo>) Result<bool, values.Fault> {
+        const initial = f.SyncState() == ""
+        const done = self.ApplyHistory() else fault { return .Err(fault) }
+        discard done
+        const got = self.ListIds(f, "", 2000) else fault { return .Err(fault) }
+        const ids = got.Clone()
+        const present = cells.TextSet()
+        values.AddKeys(present, ids)
+        const local = self.base.Store().RidMap(f.IdValue())
+        self.base.Store().Begin()
+        for key in local.Keys().Items() {
+            const entry = local.At(key)
+            if !present.Has(key) {
+                self.base.Store().DeleteMessage(entry)
+            }
+        }
+        self.base.Store().Commit()
+        for id in ids.Items() {
+            if local.Has(id) continue
+            const got2 = self.Api().Json("GET", self.Root() + "messages/" + id + "?format=metadata&" + GmailBackendMetadata(), jsondoc.NoNode(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+            const node = got2.Clone()
+            const o = node.GetObject()
+            const labels = Arr(o, "labelIds")
+            const flags = self.FlagsOf(labels)
+            const date = Num(o, "internalDate", 0) / 1000
+            const nid = self.base.Store().InsertMessage(f, self.base.Store().MaxUid(f.IdValue()) + 1, flags, Num(o, "sizeEstimate", 0), values.OctetsOfText(GmailBackendHeaderOf(o)), date, id, JsStr(o, "threadId", ""), self.CategoriesOf(labels))
+            const focus = GmailBackendFocusOf(labels)
+            if f.Role() == "inbox" && focus >= 0 {
+                self.base.Store().SetFocus(nid, focus)
+            }
+            if notify && !initial && (flags & 1) == 0 {
+                const m = self.base.Store().Message(nid)
+                if !m.IsNull() {
+                    fresh.Add(m.Clone())
+                }
+            }
+        }
+        f.SetSyncState("listed")
+        self.base.Store().SetFolderState(f)
+        .Ok(true)
+    }
+
+    fn ApplyHistory(self) Result<bool, values.Fault> {
+        const start = self.base.Store().GetValue(self.base.Account().IdValue(), "gmail-history")
+        if start.IsNone() || cells.IsText(start, "") return .Ok(true)
+        var token = ""
+        var latest = cells.CopyOption(start)
+        while true {
+            var node = jsondoc.NoNode()
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = self.Api().Json("GET", self.Root() + "history?startHistoryId=" + cells.OrEmpty(start) + ("&pageToken=" + token if token != "" else ""), jsondoc.NoNode(), cells.NullMap<String, String>()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                node = got.Clone()
+                break
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("Singularity.Apps.Lettere.MailError") {
+                        const e = raised.Clone()
+                        const got = self.Api().Json("GET", self.Root() + "profile", jsondoc.NoNode(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+                        const profile = got.Clone()
+                        self.base.Store().SetValue(self.base.Account().IdValue(), "gmail-history", .Some(JsStr(profile.GetObject(), "historyId", "")))
+                        return .Ok(true)
+                    } else {
+                        return .Err(raised.Clone())
+                    }
+                }
+                None: {}
+            }
+            const o = node.GetObject()
+            latest = .Some(JsStr(o, "historyId", cells.OrEmpty(latest)))
+            const history = Arr(o, "history")
+            if !history.IsNull() {
+                for h in history.GetElements().Items() {
+                    const ho = h.GetObject()
+                    for key in cells.TextsOf(["labelsAdded", "labelsRemoved"]).Items() {
+                        const changes = Arr(ho, key)
+                        if changes.IsNull() continue
+                        for c in changes.GetElements().Items() {
+                            const msg = Obj(c.GetObject(), "message")
+                            self.UpdateLabels(JsStr(msg, "id", ""), Arr(msg, "labelIds"))
+                        }
+                    }
+                    const deleted = Arr(ho, "messagesDeleted")
+                    if !deleted.IsNull() {
+                        for c in deleted.GetElements().Items() {
+                            const id = JsStr(Obj(c.GetObject(), "message"), "id", "")
+                            for f in self.base.Store().Folders(self.base.Account().IdValue()).Items() {
+                                const lid = self.base.Store().IdForRid(f.IdValue(), id)
+                                if lid != 0 {
+                                    self.base.Store().DeleteMessage(lid)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            token = JsStr(o, "nextPageToken", "")
+            if token == "" break
+        }
+        self.base.Store().SetValue(self.base.Account().IdValue(), "gmail-history", latest)
+        .Ok(true)
+    }
+
+    fn UpdateLabels(self, id String, labels jsondoc.Array) void {
+        if id == "" || labels.IsNull() return
+        const flags = self.FlagsOf(labels)
+        const cats = self.CategoriesOf(labels)
+        for f in self.base.Store().Folders(self.base.Account().IdValue()).Items() {
+            const lid = self.base.Store().IdForRid(f.IdValue(), id)
+            if lid == 0 continue
+            const m = self.base.Store().Message(lid)
+            const keep = m.Flags() & (((128 | 4) | 32) | 64) if !m.IsNull() else 0
+            self.base.Store().SetState(lid, flags | keep, cats)
+        }
+    }
+
+    fn Prefetch(self, f Folder, limit i32) Result<bool, values.Fault> {
+        for m in self.base.Store().MissingBodyMessages(f.IdValue(), self.base.MaxBodySize(), limit).Items() {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = self.FetchBody(f, m) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const data = got.Clone()
+                if !data.IsNull() {
+                    self.base.Store().SetBody(m.IdValue(), data)
+                }
+                break
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("Singularity.Apps.Lettere.MailError") {
+                    } else {
+                        return .Err(raised.Clone())
+                    }
+                }
+                None: {}
+            }
+        }
+        .Ok(true)
+    }
+
+    fn FetchBody(self, f Folder, m MessageInfo) Result<values.Octets, values.Fault> {
+        const got = self.Api().Json("GET", self.Root() + "messages/" + m.Ident() + "?format=raw", jsondoc.NoNode(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+        const node = got.Clone()
+        return .Ok(FromB64url(JsStr(node.GetObject(), "raw", "")))
+    }
+
+    fn Modify(self, ids String, add cells.List<String>, remove cells.List<String>) Result<bool, values.Fault> {
+        const b = jsondoc.NewBuilder()
+        b.BeginObject()
+        b.SetMemberName("ids")
+        b.BeginArray()
+        for id in cells.Split(ids, ",", 0).Items() {
+            if id != "" {
+                b.AddStringValue(id)
+            }
+        }
+        b.EndArray()
+        b.SetMemberName("addLabelIds")
+        b.BeginArray()
+        for a in add.Items() {
+            b.AddStringValue(a)
+        }
+        b.EndArray()
+        b.SetMemberName("removeLabelIds")
+        b.BeginArray()
+        for r in remove.Items() {
+            b.AddStringValue(r)
+        }
+        b.EndArray()
+        b.EndObject()
+        const got = self.Api().Json("POST", self.Root() + "messages/batchModify", b.GetRoot(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn SetFlags(self, f Folder, ids String, flag i32, on bool) Result<bool, values.Fault> {
+        if flag == 1 {
+            if on {
+                const done = self.Modify(ids, cells.Texts(), cells.TextsOf(["UNREAD"])) else fault { return .Err(fault) }
+                discard done
+            } else {
+                const done = self.Modify(ids, cells.TextsOf(["UNREAD"]), cells.Texts()) else fault { return .Err(fault) }
+                discard done
+            }
+        }
+        if flag == 2 {
+            if on {
+                const done = self.Modify(ids, cells.TextsOf(["STARRED"]), cells.Texts()) else fault { return .Err(fault) }
+                discard done
+            } else {
+                const done = self.Modify(ids, cells.Texts(), cells.TextsOf(["STARRED"])) else fault { return .Err(fault) }
+                discard done
+            }
+        }
+        if flag == 256 {
+            if on {
+                const done = self.Modify(ids, cells.TextsOf(["SPAM"]), cells.TextsOf(["INBOX"])) else fault { return .Err(fault) }
+                discard done
+            }
+        }
+        .Ok(true)
+    }
+
+    fn EnsureLabel(self, name String) Result<String, values.Fault> {
+        const id = self.LabelIds().Get(values.Down(name))
+        if !id.IsNone() return .Ok(cells.OrEmpty(id))
+        const b = jsondoc.NewBuilder()
+        b.BeginObject()
+        b.SetMemberName("name")
+        b.AddStringValue(name)
+        b.SetMemberName("labelListVisibility")
+        b.AddStringValue("labelShow")
+        b.SetMemberName("messageListVisibility")
+        b.AddStringValue("show")
+        b.EndObject()
+        const got = self.Api().Json("POST", self.Root() + "labels", b.GetRoot(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+        const node = got.Clone()
+        const made = JsStr(node.GetObject(), "id", "")
+        self.LabelIds().Set(values.Down(name), strings.Copy(made))
+        self.LabelNames().Set(strings.Copy(made), strings.Copy(name))
+        return .Ok(made)
+    }
+
+    fn SetKeywords(self, f Folder, ids String, add cells.List<String>, remove cells.List<String>) Result<bool, values.Fault> {
+        var a = cells.Texts()
+        for n in add.Items() {
+            const got = self.EnsureLabel(n) else fault { return .Err(fault) }
+            a.Add(strings.Copy(got))
+        }
+        var r = cells.Texts()
+        for n2 in remove.Items() {
+            const id = self.LabelIds().Get(values.Down(n2))
+            if !id.IsNone() {
+                r.Add(cells.OrEmpty(id))
+            }
+        }
+        const done = self.Modify(ids, a, r) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn Move(self, f Folder, ids String, dest Folder) Result<bool, values.Fault> {
+        if dest.Path() == "TRASH" {
+            for id in cells.Split(ids, ",", 0).Items() {
+                if id != "" {
+                    const got = self.Api().Json("POST", self.Root() + "messages/" + id + "/trash", jsondoc.NoNode(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+                }
+            }
+            return .Ok(true)
+        }
+        var add = cells.Texts()
+        if dest.Path() != "ALL" {
+            add.Add(dest.Path())
+        }
+        var remove = cells.Texts()
+        if f.Path() != "ALL" {
+            remove.Add(f.Path())
+        }
+        if f.Path() == "TRASH" {
+            for id in cells.Split(ids, ",", 0).Items() {
+                if id != "" {
+                    const got = self.Api().Json("POST", self.Root() + "messages/" + id + "/untrash", jsondoc.NoNode(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+                }
+            }
+        }
+        if dest.Path() == "SPAM" {
+            remove.Add("INBOX")
+        }
+        const done = self.Modify(ids, add, remove) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn Copy(self, f Folder, ids String, dest Folder) Result<bool, values.Fault> {
+        if dest.Path() == "ALL" return .Ok(true)
+        const done = self.Modify(ids, cells.TextsOf([dest.Path()]), cells.Texts()) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn Expunge(self, f Folder, ids String) Result<bool, values.Fault> {
+        for id in cells.Split(ids, ",", 0).Items() {
+            if id == "" continue
+            const got = self.Api().Raw("DELETE", self.Root() + "messages/" + id, .None, values.NoOctets(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+        }
+        .Ok(true)
+    }
+
+    fn Append(self, f Folder, flags String, raw values.Octets) Result<String, values.Fault> {
+        const b = jsondoc.NewBuilder()
+        b.BeginObject()
+        b.SetMemberName("raw")
+        b.AddStringValue(B64url(raw))
+        b.SetMemberName("labelIds")
+        b.BeginArray()
+        if f.Path() != "ALL" {
+            b.AddStringValue(f.Path())
+        }
+        if !strings.Contains(flags, "\\Seen") {
+            b.AddStringValue("UNREAD")
+        }
+        b.EndArray()
+        b.EndObject()
+        if f.Path() == "DRAFT" {
+            const db = jsondoc.NewBuilder()
+            db.BeginObject()
+            db.SetMemberName("message")
+            db.BeginObject()
+            db.SetMemberName("raw")
+            db.AddStringValue(B64url(raw))
+            db.EndObject()
+            db.EndObject()
+            const got = self.Api().Json("POST", self.Root() + "drafts", db.GetRoot(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+            const dn = got.Clone()
+            return .Ok(JsStr(Obj(dn.GetObject(), "message"), "id", ""))
+        }
+        const got = self.Api().Json("POST", self.Root() + "messages?internalDateSource=dateHeader", b.GetRoot(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+        const node = got.Clone()
+        return .Ok(JsStr(node.GetObject(), "id", ""))
+    }
+
+    fn CreateFolder(self, name String, parent Folder) Result<RemoteFolder, values.Fault> {
+        const full = cells.OrEmpty(self.LabelNames().Get(parent.Path())) + "/" + name if !parent.IsNull() && parent.Path() != "ALL" && self.LabelNames().Has(parent.Path()) else strings.Copy(name)
+        const got = self.EnsureLabel(full) else fault { return .Err(fault) }
+        const id = strings.Copy(got)
+        const r = NewRemoteFolder()
+        r.SetPath(strings.Copy(id))
+        r.SetName(strings.Copy(name))
+        r.SetParent(parent.Path() if !parent.IsNull() else "")
+        return .Ok(r)
+    }
+
+    fn RenameFolder(self, f Folder, name String) Result<bool, values.Fault> {
+        const old = cells.Or(self.LabelNames().Get(f.Path()), f.Name())
+        const full = cells.Substring(old, 0, values.LastIndexOfChar(old, 47, 0) + 1) + name if strings.Contains(old, "/") else strings.Copy(name)
+        const b = jsondoc.NewBuilder()
+        b.BeginObject()
+        b.SetMemberName("name")
+        b.AddStringValue(full)
+        b.EndObject()
+        const got = self.Api().Json("PATCH", self.Root() + "labels/" + f.Path(), b.GetRoot(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn DeleteFolder(self, f Folder) Result<bool, values.Fault> {
+        const got = self.Api().Raw("DELETE", self.Root() + "labels/" + f.Path(), .None, values.NoOctets(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn Search(self, f Folder, q SearchQuery) Result<cells.List<String>, values.Fault> {
+        const gq = q.ToGmail()
+        if gq == "" return .Ok(cells.Texts())
+        const got = self.ListIds(f, gq, 500) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn WaitChanges(self, stop streams.Cancellable) Result<bool, values.Fault> {
+        return .Ok(false)
+    }
+
+    fn Send(self, raw values.Octets, sender String, recipients cells.List<String>) Result<bool, values.Fault> {
+        const b = jsondoc.NewBuilder()
+        b.BeginObject()
+        b.SetMemberName("raw")
+        b.AddStringValue(B64url(raw))
+        b.EndObject()
+        const got = self.Api().Json("POST", self.Root() + "messages/send", b.GetRoot(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn GetAutoReply(self) Result<AutoReply, values.Fault> {
+        const got = self.Api().Json("GET", self.Root() + "settings/vacation", jsondoc.NoNode(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+        const node = got.Clone()
+        const o = node.GetObject()
+        const r = NewAutoReply()
+        r.SetEnabled(Flag(o, "enableAutoReply"))
+        r.SetSubject(JsStr(o, "responseSubject", ""))
+        r.SetMessage(JsStr(o, "responseBodyPlainText", ""))
+        if r.Message() == "" {
+            r.SetMessage(ToText(JsStr(o, "responseBodyHtml", "")))
+        }
+        r.SetExternal(!Flag(o, "restrictToContacts"))
+        r.SetStart(Num(o, "startTime", 0) / 1000)
+        r.SetEnd(Num(o, "endTime", 0) / 1000)
+        return .Ok(r)
+    }
+
+    fn SetAutoReply(self, r AutoReply) Result<bool, values.Fault> {
+        const b = jsondoc.NewBuilder()
+        b.BeginObject()
+        b.SetMemberName("enableAutoReply")
+        b.AddBooleanValue(r.Enabled())
+        b.SetMemberName("responseSubject")
+        b.AddStringValue(r.Subject())
+        b.SetMemberName("responseBodyPlainText")
+        b.AddStringValue(r.Message())
+        b.SetMemberName("restrictToContacts")
+        b.AddBooleanValue(!r.External())
+        if r.Start() > 0 {
+            b.SetMemberName("startTime")
+            b.AddIntValue(r.Start() * 1000)
+        }
+        if r.End() > 0 {
+            b.SetMemberName("endTime")
+            b.AddIntValue(r.End() * 1000)
+        }
+        b.EndObject()
+        const got = self.Api().Json("PUT", self.Root() + "settings/vacation", b.GetRoot(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn UploadRules(self, rules RuleStore) Result<bool, values.Fault> {
+        const known = cells.Or(self.base.Store().GetValue(self.base.Account().IdValue(), "gmail-filters"), "")
+        for id in cells.Split(known, "\n", 0).Items() {
+            if id == "" continue
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = self.Api().Raw("DELETE", self.Root() + "settings/filters/" + id, .None, values.NoOctets(), cells.NullMap<String, String>()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                break
+            }
+        }
+        const made = cells.Texts()
+        for r in rules.Rules().Items() {
+            if !r.Enabled() || !r.OnServer() || r.Account() != "" && r.Account() != self.base.Account().IdValue() continue
+            const b = jsondoc.NewBuilder()
+            b.BeginObject()
+            b.SetMemberName("criteria")
+            b.BeginObject()
+            const extra = cells.Texts()
+            for c in r.Conditions().Items() {
+                const subject = c.Field()
+                if subject == "from" {
+                    b.SetMemberName("from")
+                    b.AddStringValue(c.Value())
+                }
+                if subject == "to" || subject == "recipients" {
+                    b.SetMemberName("to")
+                    b.AddStringValue(c.Value())
+                }
+                if subject == "subject" {
+                    b.SetMemberName("subject")
+                    b.AddStringValue(c.Value())
+                }
+                if subject == "body" {
+                    extra.Add("\"" + c.Value() + "\"")
+                }
+                if subject == "list-id" {
+                    extra.Add("list:" + c.Value())
+                }
+                if subject == "has-attachment" {
+                    b.SetMemberName("hasAttachment")
+                    b.AddBooleanValue(true)
+                }
+                if subject == "size-larger" {
+                    b.SetMemberName("size")
+                    b.AddIntValue(SearchQueryParseSize(c.Value()))
+                    b.SetMemberName("sizeComparison")
+                    b.AddStringValue("larger")
+                }
+            }
+            if extra.Size() > 0 {
+                b.SetMemberName("query")
+                b.AddStringValue(cells.Join(" ", extra.Copy()))
+            }
+            b.EndObject()
+            b.SetMemberName("action")
+            b.BeginObject()
+            const add = cells.Texts()
+            const remove = cells.Texts()
+            var forward = ""
+            for a in r.Actions().Items() {
+                const subject = a.Kind()
+                if subject == "move" {
+                    add.Add(a.Value())
+                    remove.Add("INBOX")
+                }
+                if subject == "copy" {
+                    add.Add(a.Value())
+                }
+                if subject == "archive" {
+                    remove.Add("INBOX")
+                }
+                if subject == "read" {
+                    remove.Add("UNREAD")
+                }
+                if subject == "flag" {
+                    add.Add("STARRED")
+                }
+                if subject == "delete" {
+                    add.Add("TRASH")
+                }
+                if subject == "junk" {
+                    add.Add("SPAM")
+                }
+                if subject == "category" {
+                    const got = self.EnsureLabel(a.Value()) else fault { return .Err(fault) }
+                    add.Add(strings.Copy(got))
+                }
+                if subject == "forward" {
+                    forward = a.Value()
+                }
+            }
+            b.SetMemberName("addLabelIds")
+            b.BeginArray()
+            for s in add.Items() {
+                b.AddStringValue(s)
+            }
+            b.EndArray()
+            b.SetMemberName("removeLabelIds")
+            b.BeginArray()
+            for s2 in remove.Items() {
+                b.AddStringValue(s2)
+            }
+            b.EndArray()
+            if forward != "" {
+                b.SetMemberName("forward")
+                b.AddStringValue(forward)
+            }
+            b.EndObject()
+            b.EndObject()
+            const got = self.Api().Json("POST", self.Root() + "settings/filters", b.GetRoot(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+            const node = got.Clone()
+            made.Add(JsStr(node.GetObject(), "id", ""))
+        }
+        self.base.Store().SetValue(self.base.Account().IdValue(), "gmail-filters", .Some(cells.Join("\n", made.Copy())))
+        .Ok(true)
+    }
+}
+
+fn NoGmailBackend() GmailBackend { GmailBackend { base = NoMailBackend() cell = cells.NullCell<gmailBackendData>() } }
+
+fn gmailBackendFields() gmailBackendData {
+
+    gmailBackendData {
+        owner = NoAccountSync().Weak()
+        api = NoApiClient()
+        connected = false
+        labelNames = cells.TextTable()
+        labelIds = cells.TextTable()
+    }
+}
+
+fn freshGmailBackend() GmailBackend {
+    const cell0 = cells.NewCell(gmailBackendFields())
+    GmailBackend { base = MailBackend { cell = cells.NewCell(mailBackendFields()) sort = .GmailBackend(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewGmailBackend(owner AccountSync) GmailBackend {
+    const made = freshGmailBackend()
+    made.SetOwner(owner.Clone())
+    made.base.SetAccount(owner.Account())
+    made.base.SetStore(owner.Store())
+    made.SetApi(NewApiClient(owner, false))
+    made
+}
+
+fn GmailBackendMetadata() String { "metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Subject&metadataHeaders=Date&metadataHeaders=Message-ID&metadataHeaders=In-Reply-To&metadataHeaders=References&metadataHeaders=Content-Type&metadataHeaders=List-Unsubscribe&metadataHeaders=List-Unsubscribe-Post&metadataHeaders=List-Id&metadataHeaders=Importance&metadataHeaders=X-Priority&metadataHeaders=Disposition-Notification-To&metadataHeaders=Reply-To&metadataHeaders=Precedence" }
+
+fn GmailBackendRoleOf(id String) String {
+    if id == "INBOX" return "inbox"
+    if id == "SENT" return "sent"
+    if id == "DRAFT" return "drafts"
+    if id == "TRASH" return "trash"
+    if id == "SPAM" return "junk"
+    if id == "ALL" return "archive"
+    return ""
+}
+
+fn GmailBackendFocusOf(labels jsondoc.Array) i32 {
+    if labels.IsNull() return -1
+    for n in labels.GetElements().Items() {
+        const subject = n.GetString()
+        if cells.IsText(subject, "CATEGORY_PERSONAL") return 1
+        if cells.IsText(subject, "CATEGORY_PROMOTIONS") || cells.IsText(subject, "CATEGORY_SOCIAL") || cells.IsText(subject, "CATEGORY_UPDATES") || cells.IsText(subject, "CATEGORY_FORUMS") {
+            return 0
+        }
+    }
+    return -1
+}
+
+fn GmailBackendHeaderOf(msg jsondoc.Object) String {
+    const sb = cells.NewWriter()
+    const payload = Obj(msg, "payload")
+    const headers = Arr(payload, "headers")
+    if !headers.IsNull() {
+        for n in headers.GetElements().Items() {
+            const h = n.GetObject()
+            sb.Append(JsStr(h, "name", "") + ": " + values.Replaced(values.Replaced(JsStr(h, "value", ""), "\r\n", " "), "\n", " ") + "\r\n")
+        }
+    }
+    sb.Append("\r\n")
+    return sb.Text()
+}

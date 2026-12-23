@@ -1,0 +1,904 @@
+package lettere
+
+import sinty.cells
+import sinty.jsondoc
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+struct searchTermData {
+    key String
+    value String
+    negated bool
+}
+
+struct SearchTerm implements cells.Handle<SearchTerm> {
+    cell cells.Cell<searchTermData>
+
+    fn Clone(self) SearchTerm { SearchTerm { cell = self.cell.Clone() } }
+
+    fn Same(self, other SearchTerm) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Key(self) String { cells.Read(self.cell, fn(data searchTermData) String { strings.Copy(data.key) }) }
+
+    fn SetKey(self, value String) void { self.cell.Edit(fn(&data searchTermData) void capture(value) { data.key = strings.Copy(value) }) }
+
+    fn Value(self) String { cells.Read(self.cell, fn(data searchTermData) String { strings.Copy(data.value) }) }
+
+    fn SetValue(self, value String) void { self.cell.Edit(fn(&data searchTermData) void capture(value) { data.value = strings.Copy(value) }) }
+
+    fn Negated(self) bool { cells.Read(self.cell, fn(data searchTermData) bool { data.negated }) }
+
+    fn SetNegated(self, value bool) void { self.cell.Edit(fn(&data searchTermData) void capture(value) { data.negated = value }) }
+}
+
+fn NoSearchTerm() SearchTerm { SearchTerm { cell = cells.NullCell<searchTermData>() } }
+
+fn searchTermFields() searchTermData {
+
+    searchTermData {
+        key = ""
+        value = ""
+        negated = false
+    }
+}
+
+fn freshSearchTerm() SearchTerm {
+
+    SearchTerm { cell = cells.NewCell(searchTermFields()) }
+}
+
+fn NewSearchTerm(key String, valueValue String, negated bool) SearchTerm {
+    const made = freshSearchTerm()
+    made.SetKey(strings.Copy(key))
+    made.SetValue(strings.Copy(valueValue))
+    made.SetNegated(negated)
+    made
+}
+
+struct searchQueryData {
+    terms cells.List<SearchTerm>
+    folderName String
+    accountName String
+}
+
+struct SearchQuery implements cells.Handle<SearchQuery> {
+    cell cells.Cell<searchQueryData>
+
+    fn Clone(self) SearchQuery { SearchQuery { cell = self.cell.Clone() } }
+
+    fn Same(self, other SearchQuery) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Terms(self) cells.List<SearchTerm> { cells.Read(self.cell, fn(data searchQueryData) cells.List<SearchTerm> { data.terms.Clone() }) }
+
+    fn SetTerms(self, value cells.List<SearchTerm>) void { self.cell.Edit(fn(&data searchQueryData) void capture(value) { data.terms = value.Clone() }) }
+
+    fn FolderName(self) String { cells.Read(self.cell, fn(data searchQueryData) String { strings.Copy(data.folderName) }) }
+
+    fn SetFolderName(self, value String) void { self.cell.Edit(fn(&data searchQueryData) void capture(value) { data.folderName = strings.Copy(value) }) }
+
+    fn AccountName(self) String { cells.Read(self.cell, fn(data searchQueryData) String { strings.Copy(data.accountName) }) }
+
+    fn SetAccountName(self, value String) void { self.cell.Edit(fn(&data searchQueryData) void capture(value) { data.accountName = strings.Copy(value) }) }
+
+    fn IsEmpty(self) bool {
+        return self.Terms().Size() == 0 && self.FolderName() == "" && self.AccountName() == ""
+    }
+
+    fn AllFolders(self) bool {
+        for t in self.Terms().Items() {
+            if t.Key() == "in" && values.Down(t.Value()) == "all" return true
+        }
+        return false
+    }
+
+    fn ToSql(self, binds cells.List<String>) String {
+        const parts = cells.Texts()
+        for t in self.Terms().Items() {
+            var clause Option<String> = .None
+            const subject = t.Key()
+            if subject == "text" {
+                clause = .Some("m.id IN (SELECT rowid FROM search WHERE search MATCH ?)")
+                binds.Add(SearchQueryFtsValue("", t.Value()))
+            }
+            if subject == "subject" {
+                clause = .Some("m.id IN (SELECT rowid FROM search WHERE search MATCH ?)")
+                binds.Add(SearchQueryFtsValue("subject", t.Value()))
+            }
+            if subject == "body" {
+                clause = .Some("m.id IN (SELECT rowid FROM search WHERE search MATCH ?)")
+                binds.Add(SearchQueryFtsValue("body", t.Value()))
+            }
+            if subject == "filename" {
+                clause = .Some("m.id IN (SELECT rowid FROM search WHERE search MATCH ?)")
+                binds.Add(SearchQueryFtsValue("body", t.Value()))
+            }
+            if subject == "from" {
+                clause = .Some("(lower(m.sender_email) LIKE ? ESCAPE '\\' OR lower(m.sender_name) LIKE ? ESCAPE '\\')")
+                binds.Add(SearchQueryLike(t.Value()))
+                binds.Add(SearchQueryLike(t.Value()))
+            }
+            if subject == "to" {
+                clause = .Some("(lower(m.to_list) LIKE ? ESCAPE '\\' OR lower(m.cc_list) LIKE ? ESCAPE '\\')")
+                binds.Add(SearchQueryLike(t.Value()))
+                binds.Add(SearchQueryLike(t.Value()))
+            }
+            if subject == "cc" {
+                clause = .Some("lower(m.cc_list) LIKE ? ESCAPE '\\'")
+                binds.Add(SearchQueryLike(t.Value()))
+            }
+            if subject == "has" {
+                const subject2 = values.Down(t.Value())
+                if subject2 == "attachment" || subject2 == "attachments" || subject2 == "allegato" || subject2 == "allegati" {
+                    clause = .Some("m.has_attach = 1")
+                }
+                if subject2 == "flag" || subject2 == "star" {
+                    clause = .Some("(m.flags & 2) != 0")
+                }
+                if subject2 == "category" || subject2 == "userlabels" {
+                    clause = .Some("m.keywords != ''")
+                }
+            }
+            if subject == "is" {
+                const subject2 = values.Down(t.Value())
+                if subject2 == "unread" || subject2 == "nonletto" {
+                    clause = .Some("(m.flags & 1) = 0")
+                }
+                if subject2 == "read" || subject2 == "letto" {
+                    clause = .Some("(m.flags & 1) != 0")
+                }
+                if subject2 == "flagged" || subject2 == "starred" || subject2 == "contrassegnato" {
+                    clause = .Some("(m.flags & 2) != 0")
+                }
+                if subject2 == "answered" || subject2 == "replied" {
+                    clause = .Some("(m.flags & 4) != 0")
+                }
+                if subject2 == "pinned" {
+                    clause = .Some("(m.flags & 128) != 0")
+                }
+                if subject2 == "completed" || subject2 == "done" {
+                    clause = .Some("(m.flags & 64) != 0")
+                }
+                if subject2 == "important" || subject2 == "high" {
+                    clause = .Some("m.importance > 0")
+                }
+                if subject2 == "focused" {
+                    clause = .Some("m.focus != 0")
+                }
+                if subject2 == "other" {
+                    clause = .Some("m.focus = 0")
+                }
+            }
+            if subject == "in" {
+                while true {
+                    if values.Down(t.Value()) == "all" break
+                    clause = .Some("(lower(f.name) = ? OR lower(f.path) = ? OR f.role = ?)")
+                    binds.Add(values.Down(t.Value()))
+                    binds.Add(values.Down(t.Value()))
+                    binds.Add(SearchQueryRoleAlias(t.Value()))
+                    break
+                }
+            }
+            if subject == "category" {
+                clause = .Some(("('" + cells.CharText(31) + "' || lower(m.keywords) || '" + cells.CharText(31) + "') LIKE ? ESCAPE '\\'"))
+                binds.Add(("%" + cells.CharText(31)) + values.Replaced(values.Replaced(values.Down(t.Value()), "_", " "), "%", "\\%") + (cells.CharText(31) + "%"))
+            }
+            if subject == "before" {
+                const d = SearchQueryParseDay(t.Value(), false)
+                if d >= 0 {
+                    clause = .Some("m.date < " + format.I64(d))
+                }
+            }
+            if subject == "after" {
+                const d = SearchQueryParseDay(t.Value(), true)
+                if d >= 0 {
+                    clause = .Some("m.date >= " + format.I64(d - 86400))
+                }
+            }
+            if subject == "on" {
+                const d = SearchQueryParseDay(t.Value(), false)
+                if d >= 0 {
+                    clause = .Some("(m.date >= " + format.I64(d) + " AND m.date < " + format.I64(d + 86400) + ")")
+                }
+            }
+            if subject == "older" {
+                const a = SearchQueryParseAge(t.Value())
+                if a >= 0 {
+                    clause = .Some("m.date < " + format.I64(platform.DateTimeNowUtc().ToUnix() - a))
+                }
+            }
+            if subject == "newer" {
+                const a = SearchQueryParseAge(t.Value())
+                if a >= 0 {
+                    clause = .Some("m.date >= " + format.I64(platform.DateTimeNowUtc().ToUnix() - a))
+                }
+            }
+            if subject == "larger" {
+                const s = SearchQueryParseSize(t.Value())
+                if s >= 0 {
+                    clause = .Some("m.size > " + format.I64(s))
+                }
+            }
+            if subject == "smaller" {
+                const s = SearchQueryParseSize(t.Value())
+                if s >= 0 {
+                    clause = .Some("m.size < " + format.I64(s))
+                }
+            }
+            if subject == "account" {
+                clause = .Some("m.account IN (SELECT DISTINCT account FROM folders WHERE account = ?)")
+                binds.Add(t.Value())
+            }
+            if clause.IsNone() continue
+            parts.Add(cells.OrEmpty(.Some("NOT " + cells.OrEmpty(clause)) if t.Negated() else cells.CopyOption(clause)))
+        }
+        if parts.Size() == 0 return "1"
+        return cells.Join(" AND ", parts.Copy())
+    }
+
+    fn ToImap(self) String {
+        const parts = cells.Texts()
+        for t in self.Terms().Items() {
+            var c Option<String> = .None
+            const v = ImapClientQuote(t.Value())
+            const subject = t.Key()
+            if subject == "text" {
+                c = .Some("TEXT " + v)
+            }
+            if subject == "subject" {
+                c = .Some("SUBJECT " + v)
+            }
+            if subject == "body" {
+                c = .Some("BODY " + v)
+            }
+            if subject == "filename" {
+                c = .Some("BODY " + v)
+            }
+            if subject == "from" {
+                c = .Some("FROM " + v)
+            }
+            if subject == "to" {
+                c = .Some("TO " + v)
+            }
+            if subject == "cc" {
+                c = .Some("CC " + v)
+            }
+            if subject == "category" {
+                c = .Some("KEYWORD " + ToKeyword(t.Value()))
+            }
+            if subject == "has" {
+                if strings.StartsWith(values.Down(t.Value()), "attach") || strings.StartsWith(values.Down(t.Value()), "allegat") {
+                    c = .Some("HEADER Content-Type \"multipart/mixed\"")
+                } else {
+                    if values.Down(t.Value()) == "flag" || values.Down(t.Value()) == "star" {
+                        c = .Some("FLAGGED")
+                    }
+                }
+            }
+            if subject == "is" {
+                const subject2 = values.Down(t.Value())
+                if subject2 == "unread" || subject2 == "nonletto" {
+                    c = .Some("UNSEEN")
+                }
+                if subject2 == "read" || subject2 == "letto" {
+                    c = .Some("SEEN")
+                }
+                if subject2 == "flagged" || subject2 == "starred" || subject2 == "contrassegnato" {
+                    c = .Some("FLAGGED")
+                }
+                if subject2 == "answered" || subject2 == "replied" {
+                    c = .Some("ANSWERED")
+                }
+            }
+            if subject == "before" {
+                const d = SearchQueryParseDay(t.Value(), false)
+                if d >= 0 {
+                    c = .Some("BEFORE " + SearchQueryImapDate(d))
+                }
+            }
+            if subject == "after" {
+                const d = SearchQueryParseDay(t.Value(), false)
+                if d >= 0 {
+                    c = .Some("SINCE " + SearchQueryImapDate(d))
+                }
+            }
+            if subject == "on" {
+                const d = SearchQueryParseDay(t.Value(), false)
+                if d >= 0 {
+                    c = .Some("ON " + SearchQueryImapDate(d))
+                }
+            }
+            if subject == "larger" {
+                const s = SearchQueryParseSize(t.Value())
+                if s >= 0 {
+                    c = .Some("LARGER " + format.I64(s))
+                }
+            }
+            if subject == "smaller" {
+                const s = SearchQueryParseSize(t.Value())
+                if s >= 0 {
+                    c = .Some("SMALLER " + format.I64(s))
+                }
+            }
+            if c.IsNone() continue
+            parts.Add(cells.OrEmpty(.Some("NOT " + cells.OrEmpty(c)) if t.Negated() else cells.CopyOption(c)))
+        }
+        if parts.Size() == 0 return "ALL"
+        return cells.Join(" ", parts.Copy())
+    }
+
+    fn ToGmail(self) String {
+        const parts = cells.Texts()
+        for t in self.Terms().Items() {
+            const v = "\"" + t.Value() + "\"" if strings.Contains(t.Value(), " ") else t.Value()
+            var c Option<String> = .None
+            const subject = t.Key()
+            if subject == "text" {
+                c = .Some(strings.Copy(v))
+            }
+            if subject == "subject" {
+                c = .Some("subject:" + v)
+            }
+            if subject == "body" {
+                c = .Some(strings.Copy(v))
+            }
+            if subject == "filename" {
+                c = .Some("filename:" + v)
+            }
+            if subject == "from" {
+                c = .Some("from:" + v)
+            }
+            if subject == "to" {
+                c = .Some("to:" + v)
+            }
+            if subject == "cc" {
+                c = .Some("cc:" + v)
+            }
+            if subject == "category" {
+                c = .Some("label:" + values.Replaced(v, " ", "-"))
+            }
+            if subject == "has" {
+                c = .Some("has:attachment") if strings.StartsWith(values.Down(t.Value()), "attach") else .None
+            }
+            if subject == "is" {
+                const subject2 = values.Down(t.Value())
+                if subject2 == "unread" {
+                    c = .Some("is:unread")
+                }
+                if subject2 == "read" {
+                    c = .Some("is:read")
+                }
+                if subject2 == "flagged" || subject2 == "starred" {
+                    c = .Some("is:starred")
+                }
+                if subject2 == "important" {
+                    c = .Some("is:important")
+                }
+            }
+            if subject == "before" || subject == "after" {
+                const d = SearchQueryParseDay(t.Value(), false)
+                if d >= 0 {
+                    c = .Some(t.Key() + ":" + platform.DateTimeFromUnixLocal(d).Format("%Y/%m/%d"))
+                }
+            }
+            if subject == "larger" || subject == "smaller" {
+                c = .Some(t.Key() + ":" + t.Value())
+            }
+            if subject == "older" {
+                c = .Some("older_than:" + t.Value())
+            }
+            if subject == "newer" {
+                c = .Some("newer_than:" + t.Value())
+            }
+            if c.IsNone() continue
+            parts.Add(cells.OrEmpty(.Some("-" + cells.OrEmpty(c)) if t.Negated() else cells.CopyOption(c)))
+        }
+        return cells.Join(" ", parts.Copy())
+    }
+
+    fn ToKql(self) String {
+        const parts = cells.Texts()
+        for t in self.Terms().Items() {
+            const v = "\"" + values.Replaced(t.Value(), "\"", "") + "\""
+            var c Option<String> = .None
+            const subject = t.Key()
+            if subject == "text" {
+                c = .Some(values.Replaced(t.Value(), "\"", ""))
+            }
+            if subject == "subject" {
+                c = .Some("subject:" + v)
+            }
+            if subject == "body" {
+                c = .Some("body:" + v)
+            }
+            if subject == "filename" {
+                c = .Some("attachment:" + v)
+            }
+            if subject == "from" {
+                c = .Some("from:" + v)
+            }
+            if subject == "to" {
+                c = .Some("to:" + v)
+            }
+            if subject == "cc" {
+                c = .Some("cc:" + v)
+            }
+            if subject == "category" {
+                c = .Some("category:" + v)
+            }
+            if subject == "has" {
+                c = .Some("hasattachments:true") if strings.StartsWith(values.Down(t.Value()), "attach") else .None
+            }
+            if subject == "is" {
+                if values.Down(t.Value()) == "unread" {
+                    c = .Some("isread:false")
+                } else {
+                    if values.Down(t.Value()) == "read" {
+                        c = .Some("isread:true")
+                    } else {
+                        if values.Down(t.Value()) == "flagged" {
+                            c = .Some("isflagged:true")
+                        }
+                    }
+                }
+            }
+            if subject == "before" {
+                const d = SearchQueryParseDay(t.Value(), false)
+                if d >= 0 {
+                    c = .Some("received<" + platform.DateTimeFromUnixLocal(d).Format("%Y-%m-%d"))
+                }
+            }
+            if subject == "after" {
+                const d = SearchQueryParseDay(t.Value(), false)
+                if d >= 0 {
+                    c = .Some("received>=" + platform.DateTimeFromUnixLocal(d).Format("%Y-%m-%d"))
+                }
+            }
+            if subject == "larger" {
+                const s = SearchQueryParseSize(t.Value())
+                if s >= 0 {
+                    c = .Some("size>" + format.I64(s))
+                }
+            }
+            if subject == "smaller" {
+                const s = SearchQueryParseSize(t.Value())
+                if s >= 0 {
+                    c = .Some("size<" + format.I64(s))
+                }
+            }
+            if c.IsNone() continue
+            parts.Add(cells.OrEmpty(.Some("NOT " + cells.OrEmpty(c)) if t.Negated() else cells.CopyOption(c)))
+        }
+        return cells.Join(" AND ", parts.Copy())
+    }
+
+    fn ToJmapFilter(self) jsondoc.Node {
+        const b = jsondoc.NewBuilder()
+        b.BeginObject()
+        b.SetMemberName("operator")
+        b.AddStringValue("AND")
+        b.SetMemberName("conditions")
+        b.BeginArray()
+        for t in self.Terms().Items() {
+            var prop Option<String> = .None
+            var valueValue = t.Value()
+            const subject = t.Key()
+            if subject == "text" {
+                prop = .Some("text")
+            }
+            if subject == "subject" {
+                prop = .Some("subject")
+            }
+            if subject == "body" {
+                prop = .Some("body")
+            }
+            if subject == "filename" {
+                prop = .Some("text")
+            }
+            if subject == "from" {
+                prop = .Some("from")
+            }
+            if subject == "to" {
+                prop = .Some("to")
+            }
+            if subject == "cc" {
+                prop = .Some("cc")
+            }
+            if subject == "category" {
+                prop = .Some("hasKeyword")
+                valueValue = ToKeyword(t.Value())
+            }
+            if subject == "is" {
+                if values.Down(t.Value()) == "unread" {
+                    prop = .Some("notKeyword")
+                    valueValue = "$seen"
+                } else {
+                    if values.Down(t.Value()) == "read" {
+                        prop = .Some("hasKeyword")
+                        valueValue = "$seen"
+                    } else {
+                        if values.Down(t.Value()) == "flagged" {
+                            prop = .Some("hasKeyword")
+                            valueValue = "$flagged"
+                        }
+                    }
+                }
+            }
+            if subject == "before" {
+                const d = SearchQueryParseDay(t.Value(), false)
+                if d >= 0 {
+                    prop = .Some("before")
+                    valueValue = platform.DateTimeFromUnixUtc(d).Format("%Y-%m-%dT%H:%M:%SZ")
+                }
+            }
+            if subject == "after" {
+                const d = SearchQueryParseDay(t.Value(), false)
+                if d >= 0 {
+                    prop = .Some("after")
+                    valueValue = platform.DateTimeFromUnixUtc(d).Format("%Y-%m-%dT%H:%M:%SZ")
+                }
+            }
+            if t.Key() == "has" && strings.StartsWith(values.Down(t.Value()), "attach") {
+                b.BeginObject()
+                b.SetMemberName("hasAttachment")
+                b.AddBooleanValue(!t.Negated())
+                b.EndObject()
+                continue
+            }
+            if t.Key() == "larger" || t.Key() == "smaller" {
+                const s = SearchQueryParseSize(t.Value())
+                if s < 0 continue
+                b.BeginObject()
+                b.SetMemberName("minSize" if t.Key() == "larger" else "maxSize")
+                b.AddIntValue(s)
+                b.EndObject()
+                continue
+            }
+            if prop.IsNone() continue
+            if t.Negated() {
+                b.BeginObject()
+                b.SetMemberName("operator")
+                b.AddStringValue("NOT")
+                b.SetMemberName("conditions")
+                b.BeginArray()
+            }
+            b.BeginObject()
+            b.SetMemberName(cells.OrEmpty(prop))
+            b.AddStringValue(valueValue)
+            b.EndObject()
+            if t.Negated() {
+                b.EndArray()
+                b.EndObject()
+            }
+        }
+        b.EndArray()
+        b.EndObject()
+        return b.GetRoot()
+    }
+
+    fn ToAqs(self) String {
+        const parts = cells.Texts()
+        for t in self.Terms().Items() {
+            const v = "\"" + t.Value() + "\"" if strings.Contains(t.Value(), " ") else t.Value()
+            var c Option<String> = .None
+            const subject = t.Key()
+            if subject == "text" {
+                c = .Some(strings.Copy(v))
+            }
+            if subject == "subject" {
+                c = .Some("subject:" + v)
+            }
+            if subject == "body" {
+                c = .Some("body:" + v)
+            }
+            if subject == "filename" {
+                c = .Some("attachment:" + v)
+            }
+            if subject == "from" {
+                c = .Some("from:" + v)
+            }
+            if subject == "to" {
+                c = .Some("to:" + v)
+            }
+            if subject == "cc" {
+                c = .Some("cc:" + v)
+            }
+            if subject == "category" {
+                c = .Some("category:" + v)
+            }
+            if subject == "has" {
+                c = .Some("hasattachment:true") if strings.StartsWith(values.Down(t.Value()), "attach") else .None
+            }
+            if subject == "is" {
+                if values.Down(t.Value()) == "unread" {
+                    c = .Some("isread:false")
+                } else {
+                    if values.Down(t.Value()) == "read" {
+                        c = .Some("isread:true")
+                    } else {
+                        if values.Down(t.Value()) == "flagged" {
+                            c = .Some("isflagged:true")
+                        }
+                    }
+                }
+            }
+            if subject == "before" || subject == "after" {
+                const d = SearchQueryParseDay(t.Value(), false)
+                if d >= 0 {
+                    c = .Some("received:" + ("<" if t.Key() == "before" else ">=") + platform.DateTimeFromUnixLocal(d).Format("%m/%d/%Y"))
+                }
+            }
+            if c.IsNone() continue
+            parts.Add(cells.OrEmpty(.Some("NOT " + cells.OrEmpty(c)) if t.Negated() else cells.CopyOption(c)))
+        }
+        return cells.Join(" AND ", parts.Copy())
+    }
+}
+
+fn NoSearchQuery() SearchQuery { SearchQuery { cell = cells.NullCell<searchQueryData>() } }
+
+fn searchQueryFields() searchQueryData {
+
+    searchQueryData {
+        terms = cells.Handles<SearchTerm>()
+        folderName = ""
+        accountName = ""
+    }
+}
+
+fn freshSearchQuery() SearchQuery {
+
+    SearchQuery { cell = cells.NewCell(searchQueryFields()) }
+}
+
+fn NewSearchQuery() SearchQuery {
+    const made = freshSearchQuery()
+    made
+}
+
+fn SearchQuerySplit(text String) cells.List<String> {
+    var outv = cells.Texts()
+    const sb = cells.NewWriter()
+    var quoted = false
+    var c u32 = 0
+    var i = 0
+    while cells.NextChar(text, &i, &c) {
+        if c == 34 {
+            quoted = !quoted
+            continue
+        }
+        if cells.IsSpace(c) && !quoted {
+            if sb.Len() > 0 {
+                outv.Add(sb.Text())
+            }
+            sb.Truncate(0)
+            continue
+        }
+        sb.AppendChar(c)
+    }
+    if sb.Len() > 0 {
+        outv.Add(sb.Text())
+    }
+    return outv.Copy()
+}
+
+fn SearchQueryCanonical(key String) String {
+    const subject = values.Down(key)
+    if subject == "da" || subject == "from" return "from"
+    if subject == "a" || subject == "to" return "to"
+    if subject == "cc" return "cc"
+    if subject == "bcc" return "bcc"
+    if subject == "oggetto" || subject == "subject" return "subject"
+    if subject == "corpo" || subject == "body" return "body"
+    if subject == "ha" || subject == "has" return "has"
+    if subject == "is" || subject == "è" return "is"
+    if subject == "in" || subject == "folder" || subject == "cartella" return "in"
+    if subject == "label" || subject == "etichetta" || subject == "category" || subject == "categoria" {
+        return "category"
+    }
+    if subject == "before" || subject == "prima" return "before"
+    if subject == "after" || subject == "dopo" return "after"
+    if subject == "on" || subject == "il" return "on"
+    if subject == "larger" || subject == "size" return "larger"
+    if subject == "smaller" return "smaller"
+    if subject == "account" return "account"
+    if subject == "filename" || subject == "allegato" return "filename"
+    if subject == "older_than" return "older"
+    if subject == "newer_than" return "newer"
+    return ""
+}
+
+fn SearchQueryParse(text String) SearchQuery {
+    const q = NewSearchQuery()
+    for raw in SearchQuerySplit(text).Items() {
+        var token = strings.Copy(raw)
+        var neg = false
+        if strings.StartsWith(token, "-") && cells.Length(token) > 1 {
+            neg = true
+            token = cells.Substring(token, 1, -1)
+        }
+        const colon = cells.IndexOfChar(token, 58, 0)
+        if colon > 0 && colon < cells.Length(token) - 1 {
+            const key = SearchQueryCanonical(cells.Substring(token, 0, colon))
+            if key != "" {
+                const valueValue = cells.Substring(token, colon + 1, -1)
+                if key == "in" && values.Down(valueValue) != "all" {
+                    q.SetFolderName(strings.Copy(valueValue))
+                }
+                if key == "account" {
+                    q.SetAccountName(strings.Copy(valueValue))
+                }
+                q.Terms().Add(NewSearchTerm(key, valueValue, neg))
+                continue
+            }
+        }
+        q.Terms().Add(NewSearchTerm("text", token, neg))
+    }
+    return q
+}
+
+fn SearchQueryParseDay(v String, endOfDay bool) i64 {
+    const s = values.Replaced(values.Replaced(cells.Strip(v), "/", "-"), ".", "-")
+    const p = cells.Split(s, "-", 0)
+    if p.Size() != 3 return -1
+    const a = numeric.ParseInt(p.At(0))
+    const b = numeric.ParseInt(p.At(1))
+    const c = numeric.ParseInt(p.At(2))
+    var y = 0
+    var mo = 0
+    var d = 0
+    if cells.Length(p.At(0)) == 4 {
+        y = a
+        mo = b
+        d = c
+    } else {
+        d = a
+        mo = b
+        y = c
+    }
+    if y < 1970 || mo < 1 || mo > 12 || d < 1 || d > 31 return -1
+    var dt = platform.DateTimeLocal(y, mo, d, 0, 0, 0.0)
+    if dt.IsNull() return -1
+    if endOfDay {
+        dt = dt.AddDays(1)
+    }
+    return dt.ToUnix()
+}
+
+fn SearchQueryParseSize(v String) i64 {
+    const s = values.Down(cells.Strip(v))
+    var mult i64 = 1
+    if strings.EndsWith(s, "kb") || strings.EndsWith(s, "k") {
+        mult = 1024
+    } else {
+        if strings.EndsWith(s, "mb") || strings.EndsWith(s, "m") {
+            mult = i64.From(1024 * 1024)
+        } else {
+            if strings.EndsWith(s, "gb") || strings.EndsWith(s, "g") {
+                mult = i64.From(1024 * 1024 * 1024)
+            }
+        }
+    }
+    var num = strings.Copy(s)
+    while cells.Length(num) > 0 && !cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(num, cells.Length(num) - 1)))) {
+        num = cells.Substring(num, 0, cells.Length(num) - 1)
+    }
+    var n i64 = 0
+    if !values.TryLong(num, &n) return -1
+    return n * mult
+}
+
+fn SearchQueryParseAge(v String) i64 {
+    const s = values.Down(cells.Strip(v))
+    if cells.Length(s) < 2 return -1
+    var n i64 = 0
+    if !values.TryLong(cells.Substring(s, 0, cells.Length(s) - 1), &n) return -1
+    const subject = cells.ByteAt(s, cells.Length(s) - 1)
+    if subject == 100 return n * 86400
+    if subject == 119 return n * 7 * 86400
+    if subject == 109 return n * 30 * 86400
+    if subject == 121 return n * 365 * 86400
+    return -1
+}
+
+fn SearchQueryFtsValue(colValue String, valueValue String) String {
+    const parts = cells.Texts()
+    for w in cells.Split(valueValue, " ", 0).Items() {
+        const t = values.Replaced(cells.Strip(w), "\"", "")
+        if t == "" continue
+        parts.Add((colValue + ":" if colValue != "" else "") + "\"" + t + "\"*")
+    }
+    return cells.Join(" ", parts.Copy())
+}
+
+fn SearchQueryLike(v String) String {
+    return "%" + values.Replaced(values.Replaced(values.Replaced(values.Down(v), "\\", "\\\\"), "%", "\\%"), "_", "\\_") + "%"
+}
+
+fn SearchQueryRoleAlias(v String) String {
+    const subject = values.Down(v)
+    if subject == "inbox" || subject == "arrivo" return "inbox"
+    if subject == "sent" || subject == "inviata" || subject == "inviati" return "sent"
+    if subject == "drafts" || subject == "bozze" return "drafts"
+    if subject == "trash" || subject == "cestino" return "trash"
+    if subject == "junk" || subject == "spam" || subject == "indesiderata" return "junk"
+    if subject == "archive" || subject == "archivio" return "archive"
+    return "-"
+}
+
+fn SearchQueryImapDate(t i64) String {
+    const d = platform.DateTimeFromUnixLocal(t)
+    const months = cells.TextsOf(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"])
+    return format.I32(d.GetDayOfMonth()) + "-" + months.At(d.GetMonth() - 1) + "-" + format.I32(d.GetYear())
+}
+
+struct savedSearchData {
+    name String
+    query String
+}
+
+struct SavedSearch implements cells.Handle<SavedSearch> {
+    cell cells.Cell<savedSearchData>
+
+    fn Clone(self) SavedSearch { SavedSearch { cell = self.cell.Clone() } }
+
+    fn Same(self, other SavedSearch) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data savedSearchData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data savedSearchData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Query(self) String { cells.Read(self.cell, fn(data savedSearchData) String { strings.Copy(data.query) }) }
+
+    fn SetQuery(self, value String) void { self.cell.Edit(fn(&data savedSearchData) void capture(value) { data.query = strings.Copy(value) }) }
+
+    fn ToEntry(self) String {
+        return values.Replaced(self.Name(), "\t", " ") + "\t" + self.Query()
+    }
+}
+
+fn NoSavedSearch() SavedSearch { SavedSearch { cell = cells.NullCell<savedSearchData>() } }
+
+fn savedSearchFields() savedSearchData {
+
+    savedSearchData {
+        name = ""
+        query = ""
+    }
+}
+
+fn freshSavedSearch() SavedSearch {
+
+    SavedSearch { cell = cells.NewCell(savedSearchFields()) }
+}
+
+fn NewSavedSearch(name String, query String) SavedSearch {
+    const made = freshSavedSearch()
+    made.SetName(strings.Copy(name))
+    made.SetQuery(strings.Copy(query))
+    made
+}
+
+fn SavedSearchLoad(entries cells.List<String>) cells.List<SavedSearch> {
+    const list = cells.Handles<SavedSearch>()
+    for e in entries.Items() {
+        const tab = cells.IndexOfChar(e, 9, 0)
+        if tab <= 0 continue
+        list.Add(NewSavedSearch(cells.Substring(e, 0, tab), cells.Substring(e, tab + 1, -1)))
+    }
+    return list
+}

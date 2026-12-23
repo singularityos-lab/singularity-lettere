@@ -1,0 +1,72 @@
+package main
+
+import sinty.cells
+import sinty.collections as col
+import sinty.fibers
+import sinty.values
+import sinty.webview
+import sit
+import std.text as strings
+
+struct pageAnswer {
+    Text String
+    Json String
+    Error Option<String>
+}
+
+/// Turns settings of a page off or on by their names.
+fn setFlags(settings webview.WebSettings, names cells.List<String>, value bool) void {
+    for name in names.Items() { settings.SetFlag(name, value) }
+}
+
+/// Runs a script in a page and returns what it gives, as text and as JSON.
+fn evaluate(page webview.WebView, script String, world Option<String>) Result<pageAnswer, values.Fault> {
+    if !page.IsLive() return .Err(values.NewFault("WebKit.JavascriptError.SCRIPT_FAILED", "The page is not open"))
+    const place = cells.CopyOption(world)
+    const answer = fibers.Await<pageAnswer>(fn(answer fibers.Answer<pageAnswer>) void capture(page, script, place) {
+        const given = answer.Clone()
+        page.Evaluate(script, cells.CopyOption(place), fn(found webview.WebResult) void capture($given) {
+            given.Give(pageAnswer { Text = strings.Copy(found.Value.Text) Json = strings.Copy(found.Value.Json) Error = cells.CopyOption(found.Error) })
+        })
+    })
+    match answer.Error {
+        Some(message): { return .Err(values.NewFault("WebKit.JavascriptError.SCRIPT_FAILED", message)) }
+        None: {}
+    }
+    .Ok(answer)
+}
+
+/// Returns the text that a script gives, empty when it fails.
+fn evaluateText(page webview.WebView, script String) String {
+    const found = evaluate(page, script, .None) else fault { return "" }
+    strings.Copy(found.Text)
+}
+
+/// Returns the languages as the page context takes them.
+fn languageList(names cells.List<String>) own col.Vec<String> {
+    var made = col.NewVec<String>()
+    for name in names.Items() { made.Push(strings.Copy(name)) }
+    made
+}
+
+/// Loads a document and waits until the page has drawn it, at most some seconds; stops it when they are over.
+fn loadAndWait(page webview.WebView, document String, seconds u32) void {
+    if !page.IsLive() return
+    page.Stop()
+    const listener = values.NewVar<u64>(0, fn(value u64) u64 { value })
+    const timer = values.NewVar<u32>(0, fn(value u32) u32 { value })
+    const finished = fibers.Await<bool>(fn(answer fibers.Answer<bool>) void capture(page, document, seconds, listener, timer) {
+        const loaded = answer.Clone()
+        listener.Set(page.OnLoad(fn(event webview.WebLoadEvent) void capture($loaded) {
+            if event == webview.WebLoadEvent.Finished { loaded.Give(true) }
+        }))
+        const late = answer.Clone()
+        timer.Set(sit.AddTimeoutSeconds(0, seconds, fn() bool capture($late) {
+            late.Give(false)
+            false
+        }))
+        page.LoadHtml(document, .None)
+    })
+    if finished { discard sit.RemoveSource(timer.Get()) } else { page.Stop() }
+    page.Disconnect(listener.Get())
+}

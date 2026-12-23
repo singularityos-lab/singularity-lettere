@@ -1,0 +1,834 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.collections
+import sinty.fibers
+import sinty.i18n
+import lettere
+import sinty.platform
+import sinty.services
+import sinty.values
+import sit
+import sit.gio
+import std.text as strings
+
+struct proposeTimeDialogChosen {
+    start platform.DateTime
+    end platform.DateTime
+}
+
+struct calendarInviteData {
+    method String
+    text String
+    evt Option<sinty.CalendarEvent>
+}
+
+struct CalendarInvite implements cells.Handle<CalendarInvite> {
+    cell cells.Cell<calendarInviteData>
+
+    fn Clone(self) CalendarInvite { CalendarInvite { cell = self.cell.Clone() } }
+
+    fn Same(self, other CalendarInvite) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Method(self) String { cells.Read(self.cell, fn(data calendarInviteData) String { strings.Copy(data.method) }) }
+
+    fn SetMethod(self, value String) void { self.cell.Edit(fn(&data calendarInviteData) void capture(value) { data.method = strings.Copy(value) }) }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data calendarInviteData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data calendarInviteData) void capture(value) { data.text = strings.Copy(value) }) }
+
+    fn Evt(self) sinty.CalendarEvent { cells.Read(self.cell, fn(data calendarInviteData) sinty.CalendarEvent { eventOf(data.evt) }) }
+
+    fn SetEvt(self, value sinty.CalendarEvent) void { self.cell.Edit(fn(&data calendarInviteData) void capture(value) { data.evt = .Some(value.Clone()) }) }
+
+    fn WhenText(self) String {
+        const evt = self.Evt()
+        if evt.AllDay return cells.Strip(evt.StartTime.Format("%A %e %B %Y") else "")
+        const day = cells.Strip(localFormat(evt.StartTime, "%A %e %B %Y"))
+        const end = localFormat(evt.EndTime, "%H:%M")
+        day + ", " + localFormat(evt.StartTime, "%H:%M") + (" - " + end if end != "" else "")
+    }
+
+    fn StatusOf(self, email String) String { attendeeStatus(self.Evt().Attendees, email) }
+}
+
+fn NoCalendarInvite() CalendarInvite { CalendarInvite { cell = cells.NullCell<calendarInviteData>() } }
+
+fn calendarInviteFields() calendarInviteData {
+
+    calendarInviteData {
+        method = ""
+        text = ""
+        evt = .None
+    }
+}
+
+fn freshCalendarInvite() CalendarInvite {
+
+    CalendarInvite { cell = cells.NewCell(calendarInviteFields()) }
+}
+
+fn NewCalendarInvite() CalendarInvite {
+    const made = freshCalendarInvite()
+    made
+}
+
+fn CalendarInviteFromMessage(msg lettere.MimeMessage) CalendarInvite {
+    for a in msg.Attachments().Items() {
+        const ct = values.Down(a.ContentType())
+        if ct != "text/calendar" && ct != "application/ics" && !strings.EndsWith(values.Down(a.Filename()), ".ics") continue
+        const inv = CalendarInviteParse(lettere.BytesToString(a.Data()))
+        if !inv.IsNull() return inv.Clone()
+    }
+    return NoCalendarInvite()
+}
+
+fn CalendarInviteParse(text String) CalendarInvite {
+    const doc = sinty.IcsParse(text)
+    if doc.Events.Len() == 0 return NoCalendarInvite()
+    const inv = NewCalendarInvite()
+    inv.SetMethod(doc.Method if doc.Method != "" else "PUBLISH")
+    inv.SetText(text)
+    doc.Events.Visit(0, fn(event sinty.CalendarEvent) void capture(inv) { inv.SetEvt(event) })
+    inv
+}
+
+fn eventOf(held Option<sinty.CalendarEvent>) sinty.CalendarEvent {
+    match held {
+        Some(event): event.Clone()
+        None: sinty.NewCalendarEvent(gio.NewDateTimeFromUnixLocal(0), gio.NewDateTimeFromUnixLocal(0))
+    }
+}
+
+fn localFormat(moment gio.DateTime, pattern String) String {
+    const here = moment.ToLocal() else { return "" }
+    here.Format(pattern) else ""
+}
+
+fn attendeeStatus(attendees collections.Vec<sinty.CalendarAttendee>, email String) String {
+    const wanted = values.Down(email)
+    for index in range(0, attendees.Len(), 1) {
+        const person = attendeeAt(attendees, index)
+        if values.Down(person.Email) == wanted return person.Status
+    }
+    ""
+}
+
+fn attendeeAt(attendees collections.Vec<sinty.CalendarAttendee>, index i32) sinty.CalendarAttendee {
+    var found = sinty.NewCalendarAttendee("", "", "")
+    attendees.Visit(index, fn(person sinty.CalendarAttendee) void capture(&found) { found = person.Clone() })
+    found
+}
+
+fn writableAt(list collections.Vec<sinty.WritableCalendarProvider>, index i32) Option<sinty.WritableCalendarProvider> {
+    var found Option<sinty.WritableCalendarProvider> = .None
+    list.Visit(index, fn(calendar sinty.WritableCalendarProvider) void capture(&found) { found = calendar.Provider().Writable() })
+    found
+}
+
+struct heldEvent {
+    holder sinty.WritableCalendarProvider
+    event sinty.CalendarEvent
+}
+
+struct calendarBridgeData {
+    manager Option<sinty.CalendarManager>
+    loaded bool
+}
+
+struct CalendarBridge implements cells.Handle<CalendarBridge> {
+    cell cells.Cell<calendarBridgeData>
+
+    fn Clone(self) CalendarBridge { CalendarBridge { cell = self.cell.Clone() } }
+
+    fn Same(self, other CalendarBridge) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Manager(self) sinty.CalendarManager { cells.Read(self.cell, fn(data calendarBridgeData) sinty.CalendarManager { values.Must(data.manager) }) }
+
+    fn SetManager(self, value sinty.CalendarManager) void { self.cell.Edit(fn(&data calendarBridgeData) void capture(value) { data.manager = .Some(value) }) }
+
+    fn Loaded(self) bool { cells.Read(self.cell, fn(data calendarBridgeData) bool { data.loaded }) }
+
+    fn SetLoaded(self, value bool) void { self.cell.Edit(fn(&data calendarBridgeData) void capture(value) { data.loaded = value }) }
+
+    fn Ensure(self) void {
+        if self.Loaded() return
+        self.SetLoaded(true)
+        sinty.LocalProviderRegisterAll(self.Manager())
+        services.AccountCalendarsRegisterAll(self.Manager())
+    }
+
+    fn Writable(self) collections.Vec<sinty.WritableCalendarProvider> {
+        self.Ensure()
+        self.Manager().GetWritableProviders()
+    }
+
+    fn HolderOf(self, uid String) Option<heldEvent> {
+        const list = self.Writable()
+        for index in range(0, list.Len(), 1) {
+            const calendar = writableAt(list, index) else continue
+            const event = calendar.FindEvent(uid) else continue
+            return .Some(heldEvent { holder = calendar event = event })
+        }
+        .None
+    }
+
+    fn DefaultCalendar(self) Option<sinty.WritableCalendarProvider> {
+        const list = self.Writable()
+        for index in range(0, list.Len(), 1) {
+            const calendar = writableAt(list, index) else continue
+            if calendar.Provider().Id() != "local-provider" && calendar.Provider().IsVisible() return .Some(calendar)
+        }
+        writableAt(list, 0)
+    }
+
+    fn BusyBetween(self, start platform.DateTime, end platform.DateTime) cells.List<sinty.CalendarEvent> {
+        self.Ensure()
+        const manager = self.Manager()
+        const first = gio.NewDateTimeFromUnixLocal(start.ToUnix())
+        const last = gio.NewDateTimeFromUnixLocal(end.ToUnix())
+        fibers.Await<cells.List<sinty.CalendarEvent>>(fn(answer fibers.Answer<cells.List<sinty.CalendarEvent>>) void capture(manager, first, last) {
+            const answer2 = answer.Clone()
+            manager.GetEvents(first, last, fn(found collections.Vec<sinty.CalendarEvent>) void capture($answer2) {
+                const list = cells.NewList<sinty.CalendarEvent>(fn(value sinty.CalendarEvent) sinty.CalendarEvent { value.Clone() }, fn(left sinty.CalendarEvent, right sinty.CalendarEvent) bool { false })
+                found.Each(fn(index i32, event sinty.CalendarEvent) void capture(list) { list.Add(event.Clone()) })
+                answer2.Give(list)
+            })
+        })
+    }
+}
+
+fn NoCalendarBridge() CalendarBridge { CalendarBridge { cell = cells.NullCell<calendarBridgeData>() } }
+
+fn calendarBridgeFields() calendarBridgeData {
+
+    calendarBridgeData {
+        manager = .None
+        loaded = false
+    }
+}
+
+fn freshCalendarBridge() CalendarBridge {
+
+    CalendarBridge { cell = cells.NewCell(calendarBridgeFields()) }
+}
+
+fn NewCalendarBridge() CalendarBridge {
+    const made = freshCalendarBridge()
+    made.SetManager(sinty.CalendarManagerDefault())
+    made
+}
+
+@threadlocal
+var calendarBridgeInstanceKept CalendarBridge = NoCalendarBridge()
+
+fn CalendarBridgeInstance() CalendarBridge { calendarBridgeInstanceKept.With(fn(value CalendarBridge) CalendarBridge { value.Clone() }) }
+
+fn SetCalendarBridgeInstance(fresh CalendarBridge) void {
+    calendarBridgeInstanceKept.Edit(fn(&value CalendarBridge) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn CalendarBridgeGetDefault() CalendarBridge {
+    if CalendarBridgeInstance().IsNull() {
+        SetCalendarBridgeInstance(NewCalendarBridge())
+    }
+    return CalendarBridgeInstance()
+}
+
+struct callbackData {
+    run fn() void
+}
+
+struct Callback implements cells.Handle<Callback> {
+    cell cells.Cell<callbackData>
+
+    fn Clone(self) Callback { Callback { cell = self.cell.Clone() } }
+
+    fn Same(self, other Callback) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data callbackData) void { runCallback(data.run) }) }
+}
+
+fn NoCallback() Callback { Callback { cell = cells.NullCell<callbackData>() } }
+
+fn NewCallback($run fn() void) Callback { Callback { cell = cells.NewCell<callbackData>(callbackData { run = run }) } }
+
+fn runCallback(call fn() void) void { call() }
+
+struct inviteCardData {
+    app LettereApp
+    invite CalendarInvite
+    message lettere.MessageInfo
+    status Option<sit.Label>
+    buttons Option<sit.Box>
+    toastEvent cells.Signal<String>
+}
+
+struct InviteCard implements cells.Handle<InviteCard> {
+    native Option<sit.Box>
+    cell cells.Cell<inviteCardData>
+
+    fn Clone(self) InviteCard { InviteCard { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other InviteCard) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn App(self) LettereApp { cells.Read(self.cell, fn(data inviteCardData) LettereApp { data.app.Clone() }) }
+
+    fn SetApp(self, value LettereApp) void { self.cell.Edit(fn(&data inviteCardData) void capture(value) { data.app = value.Clone() }) }
+
+    fn Invite(self) CalendarInvite { cells.Read(self.cell, fn(data inviteCardData) CalendarInvite { data.invite.Clone() }) }
+
+    fn SetInvite(self, value CalendarInvite) void { self.cell.Edit(fn(&data inviteCardData) void capture(value) { data.invite = value.Clone() }) }
+
+    fn Message(self) lettere.MessageInfo { cells.Read(self.cell, fn(data inviteCardData) lettere.MessageInfo { data.message.Clone() }) }
+
+    fn SetMessage(self, value lettere.MessageInfo) void { self.cell.Edit(fn(&data inviteCardData) void capture(value) { data.message = value.Clone() }) }
+
+    fn Status(self) sit.Label { cells.Read(self.cell, fn(data inviteCardData) sit.Label { values.Must(data.status) }) }
+
+    fn SetStatus(self, value sit.Label) void { self.cell.Edit(fn(&data inviteCardData) void capture(value) { data.status = .Some(value) }) }
+
+    fn Buttons(self) sit.Box { cells.Read(self.cell, fn(data inviteCardData) sit.Box { values.Must(data.buttons) }) }
+
+    fn SetButtons(self, value sit.Box) void { self.cell.Edit(fn(&data inviteCardData) void capture(value) { data.buttons = .Some(value) }) }
+
+    fn OnToast(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data inviteCardData) cells.Signal<String> { data.toastEvent.Clone() }).Connect($handler) }
+
+    fn EmitToast(self, text String) void { cells.Read(self.cell, fn(data inviteCardData) cells.Signal<String> { data.toastEvent.Clone() }).Emit(text) }
+
+    fn ForgetToast(self, id u64) void { cells.Read(self.cell, fn(data inviteCardData) cells.Signal<String> { data.toastEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data inviteCardData) cells.Signal<String> { data.toastEvent.Clone() }).Disconnect(id)
+    }
+
+    fn MyAccount(self) lettere.Account {
+        if !self.Message().IsNull() {
+            const a = self.App().Accounts().Find(self.Message().Account())
+            if !a.IsNull() return a
+        }
+        return self.App().Accounts().Accounts().At(0) if self.App().Accounts().Accounts().Size() > 0 else lettere.NoAccount()
+    }
+
+    fn MyEmail(self) String {
+        const a = self.MyAccount()
+        if a.IsNull() return ""
+        const attendees = self.Invite().Evt().Attendees
+        for id in a.IdentityList().Items() {
+            for index in range(0, attendees.Len(), 1) {
+                const person = attendeeAt(attendees, index)
+                if values.Down(person.Email) == values.Down(id.Email()) return person.Email
+            }
+        }
+        a.Email()
+    }
+
+    fn Action(self, label String, suggested bool, cb Callback) sit.Button {
+        const b = sit.NewButtonWithLabel(label)
+        b.AddCssClass("pill")
+        if suggested {
+            b.AddCssClass("suggested-action")
+        }
+        const cb2 = cb.Clone()
+        discard b.OnClicked(fn() void capture($cb2) {
+            cb2.Call()
+        })
+        self.Buttons().Append(b)
+        return b
+    }
+
+    fn Build(self) void {
+        while true {
+            const child = self.Buttons().GetFirstChild() else break
+            self.Buttons().Remove(child)
+        }
+        var holder Option<String> = .None
+        var mine = ""
+        match CalendarBridgeGetDefault().HolderOf(self.Invite().Evt().Id) {
+            Some(held): {
+                holder = .Some(held.holder.Provider().Name())
+                mine = self.StatusIn(held.event)
+            }
+            None: { mine = self.Invite().StatusOf(self.MyEmail()) }
+        }
+        const known = !holder.IsNone()
+        const place = cells.OrEmpty(holder)
+        const subject = self.Invite().Method()
+        if subject == "REQUEST" {
+            self.Status().SetLabel(InviteCardDescribe(mine) + " " + i18n.Fill1(i18n.TrIn("singularity-lettere", "It is in %s."), place) if known else i18n.TrIn("singularity-lettere", "You were invited. Your answer goes back to the organizer."))
+            self.offer(i18n.TrIn("singularity-lettere", "Accept"), true, fn(card InviteCard) void { card.Respond("ACCEPTED") })
+            self.offer(i18n.TrIn("singularity-lettere", "Tentative"), false, fn(card InviteCard) void { card.Respond("TENTATIVE") })
+            self.offer(i18n.TrIn("singularity-lettere", "Decline"), false, fn(card InviteCard) void { card.Respond("DECLINED") })
+            self.offer(i18n.TrIn("singularity-lettere", "Propose New Time…"), false, fn(card InviteCard) void { card.Propose() })
+        }
+        if subject == "CANCEL" {
+            self.Status().SetLabel(i18n.TrIn("singularity-lettere", "The organizer cancelled this event."))
+            if known { self.offer(i18n.TrIn("singularity-lettere", "Remove from Calendar"), true, fn(card InviteCard) void { card.RemoveEvent() }) }
+        }
+        if subject == "REPLY" {
+            const attendees = self.Invite().Evt().Attendees
+            const who = attendeeAt(attendees, 0).DisplayName() if attendees.Len() > 0 else i18n.TrIn("singularity-lettere", "An attendee")
+            self.Status().SetLabel(InviteCardReplyText(who, attendeeAt(attendees, 0).Status))
+            if known { self.offer(i18n.TrIn("singularity-lettere", "Update Calendar"), true, fn(card InviteCard) void { card.ApplyReply() }) }
+        }
+        if subject == "COUNTER" {
+            self.Status().SetLabel(i18n.Fill1(i18n.TrIn("singularity-lettere", "An attendee proposes a new time: %s"), self.Invite().WhenText()))
+            if known { self.offer(i18n.TrIn("singularity-lettere", "Accept Proposal"), true, fn(card InviteCard) void { card.AcceptCounter() }) }
+        }
+        if subject != "REQUEST" && subject != "CANCEL" && subject != "REPLY" && subject != "COUNTER" {
+            self.Status().SetLabel(i18n.Fill1(i18n.TrIn("singularity-lettere", "This event is in %s."), place) if known else "")
+            if !known { self.offer(i18n.TrIn("singularity-lettere", "Add to Calendar"), true, fn(card InviteCard) void { card.AddToCalendar("") }) }
+        }
+        self.offer(i18n.TrIn("singularity-lettere", "Open in Calendar"), false, fn(card InviteCard) void { card.OpenCalendar() })
+    }
+
+    fn offer(self, label String, suggested bool, $run fn(InviteCard) void) void {
+        const owner = self.Clone()
+        discard self.Action(label, suggested, NewCallback(fn() void capture($owner, $run) { run(owner) }))
+    }
+
+    fn StatusIn(self, e sinty.CalendarEvent) String { attendeeStatus(e.Attendees, self.MyEmail()) }
+
+    fn WithStatus(self, src sinty.CalendarEvent, st String) sinty.CalendarEvent {
+        var e = src.Clone()
+        var list = collections.NewVec<sinty.CalendarAttendee>()
+        const me = self.MyEmail()
+        var found = false
+        for index in range(0, src.Attendees.Len(), 1) {
+            var copy = attendeeAt(src.Attendees, index)
+            if values.Down(copy.Email) == values.Down(me) {
+                copy.Status = strings.Copy(st)
+                found = true
+            }
+            list.Push($copy)
+        }
+        if !found && me != "" { list.Push(sinty.NewCalendarAttendee(me, "", st)) }
+        e.Attendees = list
+        e
+    }
+
+    fn AddToCalendar(self, st String) void {
+        const cal = CalendarBridgeGetDefault().DefaultCalendar() else {
+            self.EmitToast(i18n.TrIn("singularity-lettere", "There is no calendar to add the event to"))
+            return
+        }
+        var e = self.WithStatus(self.Invite().Evt(), st) if st != "" else self.Invite().Evt()
+        e.CalendarId = cal.Provider().Id()
+        match CalendarBridgeGetDefault().HolderOf(self.Invite().Evt().Id) {
+            Some(held): {
+                held.holder.UpdateEvent(e)
+                self.EmitToast(i18n.Fill1(i18n.TrIn("singularity-lettere", "Added to %s"), held.holder.Provider().Name()))
+            }
+            None: {
+                cal.AddEvent(e)
+                self.EmitToast(i18n.Fill1(i18n.TrIn("singularity-lettere", "Added to %s"), cal.Provider().Name()))
+            }
+        }
+    }
+
+    fn Respond(self, st String) void {
+        if st == "DECLINED" {
+            self.dropEvent()
+        } else {
+            self.AddToCalendar(st)
+        }
+        self.SendReply(st, sinty.IcsReply(self.Invite().Evt(), self.MyEmail(), st), "REPLY")
+        self.Build()
+    }
+
+    fn dropEvent(self) void {
+        const id = self.Invite().Evt().Id
+        const held = CalendarBridgeGetDefault().HolderOf(id) else { return }
+        held.holder.DeleteEvent(id)
+    }
+
+    fn SendReply(self, st String, ics String, method String) void {
+        const a = self.MyAccount()
+        const found = self.Invite().Evt().Organizer
+        const organizer = strings.Copy(found)
+        if a.IsNull() || organizer == "" return
+        var word Option<String> = .None
+        if st == "ACCEPTED" {
+            word = .Some(i18n.TrIn("singularity-lettere", "Accepted"))
+        }
+        if st == "TENTATIVE" {
+            word = .Some(i18n.TrIn("singularity-lettere", "Tentative"))
+        }
+        if st == "DECLINED" {
+            word = .Some(i18n.TrIn("singularity-lettere", "Declined"))
+        }
+        if st != "ACCEPTED" && st != "TENTATIVE" && st != "DECLINED" {
+            word = .Some(i18n.TrIn("singularity-lettere", "New Time Proposed"))
+        }
+        const b = lettere.NewMessageBuilder()
+        var ident = a.Address()
+        const me = self.MyEmail()
+        if values.Down(me) != values.Down(a.Email()) {
+            ident = lettere.NewAddress(a.FullName(), me)
+        }
+        b.SetFrom(ident.Clone())
+        const found2 = self.Invite().Evt().OrganizerName
+        b.To().Add(lettere.NewAddress(strings.Copy(found2), organizer))
+        const found3 = self.Invite().Evt().Title
+        b.SetSubject(cells.OrEmpty(word) + ": " + (strings.Copy(found3)))
+        const found4 = self.Invite().Evt().Title
+        b.SetText(cells.OrEmpty(word) + "\n\n" + (strings.Copy(found4)) + "\n" + self.Invite().WhenText())
+        const att = lettere.NewOutgoingAttachment("invite.ics", "text/calendar; method=" + method, values.OctetsOfText(ics))
+        att.SetMethod(strings.Copy(method))
+        b.Attachments().Add(att.Clone())
+        discard self.App().QueueMessage(a, b, NoSentHook(), 0)
+        self.EmitToast(i18n.Fill1(i18n.TrIn("singularity-lettere", "Your answer was sent to %s"), (self.Invite().Evt().OrganizerName if self.Invite().Evt().OrganizerName != "" else strings.Copy(organizer))))
+    }
+
+    fn Propose(self) void {
+        const dlg = NewProposeTimeDialog(self.App(), self.Invite().Evt())
+        match self.base().GetRoot() {
+            Some(root): {
+                match root.AsWindow() {
+                    Some(window): { dlg.base().Dialog.Window.SetTransientFor(window) }
+                    None: {}
+                }
+            }
+            None: {}
+        }
+        const owner = self.Clone()
+        discard dlg.OnChosen(fn(start platform.DateTime, end platform.DateTime) void capture($owner) {
+            var e = owner.WithStatus(owner.Invite().Evt(), "TENTATIVE")
+            e.StartTime = gio.NewDateTimeFromUnixLocal(start.ToUnix())
+            e.EndTime = gio.NewDateTimeFromUnixLocal(end.ToUnix())
+            var list = collections.NewVec<sinty.CalendarEvent>()
+            list.Push($e)
+            owner.SendReply("COUNTER", sinty.IcsSerialize(list, "COUNTER"), "COUNTER")
+        })
+        dlg.base().Present()
+    }
+
+    fn RemoveEvent(self) void {
+        self.dropEvent()
+        self.EmitToast(i18n.TrIn("singularity-lettere", "Removed from the calendar"))
+        self.Build()
+    }
+
+    fn ApplyReply(self) void {
+        const answers = self.Invite().Evt().Attendees
+        const held = CalendarBridgeGetDefault().HolderOf(self.Invite().Evt().Id) else { return }
+        if answers.Len() == 0 return
+        var e = held.event.Clone()
+        var list = collections.NewVec<sinty.CalendarAttendee>()
+        for index in range(0, held.event.Attendees.Len(), 1) {
+            var person = attendeeAt(held.event.Attendees, index)
+            for at in range(0, answers.Len(), 1) {
+                const answer = attendeeAt(answers, at)
+                if values.Down(person.Email) == values.Down(answer.Email) { person.Status = strings.Copy(answer.Status) }
+            }
+            list.Push($person)
+        }
+        for at in range(0, answers.Len(), 1) {
+            const answer = attendeeAt(answers, at)
+            if !hasAttendee(list, answer.Email) { list.Push(answer.Clone()) }
+        }
+        e.Attendees = list
+        held.holder.UpdateEvent(e)
+        self.EmitToast(i18n.TrIn("singularity-lettere", "The calendar was updated"))
+    }
+
+    fn AcceptCounter(self) void {
+        const held = CalendarBridgeGetDefault().HolderOf(self.Invite().Evt().Id) else { return }
+        var e = held.event.Clone()
+        e.StartTime = self.Invite().Evt().StartTime.Clone()
+        e.EndTime = self.Invite().Evt().EndTime.Clone()
+        held.holder.UpdateEvent(e)
+        const a = self.MyAccount()
+        if !a.IsNull() && e.Attendees.Len() > 0 {
+            const b = lettere.NewMessageBuilder()
+            b.SetFrom(a.Address())
+            for index in range(0, e.Attendees.Len(), 1) {
+                const person = attendeeAt(e.Attendees, index)
+                b.To().Add(lettere.NewAddress(person.Name, person.Email))
+            }
+            b.SetSubject(i18n.Fill1(i18n.TrIn("singularity-lettere", "Updated: %s"), e.Title))
+            const made = NewCalendarInvite()
+            made.SetEvt(e)
+            b.SetText(e.Title + "\n" + made.WhenText())
+            var list = collections.NewVec<sinty.CalendarEvent>()
+            list.Push(e.Clone())
+            const ics = lettere.NewOutgoingAttachment("invite.ics", "text/calendar; method=REQUEST", values.OctetsOfText(sinty.IcsSerialize(list, "REQUEST")))
+            ics.SetMethod("REQUEST")
+            b.Attachments().Add(ics.Clone())
+            discard self.App().QueueMessage(a, b, NoSentHook(), 0)
+        }
+        self.EmitToast(i18n.TrIn("singularity-lettere", "The new time was accepted and sent to the attendees"))
+    }
+
+    fn OpenCalendar(self) void {
+        if sinty.LaunchDesktopApp("dev.sinty.calendar") == "" return
+        self.EmitToast(i18n.TrIn("singularity-lettere", "The Calendar app is not installed"))
+    }
+}
+
+fn NoInviteCard() InviteCard { InviteCard { native = .None cell = cells.NullCell<inviteCardData>() } }
+
+fn inviteCardFields() inviteCardData {
+
+    inviteCardData {
+        app = NoLettereApp()
+        invite = NoCalendarInvite()
+        message = lettere.NoMessageInfo()
+        status = .None
+        buttons = .None
+        toastEvent = cells.NewSignal<String>()
+    }
+}
+
+fn freshInviteCard() InviteCard {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    InviteCard { native = .Some(base) cell = cells.NewCell(inviteCardFields()) }
+}
+
+fn NewInviteCard(app LettereApp, invite CalendarInvite, message lettere.MessageInfo) InviteCard {
+    const made = freshInviteCard()
+    made.base().SetOrientation(sit.Orientation.Vertical)
+    made.base().SetSpacing(6)
+    made.SetApp(app.Clone())
+    made.SetInvite(invite.Clone())
+    made.SetMessage(message.Clone())
+    made.base().AddCssClass("lettere-invite")
+    made.base().SetMarginStart(16)
+    made.base().SetMarginEnd(16)
+    made.base().SetMarginBottom(10)
+    const head = sit.NewBox(sit.Orientation.Horizontal, 10)
+    const icon = sit.NewImageFromIconName("x-office-calendar")
+    icon.SetPixelSize(32)
+    head.Append(icon)
+    const textsValue = sit.NewBox(sit.Orientation.Vertical, 2)
+    textsValue.SetHexpand(true)
+    const found = invite.Evt().Title
+    const title = sit.NewLabel(strings.Copy(found) if found != "" else i18n.TrIn("singularity-lettere", "Event"))
+    title.SetXalign(0)
+    title.SetWrap(true)
+    title.AddCssClass("heading")
+    textsValue.Append(title)
+    const whenValue = sit.NewLabel(invite.WhenText())
+    whenValue.SetXalign(0)
+    whenValue.SetWrap(true)
+    textsValue.Append(whenValue)
+    if invite.Evt().Location != "" {
+        const where = sit.NewLabel(invite.Evt().Location)
+        where.SetXalign(0)
+        where.SetWrap(true)
+        where.AddCssClass("dim-label")
+        textsValue.Append(where)
+    }
+    if invite.Evt().Organizer != "" {
+        const org = invite.Evt().OrganizerName if invite.Evt().OrganizerName != "" else invite.Evt().Organizer
+        const o = sit.NewLabel(i18n.Fill1(i18n.TrIn("singularity-lettere", "Organizer: %s"), org))
+        o.SetXalign(0)
+        o.AddCssClass("caption")
+        o.AddCssClass("dim-label")
+        textsValue.Append(o)
+    }
+    head.Append(textsValue)
+    made.base().Append(head)
+    made.SetStatus(sit.NewLabel(""))
+    made.Status().SetXalign(0)
+    made.Status().SetWrap(true)
+    made.Status().AddCssClass("caption")
+    made.base().Append(made.Status())
+    made.SetButtons(sit.NewBox(sit.Orientation.Horizontal, 6))
+    made.base().Append(made.Buttons())
+    made.Build()
+    made
+}
+
+fn hasAttendee(list collections.Vec<sinty.CalendarAttendee>, email String) bool {
+    for index in range(0, list.Len(), 1) {
+        if values.Down(attendeeAt(list, index).Email) == values.Down(email) return true
+    }
+    false
+}
+
+fn InviteCardDescribe(st String) String {
+    if st == "ACCEPTED" return i18n.TrIn("singularity-lettere", "You accepted.")
+    if st == "TENTATIVE" return i18n.TrIn("singularity-lettere", "You answered tentatively.")
+    if st == "DECLINED" return i18n.TrIn("singularity-lettere", "You declined.")
+    return i18n.TrIn("singularity-lettere", "You have not answered yet.")
+}
+
+fn InviteCardReplyText(who String, st String) String {
+    if st == "ACCEPTED" return i18n.Fill1(i18n.TrIn("singularity-lettere", "%s accepted."), who)
+    if st == "TENTATIVE" return i18n.Fill1(i18n.TrIn("singularity-lettere", "%s answered tentatively."), who)
+    if st == "DECLINED" return i18n.Fill1(i18n.TrIn("singularity-lettere", "%s declined."), who)
+    return i18n.Fill1(i18n.TrIn("singularity-lettere", "%s answered."), who)
+}
+
+struct proposeTimeDialogData {
+    datePicker Option<sit.Calendar>
+    timePicker Option<sinty.TimePicker>
+    length Option<sit.SpinButton>
+    busy Option<sit.Label>
+    evt Option<sinty.CalendarEvent>
+    chosenEvent cells.Signal<proposeTimeDialogChosen>
+}
+
+struct ProposeTimeDialog implements cells.Handle<ProposeTimeDialog> {
+    native Option<sinty.ConfirmDialog>
+    cell cells.Cell<proposeTimeDialogData>
+
+    fn Clone(self) ProposeTimeDialog { ProposeTimeDialog { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other ProposeTimeDialog) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.ConfirmDialog { values.Must(self.native) }
+
+    fn DatePicker(self) sit.Calendar { cells.Read(self.cell, fn(data proposeTimeDialogData) sit.Calendar { values.Must(data.datePicker) }) }
+
+    fn SetDatePicker(self, value sit.Calendar) void { self.cell.Edit(fn(&data proposeTimeDialogData) void capture(value) { data.datePicker = .Some(value) }) }
+
+    fn TimePicker(self) sinty.TimePicker { cells.Read(self.cell, fn(data proposeTimeDialogData) sinty.TimePicker { values.Must(data.timePicker) }) }
+
+    fn SetTimePicker(self, value sinty.TimePicker) void { self.cell.Edit(fn(&data proposeTimeDialogData) void capture(value) { data.timePicker = .Some(value) }) }
+
+    fn Length(self) sit.SpinButton { cells.Read(self.cell, fn(data proposeTimeDialogData) sit.SpinButton { values.Must(data.length) }) }
+
+    fn SetLength(self, value sit.SpinButton) void { self.cell.Edit(fn(&data proposeTimeDialogData) void capture(value) { data.length = .Some(value) }) }
+
+    fn Busy(self) sit.Label { cells.Read(self.cell, fn(data proposeTimeDialogData) sit.Label { values.Must(data.busy) }) }
+
+    fn SetBusy(self, value sit.Label) void { self.cell.Edit(fn(&data proposeTimeDialogData) void capture(value) { data.busy = .Some(value) }) }
+
+    fn Evt(self) sinty.CalendarEvent { cells.Read(self.cell, fn(data proposeTimeDialogData) sinty.CalendarEvent { eventOf(data.evt) }) }
+
+    fn SetEvt(self, value sinty.CalendarEvent) void { self.cell.Edit(fn(&data proposeTimeDialogData) void capture(value) { data.evt = .Some(value.Clone()) }) }
+
+    fn OnChosen(self, $handler fn(platform.DateTime, platform.DateTime) void) u64 { cells.Read(self.cell, fn(data proposeTimeDialogData) cells.Signal<proposeTimeDialogChosen> { data.chosenEvent.Clone() }).Connect(fn(value proposeTimeDialogChosen) void capture($handler) { handler(value.start, value.end) }) }
+
+    fn EmitChosen(self, start platform.DateTime, end platform.DateTime) void { cells.Read(self.cell, fn(data proposeTimeDialogData) cells.Signal<proposeTimeDialogChosen> { data.chosenEvent.Clone() }).Emit(proposeTimeDialogChosen { start = start.Clone() end = end.Clone() }) }
+
+    fn ForgetChosen(self, id u64) void { cells.Read(self.cell, fn(data proposeTimeDialogData) cells.Signal<proposeTimeDialogChosen> { data.chosenEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data proposeTimeDialogData) cells.Signal<proposeTimeDialogChosen> { data.chosenEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Picked(self) platform.DateTime {
+        const place = self.DatePicker()
+        const d = platform.DateTimeLocal(place.GetYear(), place.GetMonth() + 1, place.GetDay(), 0, 0, 0.0)
+        return platform.DateTimeLocal(d.GetYear(), d.GetMonth(), d.GetDayOfMonth(), self.TimePicker().Hour(), self.TimePicker().Minute(), 0.0)
+    }
+
+    fn CheckBusy(self) void {
+        const s = self.Picked()
+        const e = s.AddMinutes(values.IntOfF64(self.Length().GetValue()))
+        const events = CalendarBridgeGetDefault().BusyBetween(s, e)
+        const clash = cells.Texts()
+        for ev in events.Items() {
+            if ev.Id == self.Evt().Id continue
+            clash.Add(strings.Copy(ev.Title) if ev.Title != "" else i18n.TrIn("singularity-lettere", "Busy"))
+        }
+        self.Busy().SetLabel(i18n.TrIn("singularity-lettere", "You are free at this time.") if clash.Size() == 0 else i18n.Fill1(i18n.TrIn("singularity-lettere", "You are busy then: %s"), cells.Join(", ", clash.Copy())))
+    }
+}
+
+fn NoProposeTimeDialog() ProposeTimeDialog { ProposeTimeDialog { native = .None cell = cells.NullCell<proposeTimeDialogData>() } }
+
+fn proposeTimeDialogFields() proposeTimeDialogData {
+
+    proposeTimeDialogData {
+        datePicker = .None
+        timePicker = .None
+        length = .None
+        busy = .None
+        evt = .None
+        chosenEvent = cells.NewSignal<proposeTimeDialogChosen>()
+    }
+}
+
+fn freshProposeTimeDialog(app LettereApp) ProposeTimeDialog {
+    const base = sinty.NewApplicationConfirmDialog(app.base().Native, i18n.TrIn("singularity-lettere", "Propose New Time"), "", i18n.TrIn("singularity-lettere", "Your proposal goes to the organizer, who can accept it."), i18n.TrIn("singularity-lettere", "Send Proposal"), sinty.ConfirmActionStyle.Suggested)
+    ProposeTimeDialog { native = .Some(base) cell = cells.NewCell(proposeTimeDialogFields()) }
+}
+
+fn NewProposeTimeDialog(app LettereApp, evt sinty.CalendarEvent) ProposeTimeDialog {
+    const made = freshProposeTimeDialog(app)
+    made.SetEvt(evt)
+    made.base().Dialog.Window.SetModal(true)
+    const start = platform.DateTimeFromUnixLocal(evt.StartTime.ToUnix())
+    made.SetDatePicker(sit.NewCalendar())
+    made.DatePicker().SetYear(start.GetYear())
+    made.DatePicker().SetMonth(start.GetMonth() - 1)
+    made.DatePicker().SetDay(start.GetDayOfMonth())
+    made.base().CustomArea().Append(made.DatePicker())
+    const row = sit.NewBox(sit.Orientation.Horizontal, 8)
+    row.SetHalign(sit.Align.Center)
+    row.Append(sit.NewLabel(i18n.TrIn("singularity-lettere", "Start")))
+    made.SetTimePicker(sinty.NewTimePicker(""))
+    made.TimePicker().SetHour(start.GetHour())
+    made.TimePicker().SetMinute(start.GetMinute() / 5 * 5)
+    row.Append(made.TimePicker().AsWidget())
+    row.Append(sit.NewLabel(i18n.TrIn("singularity-lettere", "Minutes")))
+    made.SetLength(sit.NewSpinButtonWithRange(5.0, 600.0, 5.0))
+    const dur = (evt.EndTime.ToUnix() - evt.StartTime.ToUnix()) / 60
+    made.Length().SetValue(values.RealOfI64(dur) if dur > 0 else 60.0)
+    row.Append(made.Length())
+    made.base().CustomArea().Append(row)
+    made.SetBusy(sit.NewLabel(""))
+    made.Busy().SetWrap(true)
+    made.Busy().AddCssClass("caption")
+    made.base().CustomArea().Append(made.Busy())
+    const owner2 = made.Clone()
+    discard made.DatePicker().OnDaySelected(fn() void capture($owner2) {
+        const owner = owner2.Clone()
+        fibers.Start(fn() void capture($owner) {
+            owner.CheckBusy()
+        })
+    })
+    const owner4 = made.Clone()
+    discard made.TimePicker().OnChanged(fn() void capture($owner4) {
+        const owner3 = owner4.Clone()
+        fibers.Start(fn() void capture($owner3) {
+            owner3.CheckBusy()
+        })
+    })
+    const owner6 = made.Clone()
+    discard made.Length().OnValueChanged(fn() void capture($owner6) {
+        const owner5 = owner6.Clone()
+        fibers.Start(fn() void capture($owner5) {
+            owner5.CheckBusy()
+        })
+    })
+    const owner7 = made.Clone()
+    fibers.Start(fn() void capture($owner7) {
+        owner7.CheckBusy()
+    })
+    const owner8 = made.Clone()
+    discard made.base().OnResponse(fn(r sinty.ConfirmResponse) void capture($owner8) {
+        if !r.Same(sinty.ConfirmResponse.Primary) return
+        const s = owner8.Picked()
+        owner8.EmitChosen(s, s.AddMinutes(values.IntOfF64(owner8.Length().GetValue())))
+    })
+    made
+}

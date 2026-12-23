@@ -1,0 +1,112 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.fibers
+import sinty.jsondoc
+import sinty.values
+import std.text as strings
+
+struct mailCollabBusData {
+    app weakLettereApp
+}
+
+struct MailCollabBus implements cells.Handle<MailCollabBus> {
+    cell cells.Cell<mailCollabBusData>
+
+    fn Clone(self) MailCollabBus { MailCollabBus { cell = self.cell.Clone() } }
+
+    fn Same(self, other MailCollabBus) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn App(self) LettereApp { cells.Read(self.cell, fn(data mailCollabBusData) LettereApp { data.app.Get() }) }
+
+    fn SetApp(self, value LettereApp) void { self.cell.Edit(fn(&data mailCollabBusData) void capture(value) { data.app = value.Weak() }) }
+
+    fn Receive(self, title String, payload String, from String) Result<bool, values.Fault> {
+        const o = decodeShared(payload)
+        if o.IsNull() {
+            return .Err(values.NewFault("GLib.IOError.INVALID_DATA", "not a message"))
+        }
+        const w = self.App().MainWindow()
+        w.base().Present()
+        self.App().base().Hold()
+        const w2 = w.Clone()
+        const o2 = o.Clone()
+        const from2 = strings.Copy(from)
+        const owner = self.Clone()
+        fibers.Start(fn() void capture($w2, $o2, $from2, $owner) {
+            w2.OpenReceivedMessage(o2, from2)
+            owner.App().base().Release()
+        })
+        .Ok(true)
+    }
+
+    fn Join(self, session String, title String, snapshot String, role String, from String) Result<bool, values.Fault> {
+        const w = self.App().MainWindow()
+        w.base().Present()
+        self.App().base().Hold()
+        const w2 = w.Clone()
+        const session2 = strings.Copy(session)
+        const title2 = strings.Copy(title)
+        const snapshot2 = strings.Copy(snapshot)
+        const from2 = strings.Copy(from)
+        const owner = self.Clone()
+        fibers.Start(fn() void capture($w2, $session2, $title2, $snapshot2, $from2, $owner) {
+            w2.JoinSharedMessage(session2, title2, snapshot2, from2)
+            owner.App().base().Release()
+        })
+        .Ok(true)
+    }
+}
+
+fn NoMailCollabBus() MailCollabBus { MailCollabBus { cell = cells.NullCell<mailCollabBusData>() } }
+
+fn mailCollabBusFields() mailCollabBusData {
+
+    mailCollabBusData {
+        app = NoLettereApp().Weak()
+    }
+}
+
+fn freshMailCollabBus() MailCollabBus {
+
+    MailCollabBus { cell = cells.NewCell(mailCollabBusFields()) }
+}
+
+fn NewMailCollabBus(app LettereApp) MailCollabBus {
+    const made = freshMailCollabBus()
+    made.SetApp(app.Clone())
+    made
+}
+
+/// Reads the object a shared message travels in; nothing when the text is not one.
+fn decodeShared(payload String) jsondoc.Object {
+    const parser = jsondoc.NewParser()
+    const loaded = parser.LoadFromData(payload) else { return jsondoc.NoObject() }
+    discard loaded
+    const root = parser.GetRoot()
+    if root.IsNull() || root.GetNodeType() != jsondoc.NodeType.Object return jsondoc.NoObject()
+    root.GetObject()
+}
+
+fn ExportMailCollab(bus sinty.Bus, target MailCollabBus) void {
+    const xml = "<node><interface name='dev.sinty.Collab.Mail1'><method name='Receive'><arg type='s' name='title' direction='in'/>" +
+        "<arg type='s' name='payload' direction='in'/><arg type='s' name='from' direction='in'/></method>" +
+        "<method name='Join'><arg type='s' name='session' direction='in'/><arg type='s' name='title' direction='in'/><arg type='s' name='snapshot' direction='in'/>" +
+        "<arg type='s' name='role' direction='in'/><arg type='s' name='from' direction='in'/></method></interface></node>"
+    const exported = bus.Export("/dev/sinty/lettere/Collab", xml, "dev.sinty.Collab.Mail1", fn(call sinty.Invocation, parameters sinty.Variant) void capture($target) {
+        const outcome = target.Receive(parameters.At(0).Text(), parameters.At(1).Text(), parameters.At(2).Text()) if call.Method == "Receive" else target.Join(parameters.At(0).Text(), parameters.At(1).Text(), parameters.At(2).Text(), parameters.At(3).Text(), parameters.At(4).Text())
+        match outcome {
+            Ok: { call.ReturnEmpty() }
+            Err(fault): { call.Fail("org.gtk.GDBus.UnmappedGError.Quark._g_2dio_2derror_2dquark.Code13", fault.Message) }
+        }
+    }) else problem {
+        values.Warn("lettere: " + problem)
+        return
+    }
+    keepObject($exported)
+}

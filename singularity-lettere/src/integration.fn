@@ -1,0 +1,399 @@
+package main
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.i18n
+import sinty.media
+import sinty.poppler
+import lettere
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit
+import std.text as strings
+
+struct dictationData {
+    pipeline Option<media.Element>
+    fake bool
+    path String
+    problem String
+}
+
+struct Dictation implements cells.Handle<Dictation> {
+    cell cells.Cell<dictationData>
+
+    fn Clone(self) Dictation { Dictation { cell = self.cell.Clone() } }
+
+    fn Same(self, other Dictation) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Pipeline(self) Option<media.Element> { cells.Read(self.cell, fn(data dictationData) Option<media.Element> { shareElement(data.pipeline) }) }
+
+    fn SetPipeline(self, $value Option<media.Element>) void {
+        var pending Option<media.Element> = value
+        self.cell.Edit(fn(&data dictationData) void capture(&pending) { data.pipeline = replace pending with .None })
+    }
+
+    fn Fake(self) bool { cells.Read(self.cell, fn(data dictationData) bool { data.fake }) }
+
+    fn SetFake(self, value bool) void { self.cell.Edit(fn(&data dictationData) void capture(value) { data.fake = value }) }
+
+    fn Path(self) String { cells.Read(self.cell, fn(data dictationData) String { strings.Copy(data.path) }) }
+
+    fn SetPath(self, value String) void { self.cell.Edit(fn(&data dictationData) void capture(value) { data.path = strings.Copy(value) }) }
+
+    fn Problem(self) String { cells.Read(self.cell, fn(data dictationData) String { strings.Copy(data.problem) }) }
+
+    fn SetProblem(self, value String) void { self.cell.Edit(fn(&data dictationData) void capture(value) { data.problem = strings.Copy(value) }) }
+
+    fn Recording(self) bool {
+        return self.Fake() || !self.Pipeline().IsNone()
+    }
+
+    fn Start(self) bool {
+        const fake = values.EnvironmentText("SINGULARITY_DICTATION_AUDIO")
+        if !fake.IsNone() && !cells.IsText(fake, "") {
+            self.SetPath(cells.OrEmpty(fake))
+            self.SetFake(true)
+            return true
+        }
+        const src = "pipewiresrc" if media.HasElement("pipewiresrc") else ("pulsesrc" if media.HasElement("pulsesrc") else "autoaudiosrc")
+        self.SetPath(values.JoinPath([values.UserCacheDirectory(), "singularity-lettere", "dictation-" + values.NewUuid() + ".wav"]))
+        discard values.MakeDirectories(values.DirectoryName(self.Path()))
+        const pipeline = media.ParsePipeline(src + " ! queue ! audioconvert ! audioresample ! audio/x-raw,format=S16LE,rate=16000,channels=1 ! wavenc ! filesink name=sink") else problem {
+            self.SetProblem(problem)
+            return false
+        }
+        match pipeline.Find("sink") {
+            Some(sink): { discard sink.SetText("location", self.Path()) }
+            None: {}
+        }
+        if !pipeline.SetState(media.ElementState.Playing) {
+            self.SetProblem(i18n.TrIn("singularity-lettere", "Couldn't open the microphone"))
+            discard pipeline.SetState(media.ElementState.Null)
+            return false
+        }
+        self.SetPipeline(.Some($pipeline))
+        return true
+    }
+
+    fn Stop(self) Result<String, values.Fault> {
+        if !self.Recording() return .Ok("")
+        const fake = self.Fake()
+        match self.Pipeline() {
+            Some(pipeline): {
+                discard pipeline.SendEnd()
+                waitForEnd(pipeline, 3 * media.MediaSecond())
+                discard pipeline.SetState(media.ElementState.Null)
+            }
+            None: {}
+        }
+        self.SetFake(false)
+        self.SetPipeline(.None)
+        const said = transcribe(self.Path())
+        if !fake { discard values.RemoveFile(self.Path()) }
+        said
+    }
+}
+
+/// Another handle on the same element.
+fn shareElement(element Option<media.Element>) Option<media.Element> {
+    match element {
+        Some(held): .Some(held.Share())
+        None: .None
+    }
+}
+
+/// Lets a pipeline write its last data, for a time in nanoseconds at most.
+fn waitForEnd(pipeline media.Element, limit i64) void {
+    const bus = pipeline.Bus() else { return }
+    const last = values.MonotonicMicros() + limit / 1000
+    while values.MonotonicMicros() < last {
+        const message = bus.Pop((last - values.MonotonicMicros()) * 1000) else { return }
+        match message.Kind() {
+            End: { return }
+            Error: { return }
+            _: {}
+        }
+    }
+}
+
+fn transcribe(path String) Result<String, values.Fault> {
+    const conn = sessionBus() else fault { return .Err(fault) }
+    const asked = appcore.VariantTuple(appcore.VariantsOf([appcore.VariantString(path), appcore.VariantString(sessionLanguage("auto"))]))
+    const reply = callBus(conn, "dev.sinty.Dictation", "/dev/sinty/Dictation", "dev.sinty.Dictation", "TranscribeFile", asked, 10 * 60 * 1000) else fault {
+        if serviceMissing(fault) return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", i18n.TrIn("singularity-lettere", "dictation is not available in this session")))
+        return .Err(fault)
+    }
+    .Ok(cells.Strip(reply.GetChildValue(0).GetString()))
+}
+
+fn NoDictation() Dictation { Dictation { cell = cells.NullCell<dictationData>() } }
+
+fn dictationFields() dictationData {
+
+    dictationData {
+        pipeline = .None
+        fake = false
+        path = ""
+        problem = ""
+    }
+}
+
+fn freshDictation() Dictation {
+
+    Dictation { cell = cells.NewCell(dictationFields()) }
+}
+
+fn NewDictation() Dictation {
+    const made = freshDictation()
+    made
+}
+
+struct attachmentPreviewData {
+    openRequestedEvent cells.Signal<bool>
+    saveRequestedEvent cells.Signal<bool>
+}
+
+struct AttachmentPreview implements cells.Handle<AttachmentPreview> {
+    native Option<sinty.AppDialog>
+    cell cells.Cell<attachmentPreviewData>
+
+    fn Clone(self) AttachmentPreview { AttachmentPreview { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other AttachmentPreview) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.AppDialog { values.Must(self.native) }
+
+    fn OnOpenRequested(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data attachmentPreviewData) cells.Signal<bool> { data.openRequestedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitOpenRequested(self) void { cells.Read(self.cell, fn(data attachmentPreviewData) cells.Signal<bool> { data.openRequestedEvent.Clone() }).Emit(true) }
+
+    fn ForgetOpenRequested(self, id u64) void { cells.Read(self.cell, fn(data attachmentPreviewData) cells.Signal<bool> { data.openRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn OnSaveRequested(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data attachmentPreviewData) cells.Signal<bool> { data.saveRequestedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitSaveRequested(self) void { cells.Read(self.cell, fn(data attachmentPreviewData) cells.Signal<bool> { data.saveRequestedEvent.Clone() }).Emit(true) }
+
+    fn ForgetSaveRequested(self, id u64) void { cells.Read(self.cell, fn(data attachmentPreviewData) cells.Signal<bool> { data.saveRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data attachmentPreviewData) cells.Signal<bool> { data.openRequestedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data attachmentPreviewData) cells.Signal<bool> { data.saveRequestedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Message(self, text String) sit.WidgetRef {
+        const l = sit.NewLabel(text)
+        l.SetWrap(true)
+        l.SetVexpand(true)
+        l.AddCssClass("dim-label")
+        return l.AsWidget()
+    }
+
+    fn PdfView(self, a lettere.Attachment) sit.WidgetRef {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = poppler.OpenOctets(a.Data(), .None) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const doc = got.Clone()
+            const pages = sit.NewBox(sit.Orientation.Vertical, 12)
+            const n = numeric.MinInt(doc.NPages(), 20)
+            for i in range(0, n, 1) {
+                const page = doc.GetPage(i)
+                var w = 0.0
+                var h = 0.0
+                const size = page.GetSize()
+                w = size.Width
+                h = size.Height
+                const scale = 1.3
+                const width = values.IntOfF64(w * scale)
+                const height = values.IntOfF64(h * scale)
+                const pixels = page.Render(width, height, poppler.Matrix { XX = scale YX = 0.0 XY = 0.0 YY = scale X0 = 0.0 Y0 = 0.0 }, 4294967295)
+                const pic = sit.NewPictureForPaintable(sit.NewMemoryTexture(width, height, sit.MemoryFormat.B8G8R8A8_PREMULTIPLIED, pixels, values.UlongOfI32(width * 4)))
+                pic.SetCanShrink(true)
+                pic.SetContentFit(sit.ContentFit.Contain)
+                pic.SetSizeRequest(-1, values.IntOfF64(h * 0.9))
+                pages.Append(pic)
+            }
+            const sc = sit.NewScrolledWindow()
+            sc.SetVexpand(true)
+            sc.SetChild(pages)
+            return sc.AsWidget()
+        }
+        match failure {
+            Some(e): {
+                return self.Message(i18n.TrIn("singularity-lettere", "Couldn't show this PDF."))
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+}
+
+fn NoAttachmentPreview() AttachmentPreview { AttachmentPreview { native = .None cell = cells.NullCell<attachmentPreviewData>() } }
+
+fn attachmentPreviewFields() attachmentPreviewData {
+
+    attachmentPreviewData {
+        openRequestedEvent = cells.NewSignal<bool>()
+        saveRequestedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshAttachmentPreview(app LettereApp, title String) AttachmentPreview {
+    const base = sinty.NewApplicationDialog(.Some(app.base().Native), title, 760, true)
+    AttachmentPreview { native = .Some(base) cell = cells.NewCell(attachmentPreviewFields()) }
+}
+
+fn NewAttachmentPreview(app LettereApp, a lettere.Attachment, provider DragFile) AttachmentPreview {
+    const made = freshAttachmentPreview(app, a.Filename())
+    made.base().Window.SetDefaultSize(760, 620)
+    const box = sit.NewBox(sit.Orientation.Vertical, 12)
+    box.SetMarginStart(16)
+    box.SetMarginEnd(16)
+    box.SetMarginBottom(16)
+    box.SetVexpand(true)
+    const ct = values.Down(a.ContentType())
+    var viewValue Option<sit.WidgetRef> = .None
+    if strings.StartsWith(ct, "image/") {
+        var failure Option<values.Fault> = .None
+        while true {
+            const texture = values.OrFault(sit.NewTextureFromBytes(a.Data()))
+            const got = texture else fault {
+                failure = .Some(fault)
+                break
+            }
+            const tex = got
+            const pic = sit.NewPictureForPaintable(tex)
+            pic.SetContentFit(sit.ContentFit.Contain)
+            pic.SetVexpand(true)
+            viewValue = .Some(pic.AsWidget())
+            break
+        }
+        match failure {
+            Some(e): {
+                viewValue = .Some(made.Message(i18n.TrIn("singularity-lettere", "Couldn't show this image.")))
+            }
+            None: {}
+        }
+    } else {
+        if ct == "application/pdf" || strings.EndsWith(values.Down(a.Filename()), ".pdf") {
+            viewValue = .Some(made.PdfView(a))
+        } else {
+            if strings.StartsWith(ct, "text/") || ct == "application/json" || ct == "application/xml" {
+                const tv = sit.NewTextView()
+                tv.SetEditable(false)
+                tv.SetMonospace(true)
+                tv.SetWrapMode(sit.WrapMode.WordChar)
+                tv.GetBuffer().SetText(lettere.BytesToString(a.Data()), -1)
+                const sc = sit.NewScrolledWindow()
+                sc.SetVexpand(true)
+                sc.SetChild(tv)
+                viewValue = .Some(sc.AsWidget())
+            } else {
+                if ct == "message/rfc822" {
+                    const msg = lettere.NewMimeMessage(a.Data())
+                    const tv = sit.NewTextView()
+                    tv.SetEditable(false)
+                    tv.SetWrapMode(sit.WrapMode.WordChar)
+                    tv.GetBuffer().SetText(msg.Subject() + "\n" + lettere.FormatAddresses(msg.From()) + "\n\n" + msg.BodyText(), -1)
+                    const sc = sit.NewScrolledWindow()
+                    sc.SetVexpand(true)
+                    sc.SetChild(tv)
+                    viewValue = .Some(sc.AsWidget())
+                } else {
+                    viewValue = .Some(made.Message(i18n.TrIn("singularity-lettere", "There is no preview for this kind of file. Open it with an app or save it.")))
+                }
+            }
+        }
+    }
+    box.Append(values.Must(viewValue))
+    const row = sit.NewBox(sit.Orientation.Horizontal, 8)
+    row.SetHalign(sit.Align.End)
+    const open = sit.NewButtonWithLabel(i18n.TrIn("singularity-lettere", "Open With App"))
+    open.AddCssClass("pill")
+    const owner = made.Clone()
+    discard open.OnClicked(fn() void capture($owner) {
+        owner.EmitOpenRequested()
+        owner.base().CloseDialog()
+    })
+    row.Append(open)
+    const save = sit.NewButtonWithLabel(i18n.TrIn("singularity-lettere", "Save…"))
+    save.AddCssClass("pill")
+    save.AddCssClass("suggested-action")
+    const owner2 = made.Clone()
+    discard save.OnClicked(fn() void capture($owner2) {
+        owner2.EmitSaveRequested()
+    })
+    row.Append(save)
+    box.Append(row)
+    made.base().Content.Append(box)
+    made
+}
+
+fn TasksBridgeAdd(title String, due i64) void {
+    var text = strings.Copy(title)
+    if due > 0 {
+        text += " " + platform.DateTimeFromUnixLocal(due).Format("%Y-%m-%d")
+    }
+    sinty.ActivateRemoteAction("dev.sinty.tasks", "/dev/sinty/tasks", "add-task", .Some(sinty.VariantText(text)), 25000, fn(sent bool) void {
+        if !sent { values.Warn("lettere: tasks: the Tasks app does not answer") }
+    })
+}
+
+fn Directory() String {
+    return values.JoinPath([values.UserDataDirectory(), "singularity", "contacts"])
+}
+
+fn EscapeValue(v String) String {
+    return values.Replaced(values.Replaced(values.Replaced(values.Replaced(v, "\\", "\\\\"), ",", "\\,"), ";", "\\;"), "\n", "\\n")
+}
+
+fn ContactsBridgeAdd(a lettere.Address) Result<String, values.Fault> {
+    const dir = Directory()
+    discard values.MakeDirectories(dir)
+    const uid = values.NewUuid()
+    var name = a.Name()
+    if name == "" {
+        const local = cells.Split(a.Email(), "@", 0)
+        name = strings.Copy(local.At(0)) if local.Size() > 0 else ""
+    }
+    const parts = cells.Split(name, " ", 0)
+    const family = parts.At(parts.Size() - 1) if parts.Size() > 1 else ""
+    const given = cells.Join(" ", parts.Slice(0, parts.Size() - 1)) if parts.Size() > 1 else strings.Copy(name)
+    const sb = cells.NewWriter()
+    sb.Append("BEGIN:VCARD\r\nVERSION:3.0\r\n")
+    sb.Append("UID:" + uid + "\r\n")
+    sb.Append("FN:" + EscapeValue(name) + "\r\n")
+    sb.Append("N:" + EscapeValue(family) + ";" + EscapeValue(given) + ";;;\r\n")
+    sb.Append("EMAIL;TYPE=INTERNET:" + a.Email() + "\r\n")
+    sb.Append("END:VCARD\r\n")
+    const path = values.JoinPath([strings.Copy(dir), uid + ".vcf"])
+    const done = values.WriteFile(path, values.OctetsOfText(sb.Text())) else fault { return .Err(fault) }
+    discard done
+    return .Ok(path)
+}
+
+fn AttachOnline(book lettere.ContactBook) void {
+    book.ExtraDirs().Add(values.JoinPath([values.UserDataDirectory(), "singularity", "accounts"]))
+}
+
+fn Translate(text String) Result<String, values.Fault> {
+    const conn = sessionBus() else fault { return .Err(fault) }
+    const asked = appcore.VariantTuple(appcore.VariantsOf([appcore.VariantString(text), appcore.VariantString("auto"), appcore.VariantString(sessionLanguage("en"))]))
+    const reply = callBus(conn, "dev.sinty.TranslateService", "/dev/sinty/TranslateService", "dev.sinty.TranslateService", "Translate", asked, 60000) else fault {
+        if serviceMissing(fault) return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", i18n.TrIn("singularity-lettere", "the Translate app is not installed")))
+        return .Err(fault)
+    }
+    .Ok(reply.GetChildValue(0).GetString())
+}

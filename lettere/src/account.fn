@@ -1,0 +1,837 @@
+package lettere
+
+import sinty.cells
+import sinty.fibers
+import sinty.jsondoc
+import sinty.keychain
+import sinty.values
+import sit.gio as gio
+import std.text as strings
+
+struct accountData {
+    online CredentialSource
+    id String
+    fullName String
+    email String
+    label String
+    imapHost String
+    imapPort u16
+    imapSecurity Security
+    imapUser String
+    smtpHost String
+    smtpPort u16
+    smtpSecurity Security
+    smtpUser String
+    trustedImap String
+    trustedSmtp String
+    signature String
+    source String
+    protocol String
+    apiUrl String
+    sieveHost String
+    sievePort i32
+    shared String
+    identities String
+    sigNew String
+    sigReply String
+    popKeep bool
+    smimeCert String
+    pgpKey String
+    signDefault bool
+    encryptDefault bool
+    authMechanism String
+}
+
+struct Account implements cells.Handle<Account> {
+    cell cells.Cell<accountData>
+
+    fn Clone(self) Account { Account { cell = self.cell.Clone() } }
+
+    fn Same(self, other Account) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Online(self) CredentialSource { cells.Read(self.cell, fn(data accountData) CredentialSource { data.online.Clone() }) }
+
+    fn SetOnline(self, value CredentialSource) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.online = value.Clone() }) }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data accountData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn FullName(self) String { cells.Read(self.cell, fn(data accountData) String { strings.Copy(data.fullName) }) }
+
+    fn SetFullName(self, value String) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.fullName = strings.Copy(value) }) }
+
+    fn Email(self) String { cells.Read(self.cell, fn(data accountData) String { strings.Copy(data.email) }) }
+
+    fn SetEmail(self, value String) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.email = strings.Copy(value) }) }
+
+    fn Label(self) String { cells.Read(self.cell, fn(data accountData) String { strings.Copy(data.label) }) }
+
+    fn SetLabel(self, value String) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.label = strings.Copy(value) }) }
+
+    fn ImapHost(self) String { cells.Read(self.cell, fn(data accountData) String { strings.Copy(data.imapHost) }) }
+
+    fn SetImapHost(self, value String) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.imapHost = strings.Copy(value) }) }
+
+    fn ImapPort(self) u16 { cells.Read(self.cell, fn(data accountData) u16 { data.imapPort }) }
+
+    fn SetImapPort(self, value u16) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.imapPort = value }) }
+
+    fn ImapSecurity(self) Security { cells.Read(self.cell, fn(data accountData) Security { data.imapSecurity }) }
+
+    fn SetImapSecurity(self, value Security) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.imapSecurity = value }) }
+
+    fn ImapUser(self) String { cells.Read(self.cell, fn(data accountData) String { strings.Copy(data.imapUser) }) }
+
+    fn SetImapUser(self, value String) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.imapUser = strings.Copy(value) }) }
+
+    fn SmtpHost(self) String { cells.Read(self.cell, fn(data accountData) String { strings.Copy(data.smtpHost) }) }
+
+    fn SetSmtpHost(self, value String) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.smtpHost = strings.Copy(value) }) }
+
+    fn SmtpPort(self) u16 { cells.Read(self.cell, fn(data accountData) u16 { data.smtpPort }) }
+
+    fn SetSmtpPort(self, value u16) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.smtpPort = value }) }
+
+    fn SmtpSecurity(self) Security { cells.Read(self.cell, fn(data accountData) Security { data.smtpSecurity }) }
+
+    fn SetSmtpSecurity(self, value Security) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.smtpSecurity = value }) }
+
+    fn SmtpUser(self) String { cells.Read(self.cell, fn(data accountData) String { strings.Copy(data.smtpUser) }) }
+
+    fn SetSmtpUser(self, value String) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.smtpUser = strings.Copy(value) }) }
+
+    fn TrustedImap(self) String { cells.Read(self.cell, fn(data accountData) String { strings.Copy(data.trustedImap) }) }
+
+    fn SetTrustedImap(self, value String) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.trustedImap = strings.Copy(value) }) }
+
+    fn TrustedSmtp(self) String { cells.Read(self.cell, fn(data accountData) String { strings.Copy(data.trustedSmtp) }) }
+
+    fn SetTrustedSmtp(self, value String) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.trustedSmtp = strings.Copy(value) }) }
+
+    fn Signature(self) String { cells.Read(self.cell, fn(data accountData) String { strings.Copy(data.signature) }) }
+
+    fn SetSignature(self, value String) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.signature = strings.Copy(value) }) }
+
+    fn Source(self) String { cells.Read(self.cell, fn(data accountData) String { strings.Copy(data.source) }) }
+
+    fn SetSource(self, value String) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.source = strings.Copy(value) }) }
+
+    fn Protocol(self) String { cells.Read(self.cell, fn(data accountData) String { strings.Copy(data.protocol) }) }
+
+    fn SetProtocol(self, value String) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.protocol = strings.Copy(value) }) }
+
+    fn ApiUrl(self) String { cells.Read(self.cell, fn(data accountData) String { strings.Copy(data.apiUrl) }) }
+
+    fn SetApiUrl(self, value String) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.apiUrl = strings.Copy(value) }) }
+
+    fn SieveHost(self) String { cells.Read(self.cell, fn(data accountData) String { strings.Copy(data.sieveHost) }) }
+
+    fn SetSieveHost(self, value String) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.sieveHost = strings.Copy(value) }) }
+
+    fn SievePort(self) i32 { cells.Read(self.cell, fn(data accountData) i32 { data.sievePort }) }
+
+    fn SetSievePort(self, value i32) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.sievePort = value }) }
+
+    fn Shared(self) String { cells.Read(self.cell, fn(data accountData) String { strings.Copy(data.shared) }) }
+
+    fn SetShared(self, value String) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.shared = strings.Copy(value) }) }
+
+    fn Identities(self) String { cells.Read(self.cell, fn(data accountData) String { strings.Copy(data.identities) }) }
+
+    fn SetIdentities(self, value String) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.identities = strings.Copy(value) }) }
+
+    fn SigNew(self) String { cells.Read(self.cell, fn(data accountData) String { strings.Copy(data.sigNew) }) }
+
+    fn SetSigNew(self, value String) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.sigNew = strings.Copy(value) }) }
+
+    fn SigReply(self) String { cells.Read(self.cell, fn(data accountData) String { strings.Copy(data.sigReply) }) }
+
+    fn SetSigReply(self, value String) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.sigReply = strings.Copy(value) }) }
+
+    fn PopKeep(self) bool { cells.Read(self.cell, fn(data accountData) bool { data.popKeep }) }
+
+    fn SetPopKeep(self, value bool) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.popKeep = value }) }
+
+    fn SmimeCert(self) String { cells.Read(self.cell, fn(data accountData) String { strings.Copy(data.smimeCert) }) }
+
+    fn SetSmimeCert(self, value String) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.smimeCert = strings.Copy(value) }) }
+
+    fn PgpKey(self) String { cells.Read(self.cell, fn(data accountData) String { strings.Copy(data.pgpKey) }) }
+
+    fn SetPgpKey(self, value String) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.pgpKey = strings.Copy(value) }) }
+
+    fn SignDefault(self) bool { cells.Read(self.cell, fn(data accountData) bool { data.signDefault }) }
+
+    fn SetSignDefault(self, value bool) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.signDefault = value }) }
+
+    fn EncryptDefault(self) bool { cells.Read(self.cell, fn(data accountData) bool { data.encryptDefault }) }
+
+    fn SetEncryptDefault(self, value bool) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.encryptDefault = value }) }
+
+    fn AuthMechanism(self) String { cells.Read(self.cell, fn(data accountData) String { strings.Copy(data.authMechanism) }) }
+
+    fn SetAuthMechanism(self, value String) void { self.cell.Edit(fn(&data accountData) void capture(value) { data.authMechanism = strings.Copy(value) }) }
+
+    fn UsesSmtp(self) bool {
+        return self.Protocol() == "imap" || self.Protocol() == "pop3"
+    }
+
+    fn Managed(self) bool {
+        return strings.StartsWith(self.Source(), "online:")
+    }
+
+    fn DisplayName(self) String {
+        return self.Label() if self.Label() != "" else self.Email()
+    }
+
+    fn SharedMailboxes(self) cells.List<String> {
+        var outv = cells.Texts()
+        for s in cells.Split(self.Shared(), "\n", 0).Items() {
+            if cells.Strip(s) != "" {
+                outv.Add(cells.Strip(s))
+            }
+        }
+        return outv.Copy()
+    }
+
+    fn AddSharedMailbox(self, name String) void {
+        for s in self.SharedMailboxes().Items() {
+            if s == name return
+        }
+        self.SetShared(strings.Copy(name) if self.Shared() == "" else self.Shared() + "\n" + name)
+    }
+
+    fn IdentityList(self) cells.List<Address> {
+        const list = cells.Handles<Address>()
+        list.Add(self.Address())
+        for line in cells.Split(self.Identities(), "\n", 0).Items() {
+            if cells.Strip(line) == "" continue
+            for a in ParseAddresses(line).Items() {
+                var dup = false
+                for b in list.Items() {
+                    if values.Down(b.Email()) == values.Down(a.Email()) {
+                        dup = true
+                    }
+                }
+                if !dup {
+                    list.Add(a.Clone())
+                }
+            }
+        }
+        return list
+    }
+
+    fn Address(self) Address {
+        return NewAddress(self.FullName(), self.Email())
+    }
+
+    fn ToJson(self) jsondoc.Node {
+        const b = jsondoc.NewBuilder()
+        b.BeginObject()
+        b.SetMemberName("id")
+        b.AddStringValue(self.IdValue())
+        b.SetMemberName("full-name")
+        b.AddStringValue(self.FullName())
+        b.SetMemberName("email")
+        b.AddStringValue(self.Email())
+        b.SetMemberName("label")
+        b.AddStringValue(self.Label())
+        b.SetMemberName("imap-host")
+        b.AddStringValue(self.ImapHost())
+        b.SetMemberName("imap-port")
+        b.AddIntValue(i64.From(self.ImapPort()))
+        b.SetMemberName("imap-security")
+        b.AddStringValue(self.ImapSecurity().ToId())
+        b.SetMemberName("imap-user")
+        b.AddStringValue(self.ImapUser())
+        b.SetMemberName("smtp-host")
+        b.AddStringValue(self.SmtpHost())
+        b.SetMemberName("smtp-port")
+        b.AddIntValue(i64.From(self.SmtpPort()))
+        b.SetMemberName("smtp-security")
+        b.AddStringValue(self.SmtpSecurity().ToId())
+        b.SetMemberName("smtp-user")
+        b.AddStringValue(self.SmtpUser())
+        b.SetMemberName("trusted-imap")
+        b.AddStringValue(self.TrustedImap())
+        b.SetMemberName("trusted-smtp")
+        b.AddStringValue(self.TrustedSmtp())
+        b.SetMemberName("signature")
+        b.AddStringValue(self.Signature())
+        b.SetMemberName("source")
+        b.AddStringValue(self.Source())
+        b.SetMemberName("protocol")
+        b.AddStringValue(self.Protocol())
+        b.SetMemberName("api-url")
+        b.AddStringValue(self.ApiUrl())
+        b.SetMemberName("sieve-host")
+        b.AddStringValue(self.SieveHost())
+        b.SetMemberName("sieve-port")
+        b.AddIntValue(i64.From(self.SievePort()))
+        b.SetMemberName("shared")
+        b.AddStringValue(self.Shared())
+        b.SetMemberName("identities")
+        b.AddStringValue(self.Identities())
+        b.SetMemberName("sig-new")
+        b.AddStringValue(self.SigNew())
+        b.SetMemberName("sig-reply")
+        b.AddStringValue(self.SigReply())
+        b.SetMemberName("pop-keep")
+        b.AddBooleanValue(self.PopKeep())
+        b.SetMemberName("smime-cert")
+        b.AddStringValue(self.SmimeCert())
+        b.SetMemberName("pgp-key")
+        b.AddStringValue(self.PgpKey())
+        b.SetMemberName("sign-default")
+        b.AddBooleanValue(self.SignDefault())
+        b.SetMemberName("encrypt-default")
+        b.AddBooleanValue(self.EncryptDefault())
+        b.SetMemberName("auth-mechanism")
+        b.AddStringValue(self.AuthMechanism())
+        b.EndObject()
+        return b.GetRoot()
+    }
+}
+
+fn NoAccount() Account { Account { cell = cells.NullCell<accountData>() } }
+
+fn accountFields() accountData {
+
+    accountData {
+        online = NoCredentialSource()
+        id = ""
+        fullName = ""
+        email = ""
+        label = ""
+        imapHost = ""
+        imapPort = 993
+        imapSecurity = Security.Tls
+        imapUser = ""
+        smtpHost = ""
+        smtpPort = 465
+        smtpSecurity = Security.Tls
+        smtpUser = ""
+        trustedImap = ""
+        trustedSmtp = ""
+        signature = ""
+        source = "manual"
+        protocol = "imap"
+        apiUrl = ""
+        sieveHost = ""
+        sievePort = 0
+        shared = ""
+        identities = ""
+        sigNew = ""
+        sigReply = ""
+        popKeep = true
+        smimeCert = ""
+        pgpKey = ""
+        signDefault = false
+        encryptDefault = false
+        authMechanism = ""
+    }
+}
+
+fn freshAccount() Account {
+
+    Account { cell = cells.NewCell(accountFields()) }
+}
+
+fn NewAccount() Account {
+    const made = freshAccount()
+    made
+}
+
+fn AccountStr(o jsondoc.Object, key String) String {
+    return o.GetStringMember(key) if o.HasMember(key) else ""
+}
+
+fn AccountFromJson(o jsondoc.Object) Account {
+    const a = NewAccount()
+    a.SetIdValue(AccountStr(o, "id"))
+    a.SetFullName(AccountStr(o, "full-name"))
+    a.SetEmail(AccountStr(o, "email"))
+    a.SetLabel(AccountStr(o, "label"))
+    a.SetImapHost(AccountStr(o, "imap-host"))
+    a.SetImapPort(values.UshortOfI64(o.GetIntMember("imap-port") if o.HasMember("imap-port") else 993))
+    a.SetImapSecurity(SecurityFromId(AccountStr(o, "imap-security")))
+    a.SetImapUser(AccountStr(o, "imap-user"))
+    a.SetSmtpHost(AccountStr(o, "smtp-host"))
+    a.SetSmtpPort(values.UshortOfI64(o.GetIntMember("smtp-port") if o.HasMember("smtp-port") else 465))
+    a.SetSmtpSecurity(SecurityFromId(AccountStr(o, "smtp-security")))
+    a.SetSmtpUser(AccountStr(o, "smtp-user"))
+    a.SetTrustedImap(AccountStr(o, "trusted-imap"))
+    a.SetTrustedSmtp(AccountStr(o, "trusted-smtp"))
+    a.SetSignature(AccountStr(o, "signature"))
+    a.SetSource(AccountStr(o, "source"))
+    if a.Source() == "" {
+        a.SetSource("manual")
+    }
+    a.SetProtocol(AccountStr(o, "protocol"))
+    if a.Protocol() == "" {
+        a.SetProtocol("imap")
+    }
+    a.SetApiUrl(AccountStr(o, "api-url"))
+    a.SetSieveHost(AccountStr(o, "sieve-host"))
+    a.SetSievePort(values.IntOfI64(o.GetIntMember("sieve-port")) if o.HasMember("sieve-port") else 0)
+    a.SetShared(AccountStr(o, "shared"))
+    a.SetIdentities(AccountStr(o, "identities"))
+    a.SetSigNew(AccountStr(o, "sig-new"))
+    a.SetSigReply(AccountStr(o, "sig-reply"))
+    a.SetPopKeep(o.GetBooleanMember("pop-keep") if o.HasMember("pop-keep") else true)
+    a.SetSmimeCert(AccountStr(o, "smime-cert"))
+    a.SetPgpKey(AccountStr(o, "pgp-key"))
+    a.SetSignDefault(o.HasMember("sign-default") && o.GetBooleanMember("sign-default"))
+    a.SetEncryptDefault(o.HasMember("encrypt-default") && o.GetBooleanMember("encrypt-default"))
+    a.SetAuthMechanism(AccountStr(o, "auth-mechanism"))
+    return a
+}
+
+struct mailLoginData {
+    user String
+    secret String
+    xoauth2 String
+}
+
+struct MailLogin implements cells.Handle<MailLogin> {
+    cell cells.Cell<mailLoginData>
+
+    fn Clone(self) MailLogin { MailLogin { cell = self.cell.Clone() } }
+
+    fn Same(self, other MailLogin) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn User(self) String { cells.Read(self.cell, fn(data mailLoginData) String { strings.Copy(data.user) }) }
+
+    fn SetUser(self, value String) void { self.cell.Edit(fn(&data mailLoginData) void capture(value) { data.user = strings.Copy(value) }) }
+
+    fn Secret(self) String { cells.Read(self.cell, fn(data mailLoginData) String { strings.Copy(data.secret) }) }
+
+    fn SetSecret(self, value String) void { self.cell.Edit(fn(&data mailLoginData) void capture(value) { data.secret = strings.Copy(value) }) }
+
+    fn Xoauth2(self) String { cells.Read(self.cell, fn(data mailLoginData) String { strings.Copy(data.xoauth2) }) }
+
+    fn SetXoauth2(self, value String) void { self.cell.Edit(fn(&data mailLoginData) void capture(value) { data.xoauth2 = strings.Copy(value) }) }
+
+    fn IsToken(self) bool {
+        return self.Xoauth2() != ""
+    }
+}
+
+fn NoMailLogin() MailLogin { MailLogin { cell = cells.NullCell<mailLoginData>() } }
+
+fn mailLoginFields() mailLoginData {
+
+    mailLoginData {
+        user = ""
+        secret = ""
+        xoauth2 = ""
+    }
+}
+
+fn freshMailLogin() MailLogin {
+
+    MailLogin { cell = cells.NewCell(mailLoginFields()) }
+}
+
+fn NewMailLogin() MailLogin {
+    const made = freshMailLogin()
+    made
+}
+
+struct credentialSourceData {
+    made bool
+}
+
+/// Answers for a source of credentials that lives outside the mail engine.
+struct givenCredentials {
+    fetch fn(bool) Result<MailLogin, values.Fault>
+    reauth fn() void
+}
+
+enum credentialSourceSort {
+    Plain
+    Given(cells.Cell<givenCredentials>)
+    StaticCredentials(cells.Cell<staticCredentialsData>)
+}
+
+methods credentialSourceSort {
+    fn Clone(self) credentialSourceSort {
+        match self {
+            Plain: .Plain
+            Given(held): .Given(held.Clone())
+            StaticCredentials(held): .StaticCredentials(held.Clone())
+        }
+    }
+
+    fn given(self) Option<cells.Cell<givenCredentials>> {
+        match self {
+            Given(held): .Some(held.Clone())
+            _: .None
+        }
+    }
+
+    fn asStaticCredentials(self, node CredentialSource) StaticCredentials {
+        match self {
+            StaticCredentials(held): StaticCredentials { base = node.Clone() cell = held.Clone() }
+            _: NoStaticCredentials()
+        }
+    }
+
+    fn isStaticCredentials(self) bool {
+        match self {
+            StaticCredentials(_held): true
+            _: false
+        }
+    }
+}
+
+struct CredentialSource implements cells.Handle<CredentialSource> {
+    cell cells.Cell<credentialSourceData>
+    sort credentialSourceSort
+
+    fn Clone(self) CredentialSource { CredentialSource { cell = self.cell.Clone() sort = self.sort.Clone() } }
+
+    fn Same(self, other CredentialSource) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Fetch(self, refresh bool) Result<MailLogin, values.Fault> {
+        match self.sort.given() {
+            Some(held): { return cells.Read(held, fn(data givenCredentials) Result<MailLogin, values.Fault> capture(refresh) { askLogin(data.fetch, refresh) }) }
+            None: {}
+        }
+        if self.IsStaticCredentials() return self.AsStaticCredentials().Fetch(refresh)
+        panic("abstract")
+    }
+
+    fn ReportReauth(self) void {
+        match self.sort.given() {
+            Some(held): {
+                discard cells.Read(held, fn(data givenCredentials) bool { report(data.reauth) })
+                return
+            }
+            None: {}
+        }
+        if self.IsStaticCredentials() {
+            self.AsStaticCredentials().ReportReauth()
+            return
+        }
+        panic("abstract")
+    }
+
+    fn AsStaticCredentials(self) StaticCredentials { self.sort.asStaticCredentials(self) }
+
+    fn IsStaticCredentials(self) bool { self.sort.isStaticCredentials() }
+}
+
+fn askLogin(ask fn(bool) Result<MailLogin, values.Fault>, refresh bool) Result<MailLogin, values.Fault> { ask(refresh) }
+
+fn report(tell fn() void) bool {
+    tell()
+    true
+}
+
+/// Makes a source of credentials from the two calls that answer for it.
+fn NewGivenCredentials($fetch fn(bool) Result<MailLogin, values.Fault>, $reauth fn() void) CredentialSource {
+    CredentialSource {
+        cell = cells.NewCell(credentialSourceFields())
+        sort = .Given(cells.NewCell<givenCredentials>(givenCredentials { fetch = fetch reauth = reauth }))
+    }
+}
+
+fn NoCredentialSource() CredentialSource { CredentialSource { cell = cells.NullCell<credentialSourceData>() sort = .Plain } }
+
+fn credentialSourceFields() credentialSourceData {
+
+    credentialSourceData {
+        made = true
+    }
+}
+
+struct staticCredentialsData {
+    user String
+    secret String
+    token bool
+}
+
+struct StaticCredentials implements cells.Handle<StaticCredentials> {
+    base CredentialSource
+    cell cells.Cell<staticCredentialsData>
+
+    fn Clone(self) StaticCredentials { StaticCredentials { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other StaticCredentials) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn User(self) String { cells.Read(self.cell, fn(data staticCredentialsData) String { strings.Copy(data.user) }) }
+
+    fn SetUser(self, value String) void { self.cell.Edit(fn(&data staticCredentialsData) void capture(value) { data.user = strings.Copy(value) }) }
+
+    fn Secret(self) String { cells.Read(self.cell, fn(data staticCredentialsData) String { strings.Copy(data.secret) }) }
+
+    fn SetSecret(self, value String) void { self.cell.Edit(fn(&data staticCredentialsData) void capture(value) { data.secret = strings.Copy(value) }) }
+
+    fn Token(self) bool { cells.Read(self.cell, fn(data staticCredentialsData) bool { data.token }) }
+
+    fn SetToken(self, value bool) void { self.cell.Edit(fn(&data staticCredentialsData) void capture(value) { data.token = value }) }
+
+    fn Fetch(self, refresh bool) Result<MailLogin, values.Fault> {
+        const l = NewMailLogin()
+        l.SetUser(self.User())
+        l.SetSecret(self.Secret())
+        if self.Token() {
+            l.SetXoauth2(self.Secret())
+        }
+        return .Ok(l)
+    }
+
+    fn ReportReauth(self) void {
+
+    }
+}
+
+fn NoStaticCredentials() StaticCredentials { StaticCredentials { base = NoCredentialSource() cell = cells.NullCell<staticCredentialsData>() } }
+
+fn staticCredentialsFields() staticCredentialsData {
+
+    staticCredentialsData {
+        user = ""
+        secret = ""
+        token = false
+    }
+}
+
+fn freshStaticCredentials() StaticCredentials {
+    const cell0 = cells.NewCell(staticCredentialsFields())
+    StaticCredentials { base = CredentialSource { cell = cells.NewCell(credentialSourceFields()) sort = .StaticCredentials(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewStaticCredentials(user String, secret String, token bool) StaticCredentials {
+    const made = freshStaticCredentials()
+    made.SetUser(strings.Copy(user))
+    made.SetSecret(strings.Copy(secret))
+    made.SetToken(token)
+    made
+}
+
+struct accountStoreData {
+    accounts cells.List<Account>
+    path String
+    changedEvent cells.Signal<bool>
+}
+
+struct AccountStore implements cells.Handle<AccountStore> {
+    cell cells.Cell<accountStoreData>
+
+    fn Clone(self) AccountStore { AccountStore { cell = self.cell.Clone() } }
+
+    fn Same(self, other AccountStore) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Accounts(self) cells.List<Account> { cells.Read(self.cell, fn(data accountStoreData) cells.List<Account> { data.accounts.Clone() }) }
+
+    fn SetAccounts(self, value cells.List<Account>) void { self.cell.Edit(fn(&data accountStoreData) void capture(value) { data.accounts = value.Clone() }) }
+
+    fn Path(self) String { cells.Read(self.cell, fn(data accountStoreData) String { strings.Copy(data.path) }) }
+
+    fn SetPath(self, value String) void { self.cell.Edit(fn(&data accountStoreData) void capture(value) { data.path = strings.Copy(value) }) }
+
+    fn OnChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data accountStoreData) cells.Signal<bool> { data.changedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitChanged(self) void { cells.Read(self.cell, fn(data accountStoreData) cells.Signal<bool> { data.changedEvent.Clone() }).Emit(true) }
+
+    fn ForgetChanged(self, id u64) void { cells.Read(self.cell, fn(data accountStoreData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data accountStoreData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Load(self) void {
+        self.Accounts().Clear()
+        if !values.FileExists(self.Path()) return
+        var failure Option<values.Fault> = .None
+        while true {
+            const p = jsondoc.NewParser()
+            const got = p.LoadFromFile(self.Path()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const root = p.GetRoot()
+            if root.IsNull() || root.GetNodeType() != jsondoc.NodeType.Array return
+            for n in root.GetArray().GetElements().Items() {
+                if n.GetNodeType() != jsondoc.NodeType.Object continue
+                const a = AccountFromJson(n.GetObject())
+                if a.IdValue() != "" && a.Email() != "" {
+                    self.Accounts().Add(a.Clone())
+                }
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("lettere: " + e.Message)
+            }
+            None: {}
+        }
+    }
+
+    fn Save(self) void {
+        const arr = jsondoc.NewArray()
+        for a in self.Accounts().Items() {
+            arr.AddElement(a.ToJson())
+        }
+        var root = jsondoc.NewNode(jsondoc.NodeType.Array)
+        root.SetArray(arr)
+        const g = jsondoc.NewGenerator()
+        g.SetPretty(true)
+        g.SetRoot(root)
+        var failure Option<values.Fault> = .None
+        while true {
+            discard values.MakeDirectories(values.DirectoryName(self.Path()))
+            const done = values.WriteFile(self.Path(), values.OctetsOfText(g.ToData())) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            discard gio.Chmod(self.Path(), 384)
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("lettere: " + e.Message)
+            }
+            None: {}
+        }
+        self.EmitChanged()
+    }
+
+    fn Find(self, id String) Account {
+        for a in self.Accounts().Items() {
+            if a.IdValue() == id return a
+        }
+        return NoAccount()
+    }
+
+    fn FindSource(self, source String) Account {
+        for a in self.Accounts().Items() {
+            if a.Source() == source return a
+        }
+        return NoAccount()
+    }
+
+    fn Add(self, a Account) void {
+        if a.IdValue() == "" {
+            a.SetIdValue(cells.Substring(values.NewUuid(), 0, 8))
+        }
+        self.Accounts().Add(a.Clone())
+        self.Save()
+    }
+
+    fn Remove(self, a Account) void {
+        discard self.Accounts().Remove(a)
+        self.Save()
+    }
+}
+
+fn NoAccountStore() AccountStore { AccountStore { cell = cells.NullCell<accountStoreData>() } }
+
+fn accountStoreFields() accountStoreData {
+
+    accountStoreData {
+        accounts = cells.Handles<Account>()
+        path = ""
+        changedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshAccountStore() AccountStore {
+
+    AccountStore { cell = cells.NewCell(accountStoreFields()) }
+}
+
+fn NewAccountStore(dir String) AccountStore {
+    const made = freshAccountStore()
+    made.SetPath(values.JoinPath([strings.Copy(dir), "accounts.json"]))
+    made.Load()
+    made
+}
+
+fn secretKey(a Account, kind String) keychain.SecretKey {
+    var key = keychain.NewSecretKey("dev.sinty.lettere", "account", a.IdValue())
+    key.Attributes.Append("kind")
+    key.Attributes.Append(strings.Copy(kind))
+    key
+}
+
+fn SecretsStore(a Account, kind String, password String) Result<bool, values.Fault> {
+    const key = secretKey(a, kind)
+    const label = "Lettere: " + a.Email() + " (" + values.Up(kind) + ")"
+    const secret = strings.Copy(password)
+    const failed = fibers.Await<String>(fn(answer fibers.Answer<String>) void capture(key, label, secret) {
+        const reply = answer.Clone()
+        keychain.SaveSecret(key, label, secret, fn(saved Result<void, String>) void capture($reply) {
+            match saved {
+                Ok: reply.Give("")
+                Err(problem): reply.Give(strings.Copy(problem) if problem != "" else "?")
+            }
+        })
+    })
+    if failed != "" return .Err(values.NewFault("Secret.Error.PROTOCOL", failed))
+    .Ok(true)
+}
+
+struct foundSecret {
+    problem String
+    value Option<String>
+}
+
+fn readSecret(a Account, kind String) Result<Option<String>, values.Fault> {
+    const key = secretKey(a, kind)
+    const found = fibers.Await<foundSecret>(fn(answer fibers.Answer<foundSecret>) void capture(key) {
+        const reply = answer.Clone()
+        keychain.FetchSecret(key, fn(fetched Result<Option<String>, String>) void capture($reply) {
+            match fetched {
+                Ok(value): reply.Give(foundSecret { problem = "" value = cells.CopyOption(value) })
+                Err(problem): reply.Give(foundSecret { problem = strings.Copy(problem) if problem != "" else "?" value = .None })
+            }
+        })
+    })
+    if found.problem != "" return .Err(values.NewFault("Secret.Error.PROTOCOL", found.problem))
+    .Ok(cells.CopyOption(found.value))
+}
+
+fn SecretsLookup(a Account, kind String) Result<Option<String>, values.Fault> {
+    const found = readSecret(a, kind) else fault { return .Err(fault) }
+    if found.IsNone() && kind == "smtp" return readSecret(a, "imap")
+    .Ok(found)
+}
+
+fn clearSecret(a Account, kind String) bool {
+    const key = secretKey(a, kind)
+    fibers.Await<bool>(fn(answer fibers.Answer<bool>) void capture(key) {
+        const reply = answer.Clone()
+        keychain.ClearSecret(key, fn(done bool) void capture($reply) { reply.Give(done) })
+    })
+}
+
+fn SecretsClear(a Account) void {
+    discard clearSecret(a, "imap")
+    discard clearSecret(a, "smtp")
+}

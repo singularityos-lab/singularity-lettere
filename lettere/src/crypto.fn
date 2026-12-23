@@ -1,0 +1,748 @@
+package lettere
+
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.streams
+import sinty.values
+import sit.gio as gio
+import std.format
+import std.text as strings
+
+struct cryptoResultData {
+    message MimeMessage
+    kind String
+    isSigned bool
+    encrypted bool
+    ok bool
+    signer String
+    problem String
+}
+
+struct CryptoResult implements cells.Handle<CryptoResult> {
+    cell cells.Cell<cryptoResultData>
+
+    fn Clone(self) CryptoResult { CryptoResult { cell = self.cell.Clone() } }
+
+    fn Same(self, other CryptoResult) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Message(self) MimeMessage { cells.Read(self.cell, fn(data cryptoResultData) MimeMessage { data.message.Clone() }) }
+
+    fn SetMessage(self, value MimeMessage) void { self.cell.Edit(fn(&data cryptoResultData) void capture(value) { data.message = value.Clone() }) }
+
+    fn Kind(self) String { cells.Read(self.cell, fn(data cryptoResultData) String { strings.Copy(data.kind) }) }
+
+    fn SetKind(self, value String) void { self.cell.Edit(fn(&data cryptoResultData) void capture(value) { data.kind = strings.Copy(value) }) }
+
+    fn IsSigned(self) bool { cells.Read(self.cell, fn(data cryptoResultData) bool { data.isSigned }) }
+
+    fn SetIsSigned(self, value bool) void { self.cell.Edit(fn(&data cryptoResultData) void capture(value) { data.isSigned = value }) }
+
+    fn Encrypted(self) bool { cells.Read(self.cell, fn(data cryptoResultData) bool { data.encrypted }) }
+
+    fn SetEncrypted(self, value bool) void { self.cell.Edit(fn(&data cryptoResultData) void capture(value) { data.encrypted = value }) }
+
+    fn Ok(self) bool { cells.Read(self.cell, fn(data cryptoResultData) bool { data.ok }) }
+
+    fn SetOk(self, value bool) void { self.cell.Edit(fn(&data cryptoResultData) void capture(value) { data.ok = value }) }
+
+    fn Signer(self) String { cells.Read(self.cell, fn(data cryptoResultData) String { strings.Copy(data.signer) }) }
+
+    fn SetSigner(self, value String) void { self.cell.Edit(fn(&data cryptoResultData) void capture(value) { data.signer = strings.Copy(value) }) }
+
+    fn Problem(self) String { cells.Read(self.cell, fn(data cryptoResultData) String { strings.Copy(data.problem) }) }
+
+    fn SetProblem(self, value String) void { self.cell.Edit(fn(&data cryptoResultData) void capture(value) { data.problem = strings.Copy(value) }) }
+
+    fn Describe(self) String {
+        const tech = "S/MIME" if self.Kind() == "smime" else "OpenPGP"
+        if self.Encrypted() && self.IsSigned() && self.Ok() return i18n.Fill2(i18n.TrIn("singularity-lettere", "Encrypted and signed by %s (%s). The signature is valid."), self.Signer(), tech)
+        if self.Encrypted() && !self.IsSigned() && self.Ok() return i18n.Fill1(i18n.TrIn("singularity-lettere", "This message was encrypted with %s."), tech)
+        if self.IsSigned() && self.Ok() return i18n.Fill2(i18n.TrIn("singularity-lettere", "Signed by %s (%s). Valid signature, message unaltered."), self.Signer(), tech)
+        if self.Encrypted() && self.Problem() != "" && !self.IsSigned() return i18n.Fill2(i18n.TrIn("singularity-lettere", "This message is encrypted with %s and could not be decrypted: %s"), tech, self.Problem())
+        if self.IsSigned() {
+            return i18n.Fill2(i18n.TrIn("singularity-lettere", "The %s signature could not be verified: %s"), tech, (self.Problem() if self.Problem() != "" else i18n.TrIn("singularity-lettere", "unknown signer")))
+        }
+        return self.Problem()
+    }
+}
+
+fn NoCryptoResult() CryptoResult { CryptoResult { cell = cells.NullCell<cryptoResultData>() } }
+
+fn cryptoResultFields() cryptoResultData {
+
+    cryptoResultData {
+        message = NoMimeMessage()
+        kind = ""
+        isSigned = false
+        encrypted = false
+        ok = true
+        signer = ""
+        problem = ""
+    }
+}
+
+fn freshCryptoResult() CryptoResult {
+
+    CryptoResult { cell = cells.NewCell(cryptoResultFields()) }
+}
+
+fn NewCryptoResult() CryptoResult {
+    const made = freshCryptoResult()
+    made
+}
+
+struct gpgRunData {
+    status i32
+    output values.Octets
+    statusLines String
+    errors String
+}
+
+struct GpgRun implements cells.Handle<GpgRun> {
+    cell cells.Cell<gpgRunData>
+
+    fn Clone(self) GpgRun { GpgRun { cell = self.cell.Clone() } }
+
+    fn Same(self, other GpgRun) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Status(self) i32 { cells.Read(self.cell, fn(data gpgRunData) i32 { data.status }) }
+
+    fn SetStatus(self, value i32) void { self.cell.Edit(fn(&data gpgRunData) void capture(value) { data.status = value }) }
+
+    fn Output(self) values.Octets { cells.Read(self.cell, fn(data gpgRunData) values.Octets { data.output.Clone() }) }
+
+    fn SetOutput(self, value values.Octets) void { self.cell.Edit(fn(&data gpgRunData) void capture(value) { data.output = value.Clone() }) }
+
+    fn StatusLines(self) String { cells.Read(self.cell, fn(data gpgRunData) String { strings.Copy(data.statusLines) }) }
+
+    fn SetStatusLines(self, value String) void { self.cell.Edit(fn(&data gpgRunData) void capture(value) { data.statusLines = strings.Copy(value) }) }
+
+    fn Errors(self) String { cells.Read(self.cell, fn(data gpgRunData) String { strings.Copy(data.errors) }) }
+
+    fn SetErrors(self, value String) void { self.cell.Edit(fn(&data gpgRunData) void capture(value) { data.errors = strings.Copy(value) }) }
+
+    fn Has(self, code String) bool {
+        for l in cells.Split(self.StatusLines(), "\n", 0).Items() {
+            if strings.StartsWith(l, "[GNUPG:] " + code) return true
+        }
+        return false
+    }
+
+    fn Line(self, code String) String {
+        for l in cells.Split(self.StatusLines(), "\n", 0).Items() {
+            if strings.StartsWith(l, "[GNUPG:] " + code) return cells.Strip(cells.Substring(l, 9 + cells.Length(code), -1))
+        }
+        return ""
+    }
+}
+
+fn NoGpgRun() GpgRun { GpgRun { cell = cells.NullCell<gpgRunData>() } }
+
+fn gpgRunFields() gpgRunData {
+
+    gpgRunData {
+        status = 0
+        output = values.NewOctets(0)
+        statusLines = ""
+        errors = ""
+    }
+}
+
+fn freshGpgRun() GpgRun {
+
+    GpgRun { cell = cells.NewCell(gpgRunFields()) }
+}
+
+fn NewGpgRun() GpgRun {
+    const made = freshGpgRun()
+    made
+}
+
+struct keyInfoData {
+    id String
+    label String
+    smime bool
+}
+
+struct KeyInfo implements cells.Handle<KeyInfo> {
+    cell cells.Cell<keyInfoData>
+
+    fn Clone(self) KeyInfo { KeyInfo { cell = self.cell.Clone() } }
+
+    fn Same(self, other KeyInfo) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data keyInfoData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data keyInfoData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Label(self) String { cells.Read(self.cell, fn(data keyInfoData) String { strings.Copy(data.label) }) }
+
+    fn SetLabel(self, value String) void { self.cell.Edit(fn(&data keyInfoData) void capture(value) { data.label = strings.Copy(value) }) }
+
+    fn Smime(self) bool { cells.Read(self.cell, fn(data keyInfoData) bool { data.smime }) }
+
+    fn SetSmime(self, value bool) void { self.cell.Edit(fn(&data keyInfoData) void capture(value) { data.smime = value }) }
+}
+
+fn NoKeyInfo() KeyInfo { KeyInfo { cell = cells.NullCell<keyInfoData>() } }
+
+fn keyInfoFields() keyInfoData {
+
+    keyInfoData {
+        id = ""
+        label = ""
+        smime = false
+    }
+}
+
+fn freshKeyInfo() KeyInfo {
+
+    KeyInfo { cell = cells.NewCell(keyInfoFields()) }
+}
+
+fn NewKeyInfo() KeyInfo {
+    const made = freshKeyInfo()
+    made
+}
+
+fn ScratchDir() Option<String> {
+    const dir = values.JoinPath([values.UserCacheDirectory(), "singularity-lettere", "crypto"])
+    discard values.MakeDirectories(dir)
+    return .Some(strings.Copy(dir))
+}
+
+fn Have(program String) bool {
+    return gio.FindProgramInPath(program) != ""
+}
+
+fn Run(program String, args cells.List<String>, input values.Octets) Result<GpgRun, values.Fault> {
+    var argv = cells.TextsOf([strings.Copy(program), "--batch", "--no-tty", "--status-fd", "2"])
+    if program == "gpg" {
+        argv.Add("--pinentry-mode")
+        argv.Add("loopback")
+        argv.Add("--trust-model")
+        argv.Add("always")
+    }
+    for a in args.Items() {
+        argv.Add(strings.Copy(a))
+    }
+    const got = streams.NewSubprocess(argv, (1 | 4) | 16) else fault { return .Err(fault) }
+    const proc = got.Clone()
+    const answered = proc.Communicate(input.Clone() if !input.IsNull() else values.NewOctets(0), streams.NoCancellable()) else fault { return .Err(fault) }
+    const outBytes = answered.Output.Clone()
+    const errBytes = answered.Errors.Clone()
+    const r = NewGpgRun()
+    r.SetStatus(proc.ExitStatus() if proc.IfExited() else -1)
+    if !outBytes.IsNull() {
+        r.SetOutput(outBytes.Copy())
+    }
+    const err = BytesToString(errBytes) if !errBytes.IsNull() else ""
+    const st = cells.NewWriter()
+    const plain = cells.NewWriter()
+    for l in cells.Split(err, "\n", 0).Items() {
+        if strings.StartsWith(l, "[GNUPG:]") {
+            st.Append(l + "\n")
+        } else {
+            if cells.Strip(l) != "" {
+                plain.Append(cells.Strip(l) + "\n")
+            }
+        }
+    }
+    r.SetStatusLines(st.Text())
+    r.SetErrors(cells.Strip(plain.Text()))
+    return .Ok(r)
+}
+
+fn TempFile(data values.Octets, suffix String) Result<String, values.Fault> {
+    const path = values.JoinPath([cells.OrEmpty(ScratchDir()), values.NewUuid() + suffix])
+    const done = values.WriteFile(path, data) else fault { return .Err(fault) }
+    discard done
+    discard gio.Chmod(path, 384)
+    return .Ok(strings.Copy(path))
+}
+
+fn Canonical(data values.Octets) values.Octets {
+    const s = BytesToString(data)
+    return values.OctetsOfText(values.Replaced(values.Replaced(s, "\r\n", "\n"), "\n", "\r\n"))
+}
+
+fn RawPart(data values.Octets, index i32) values.Octets {
+    const root = ParsePart(data, "1", 0)
+    const boundary = cells.Or(root.TypeParams().Get("boundary"), "")
+    if boundary == "" return values.NoOctets()
+    const s = BytesToString(data)
+    const delim = "--" + boundary
+    var pos = 0
+    const starts = cells.Ints()
+    while true {
+        pos = cells.IndexOf(s, delim, pos)
+        if !(pos >= 0) break
+        if pos == 0 || cells.ByteAt(s, pos - 1) == 10 {
+            starts.Add(pos)
+        }
+        pos += cells.Length(delim)
+    }
+    if starts.Size() < index + 2 return values.NoOctets()
+    const a = cells.IndexOf(s, "\n", starts.At(index)) + 1
+    var b = starts.At(index + 1)
+    if b >= 2 && cells.ByteAt(s, b - 1) == 10 {
+        b -= 1
+    }
+    if b >= 1 && cells.ByteAt(s, b - 1) == 13 {
+        b -= 1
+    }
+    return values.OctetsOfText(cells.Substring(s, a, b - a))
+}
+
+fn Merge(outer MimePart, inner values.Octets) MimeMessage {
+    const sb = cells.NewWriter()
+    for h in outer.Headers().Items() {
+        const n = values.Down(h.Name())
+        if n == "content-type" || n == "content-transfer-encoding" || n == "content-disposition" || n == "mime-version" continue
+        sb.Append(h.Name() + ": " + h.Value() + "\r\n")
+    }
+    sb.Append("MIME-Version: 1.0\r\n")
+    const b = values.NewOctets(0)
+    b.AddAll(values.OctetsOfText(sb.Text()))
+    b.AddAll(inner)
+    return NewMimeMessage(b)
+}
+
+fn SignerOf(r GpgRun) String {
+    const good = r.Line("GOODSIG")
+    if good != "" {
+        const sp = cells.IndexOfChar(good, 32, 0)
+        return cells.Substring(good, sp + 1, -1) if sp > 0 else strings.Copy(good)
+    }
+    return ""
+}
+
+fn Open(raw values.Octets, app bool) CryptoResult {
+    const result = NewCryptoResult()
+    const msg = NewMimeMessage(raw)
+    result.SetMessage(msg.Clone())
+    const root = msg.Root()
+    const ct = root.ContentType()
+    const proto = values.Down(cells.Or(root.TypeParams().Get("protocol"), ""))
+    var failure Option<values.Fault> = .None
+    while true {
+        if ct == "multipart/signed" && (proto == "application/pkcs7-signature" || proto == "application/x-pkcs7-signature" || proto == "application/pgp-signature") {
+            const smime = proto != "application/pgp-signature"
+            result.SetKind("smime" if smime else "pgp")
+            result.SetIsSigned(true)
+            const data = RawPart(raw, 0)
+            if data.IsNull() || root.Children().Size() < 2 {
+                failure = .Some(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", i18n.TrIn("singularity-lettere", "the signed message is damaged")))
+                break
+            }
+            result.SetMessage(Merge(root, data))
+            const done = VerifyDetached(smime, data, root.Children().At(1).Decoded(), result) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            ImportAutocrypt(root, app)
+            return result
+        }
+        if ct == "application/pkcs7-mime" || ct == "application/x-pkcs7-mime" {
+            result.SetKind("smime")
+            const typeValue = values.Down(cells.Or(root.TypeParams().Get("smime-type"), "enveloped-data"))
+            const der = root.Decoded()
+            if typeValue == "signed-data" || typeValue == "opaque" {
+                result.SetIsSigned(true)
+                const got = Run("gpgsm", cells.TextsOf(["--verify", "--output", "-"]), der) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const r = got.Clone()
+                result.SetOk(r.Has("GOODSIG") && !r.Has("BADSIG"))
+                result.SetSigner(SignerOf(r))
+                if !result.Ok() {
+                    result.SetProblem(r.Errors() if r.Errors() != "" else i18n.TrIn("singularity-lettere", "the signature does not match"))
+                }
+                if r.Output().Size() > 0 {
+                    result.SetMessage(Merge(root, Canonical(r.Output())))
+                }
+                return result
+            }
+            result.SetEncrypted(true)
+            const got = Run("gpgsm", cells.TextsOf(["--decrypt", "--output", "-"]), der) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const d = got.Clone()
+            if d.Output().Size() == 0 || d.Status() != 0 {
+                result.SetOk(false)
+                result.SetProblem(FirstLine(d.Errors()) if d.Errors() != "" else i18n.TrIn("singularity-lettere", "no private key for this message"))
+                return result
+            }
+            const inner = Canonical(d.Output())
+            const sub = Open(MergeBytes(root, inner), app)
+            sub.SetEncrypted(true)
+            sub.SetKind("smime")
+            return sub
+        }
+        if ct == "multipart/encrypted" && proto == "application/pgp-encrypted" {
+            result.SetKind("pgp")
+            result.SetEncrypted(true)
+            if root.Children().Size() < 2 {
+                failure = .Some(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", i18n.TrIn("singularity-lettere", "the encrypted message is damaged")))
+                break
+            }
+            const got = Run("gpg", cells.TextsOf(["--decrypt"]), root.Children().At(1).Decoded()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const d = got.Clone()
+            if d.Output().Size() == 0 {
+                result.SetOk(false)
+                result.SetProblem(FirstLine(d.Errors()) if d.Errors() != "" else i18n.TrIn("singularity-lettere", "no private key for this message"))
+                return result
+            }
+            const inner = Canonical(d.Output())
+            const sub = Open(MergeBytes(root, inner), app)
+            sub.SetEncrypted(true)
+            sub.SetKind("pgp")
+            if d.Has("GOODSIG") {
+                sub.SetIsSigned(true)
+                sub.SetSigner(SignerOf(d))
+            } else {
+                if d.Has("BADSIG") {
+                    sub.SetIsSigned(true)
+                    sub.SetOk(false)
+                    sub.SetProblem(i18n.TrIn("singularity-lettere", "the signature does not match"))
+                }
+            }
+            return sub
+        }
+        if strings.Contains(msg.TextPlain(), "-----BEGIN PGP MESSAGE-----") {
+            result.SetKind("pgp")
+            result.SetEncrypted(true)
+            const a = cells.IndexOf(msg.TextPlain(), "-----BEGIN PGP MESSAGE-----", 0)
+            const b = cells.IndexOf(msg.TextPlain(), "-----END PGP MESSAGE-----", 0)
+            if b > a {
+                const got = Run("gpg", cells.TextsOf(["--decrypt"]), values.OctetsOfText(cells.Substring(msg.TextPlain(), a, b - a + 25))) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const d = got.Clone()
+                if d.Output().Size() > 0 {
+                    msg.SetTextPlain(BytesToString(d.Output()))
+                    if d.Has("GOODSIG") {
+                        result.SetIsSigned(true)
+                        result.SetSigner(SignerOf(d))
+                    }
+                } else {
+                    result.SetOk(false)
+                    result.SetProblem(FirstLine(d.Errors()))
+                }
+            }
+            return result
+        }
+        if strings.Contains(msg.TextPlain(), "-----BEGIN PGP SIGNED MESSAGE-----") {
+            result.SetKind("pgp")
+            result.SetIsSigned(true)
+            const got = Run("gpg", cells.TextsOf(["--verify"]), values.OctetsOfText(msg.TextPlain())) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const r = got.Clone()
+            result.SetOk(r.Has("GOODSIG"))
+            result.SetSigner(SignerOf(r))
+            if !result.Ok() {
+                result.SetProblem(FirstLine(r.Errors()))
+            }
+            return result
+        }
+        ImportAutocrypt(root, app)
+        break
+    }
+    match failure {
+        Some(e): {
+            result.SetOk(false)
+            result.SetProblem(strings.Copy(e.Message))
+        }
+        None: {}
+    }
+    return result
+}
+
+fn FirstLine(s String) String {
+    const nl = cells.IndexOfChar(s, 10, 0)
+    return cells.Substring(s, 0, nl) if nl > 0 else strings.Copy(s)
+}
+
+fn MergeBytes(outer MimePart, inner values.Octets) values.Octets {
+    const sb = cells.NewWriter()
+    for h in outer.Headers().Items() {
+        const n = values.Down(h.Name())
+        if n == "content-type" || n == "content-transfer-encoding" || n == "content-disposition" || n == "mime-version" continue
+        sb.Append(h.Name() + ": " + h.Value() + "\r\n")
+    }
+    sb.Append("MIME-Version: 1.0\r\n")
+    const b = values.NewOctets(0)
+    b.AddAll(values.OctetsOfText(sb.Text()))
+    b.AddAll(inner)
+    return b.Clone()
+}
+
+fn VerifyDetached(smime bool, data values.Octets, signature values.Octets, result CryptoResult) Result<bool, values.Fault> {
+    const got = TempFile(signature, ".p7s" if smime else ".asc") else fault { return .Err(fault) }
+    const sigPath = strings.Copy(got)
+    const got2 = TempFile(Canonical(data), ".eml") else fault { return .Err(fault) }
+    const dataPath = strings.Copy(got2)
+    var left Option<values.Fault> = .None
+    while true {
+        var chosen GpgRun = NoGpgRun()
+        if smime {
+            const got3 = Run("gpgsm", cells.TextsOf(["--verify", strings.Copy(sigPath), strings.Copy(dataPath)]), values.NoOctets()) else fault {
+                left = .Some(fault)
+                break
+            }
+            chosen = got3.Clone()
+        } else {
+            const got4 = Run("gpg", cells.TextsOf(["--verify", strings.Copy(sigPath), strings.Copy(dataPath)]), values.NoOctets()) else fault {
+                left = .Some(fault)
+                break
+            }
+            chosen = got4.Clone()
+        }
+        const r = chosen.Clone()
+        result.SetOk(r.Has("GOODSIG") && !r.Has("BADSIG"))
+        result.SetSigner(SignerOf(r))
+        if result.Signer() == "" && r.Has("VALIDSIG") {
+            result.SetSigner(cells.Split(r.Line("VALIDSIG"), " ", 0).At(0))
+        }
+        if !result.Ok() {
+            if r.Has("BADSIG") {
+                result.SetProblem(i18n.TrIn("singularity-lettere", "the message was changed after it was signed"))
+            } else {
+                if r.Has("NO_PUBKEY") || r.Has("ERRSIG") {
+                    result.SetProblem(i18n.TrIn("singularity-lettere", "the signer's key or certificate is missing"))
+                } else {
+                    result.SetProblem(FirstLine(r.Errors()) if r.Errors() != "" else i18n.TrIn("singularity-lettere", "unknown signer"))
+                }
+            }
+        }
+        break
+    }
+    discard values.RemoveFile(sigPath)
+    discard values.RemoveFile(dataPath)
+    match left {
+        Some(raised): {
+            return .Err(raised)
+        }
+        None: {}
+    }
+    .Ok(true)
+}
+
+fn ImportAutocrypt(root MimePart, app bool) void {
+    const ac = root.Header("Autocrypt")
+    if ac.IsNone() || !Have("gpg") return
+    const v = Unfold(cells.OrEmpty(ac))
+    const k = cells.IndexOf(v, "keydata=", 0)
+    if k < 0 return
+    var b64 = values.Replaced(values.Replaced(values.Replaced(values.Replaced(cells.Substring(v, k + 8, -1), " ", ""), "\t", ""), "\r", ""), "\n", "")
+    const semi = cells.IndexOfChar(b64, 59, 0)
+    if semi >= 0 {
+        b64 = cells.Substring(b64, 0, semi)
+    }
+    const key = values.DecodeBase64(b64)
+    if key.Size() < 32 return
+    const key2 = key.Clone()
+    fibers.Start(fn() void capture($key2) {
+        const done = Run("gpg", cells.TextsOf(["--import"]), key2) else { return }
+        discard done
+    })
+}
+
+fn ImportKey(data values.Octets) Result<bool, values.Fault> {
+    const pem = strings.Contains(BytesToString(data), "BEGIN CERTIFICATE") || data.Size() > 1 && i32.From(data.At(0)) == 0x30
+    var r = NoGpgRun()
+    if pem && Have("gpgsm") {
+        const got = Run("gpgsm", cells.TextsOf(["--import"]), data) else fault { return .Err(fault) }
+        r = got.Clone()
+    } else {
+        const got = Run("gpg", cells.TextsOf(["--import"]), data) else fault { return .Err(fault) }
+        r = got.Clone()
+    }
+    return .Ok(r.Has("IMPORT_OK") || r.Has("IMPORTED") || r.Status() == 0)
+}
+
+fn SecretKeys() cells.List<KeyInfo> {
+    const list = cells.Handles<KeyInfo>()
+    for program in cells.TextsOf(["gpg", "gpgsm"]).Items() {
+        if !Have(program) continue
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = Run(program, cells.TextsOf(["--with-colons", "--list-secret-keys"]), values.NoOctets()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const r = got.Clone()
+            var lastId = ""
+            for l in cells.Split(BytesToString(r.Output()), "\n", 0).Items() {
+                const f = cells.Split(l, ":", 0)
+                if f.Size() < 10 continue
+                if f.At(0) == "sec" || f.At(0) == "crs" {
+                    lastId = f.At(4)
+                }
+                if f.At(0) == "fpr" && program == "gpgsm" && lastId != "" {
+                    lastId = f.At(9)
+                }
+                if f.At(0) == "uid" && lastId != "" {
+                    const k = NewKeyInfo()
+                    k.SetIdValue(strings.Copy(lastId))
+                    k.SetLabel(DecodeWords(values.Replaced(f.At(9), "\\x3a", ":")))
+                    k.SetSmime(program == "gpgsm")
+                    list.Add(k.Clone())
+                    lastId = ""
+                }
+            }
+            break
+        }
+    }
+    return list
+}
+
+fn HasPublicKey(smime bool, email String) bool {
+    const program = "gpgsm" if smime else "gpg"
+    if !Have(program) return false
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = Run(program, cells.TextsOf(["--with-colons", "--list-keys", strings.Copy(email) if smime else "<" + email + ">"]), values.NoOctets()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const r = got.Clone()
+        for l in cells.Split(BytesToString(r.Output()), "\n", 0).Items() {
+            if strings.StartsWith(l, "pub:") || strings.StartsWith(l, "crt:") return true
+        }
+        break
+    }
+    return false
+}
+
+fn Protect(b MessageBuilder, a Account, sign bool, encrypt bool, smime bool) Result<values.Octets, values.Fault> {
+    const entity = b.Entity()
+    var body = Canonical(values.OctetsOfText(entity))
+    if sign {
+        const key = a.SmimeCert() if smime else a.PgpKey()
+        if key == "" {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", i18n.Fill1(i18n.TrIn("singularity-lettere", "Choose a certificate or key for %s in the account settings first"), a.Email())))
+        }
+        const boundary = "=_lettere_signed_" + values.Replaced(values.NewUuid(), "-", "")
+        var r = NoGpgRun()
+        if smime {
+            const got = Run("gpgsm", cells.TextsOf(["--detach-sign", "--base64", "-u", strings.Copy(key), "--output", "-"]), body) else fault { return .Err(fault) }
+            r = got.Clone()
+        } else {
+            const got = Run("gpg", cells.TextsOf(["--detach-sign", "--armor", "--digest-algo", "SHA256", "-u", strings.Copy(key), "--output", "-"]), body) else fault { return .Err(fault) }
+            r = got.Clone()
+        }
+        if r.Output().Size() == 0 || r.Status() != 0 {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", i18n.Fill1(i18n.TrIn("singularity-lettere", "Can't sign the message: %s"), FirstLine(r.Errors()))))
+        }
+        const sb = cells.NewWriter()
+        if smime {
+            sb.Append("Content-Type: multipart/signed; protocol=\"application/pkcs7-signature\"; micalg=sha-256; boundary=\"" + boundary + "\"\r\n\r\n")
+        } else {
+            sb.Append("Content-Type: multipart/signed; protocol=\"application/pgp-signature\"; micalg=pgp-sha256; boundary=\"" + boundary + "\"\r\n\r\n")
+        }
+        sb.Append("This is a cryptographically signed message in MIME format.\r\n\r\n")
+        sb.Append("--" + boundary + "\r\n")
+        const outb = values.NewOctets(0)
+        outb.AddAll(values.OctetsOfText(sb.Text()))
+        outb.AddAll(body)
+        const tail = cells.NewWriter()
+        tail.Append("\r\n--" + boundary + "\r\n")
+        if smime {
+            tail.Append("Content-Type: application/pkcs7-signature; name=\"smime.p7s\"\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=\"smime.p7s\"\r\n\r\n")
+            tail.Append(values.Replaced(values.Replaced(BytesToString(r.Output()), "\r\n", "\n"), "\n", "\r\n"))
+        } else {
+            tail.Append("Content-Type: application/pgp-signature; name=\"signature.asc\"\r\nContent-Description: OpenPGP digital signature\r\nContent-Disposition: attachment; filename=\"signature.asc\"\r\n\r\n")
+            tail.Append(values.Replaced(values.Replaced(BytesToString(r.Output()), "\r\n", "\n"), "\n", "\r\n"))
+        }
+        if !strings.EndsWith(tail.Text(), "\r\n") {
+            tail.Append("\r\n")
+        }
+        tail.Append("--" + boundary + "--\r\n")
+        outb.AddAll(values.OctetsOfText(tail.Text()))
+        body = outb.Clone()
+    }
+    if encrypt {
+        var args = cells.TextsOf(["--encrypt", "--base64", "--output", "-"]) if smime else cells.TextsOf(["--encrypt", "--armor", "--output", "-"])
+        const rcpts = b.Recipients()
+        rcpts.Add(a.Email())
+        for r in rcpts.Items() {
+            if !HasPublicKey(smime, r) {
+                return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", i18n.Fill1(i18n.TrIn("singularity-lettere", "There is no certificate for %s. Ask them for a signed message first."), r) if smime else i18n.Fill1(i18n.TrIn("singularity-lettere", "There is no OpenPGP key for %s. Import their key first."), r)))
+            }
+            args.Add("-r")
+            args.Add(strings.Copy(r) if smime else "<" + r + ">")
+        }
+        const got = Run("gpgsm" if smime else "gpg", args, body) else fault { return .Err(fault) }
+        const e = got.Clone()
+        if e.Output().Size() == 0 || e.Status() != 0 {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", i18n.Fill1(i18n.TrIn("singularity-lettere", "Can't encrypt the message: %s"), FirstLine(e.Errors()))))
+        }
+        const sb = cells.NewWriter()
+        if smime {
+            sb.Append("Content-Type: application/pkcs7-mime; smime-type=enveloped-data; name=\"smime.p7m\"\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=\"smime.p7m\"\r\n\r\n")
+            sb.Append(values.Replaced(values.Replaced(BytesToString(e.Output()), "\r\n", "\n"), "\n", "\r\n"))
+        } else {
+            const boundary = "=_lettere_encrypted_" + values.Replaced(values.NewUuid(), "-", "")
+            sb.Append("Content-Type: multipart/encrypted; protocol=\"application/pgp-encrypted\"; boundary=\"" + boundary + "\"\r\n\r\n")
+            sb.Append("This is an OpenPGP/MIME encrypted message (RFC 4880 and 3156)\r\n")
+            sb.Append("--" + boundary + "\r\nContent-Type: application/pgp-encrypted\r\nContent-Description: PGP/MIME version identification\r\n\r\nVersion: 1\r\n\r\n")
+            sb.Append("--" + boundary + "\r\nContent-Type: application/octet-stream; name=\"encrypted.asc\"\r\nContent-Description: OpenPGP encrypted message\r\nContent-Disposition: inline; filename=\"encrypted.asc\"\r\n\r\n")
+            sb.Append(values.Replaced(values.Replaced(BytesToString(e.Output()), "\r\n", "\n"), "\n", "\r\n"))
+            sb.Append("\r\n--" + boundary + "--\r\n")
+        }
+        body = values.OctetsOfText(sb.Text())
+    }
+    return .Ok(body.Copy())
+}
+
+fn AutocryptHeader(a Account) Option<String> {
+    if a.PgpKey() == "" || !Have("gpg") return .None
+    var failure Option<values.Fault> = .None
+    while true {
+        const got = Run("gpg", cells.TextsOf(["--export", "--export-options", "export-minimal", a.PgpKey()]), values.NoOctets()) else fault {
+            failure = .Some(fault)
+            break
+        }
+        const r = got.Clone()
+        if r.Output().Size() == 0 return .None
+        const b64 = values.EncodeBase64(r.Output())
+        const sb = cells.NewWriterWith("addr=" + a.Email() + "; keydata=")
+        const bn = cells.Length(b64)
+        for i in range(0, bn, 72) {
+            sb.Append("\r\n ")
+            sb.Append(cells.Substring(cells.Substring(b64, i, -1), 0, numeric.MinInt(72, bn - i)))
+        }
+        return .Some(sb.Text())
+    }
+    match failure {
+        Some(e): {
+            return .None
+        }
+        None: {}
+    }
+    panic("not reached")
+}

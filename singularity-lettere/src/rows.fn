@@ -1,0 +1,456 @@
+package main
+
+import sinty.cells
+import sinty.i18n
+import lettere
+import sinty.platform
+import sinty.values
+import sit
+import sit.gio
+import std.format
+
+struct messageRowData {
+    sender Option<sit.Label>
+    date Option<sit.Label>
+    subject Option<sit.Label>
+    preview Option<sit.Label>
+    count Option<sit.Label>
+    star Option<sit.Image>
+    clip Option<sit.Image>
+    answered Option<sit.Image>
+    pin Option<sit.Image>
+    important Option<sit.Image>
+    cats Option<sit.Box>
+    due Option<sit.Label>
+    dot sit.WidgetRef
+    message lettere.MessageInfo
+    flagsHandler u64
+    app LettereApp
+}
+
+struct MessageRow implements cells.Handle<MessageRow> {
+    native Option<sit.Box>
+    cell cells.Cell<messageRowData>
+
+    fn Clone(self) MessageRow { MessageRow { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other MessageRow) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn Sender(self) sit.Label { cells.Read(self.cell, fn(data messageRowData) sit.Label { values.Must(data.sender) }) }
+
+    fn SetSender(self, value sit.Label) void { self.cell.Edit(fn(&data messageRowData) void capture(value) { data.sender = .Some(value) }) }
+
+    fn Date(self) sit.Label { cells.Read(self.cell, fn(data messageRowData) sit.Label { values.Must(data.date) }) }
+
+    fn SetDate(self, value sit.Label) void { self.cell.Edit(fn(&data messageRowData) void capture(value) { data.date = .Some(value) }) }
+
+    fn Subject(self) sit.Label { cells.Read(self.cell, fn(data messageRowData) sit.Label { values.Must(data.subject) }) }
+
+    fn SetSubject(self, value sit.Label) void { self.cell.Edit(fn(&data messageRowData) void capture(value) { data.subject = .Some(value) }) }
+
+    fn Preview(self) sit.Label { cells.Read(self.cell, fn(data messageRowData) sit.Label { values.Must(data.preview) }) }
+
+    fn SetPreview(self, value sit.Label) void { self.cell.Edit(fn(&data messageRowData) void capture(value) { data.preview = .Some(value) }) }
+
+    fn Count(self) sit.Label { cells.Read(self.cell, fn(data messageRowData) sit.Label { values.Must(data.count) }) }
+
+    fn SetCount(self, value sit.Label) void { self.cell.Edit(fn(&data messageRowData) void capture(value) { data.count = .Some(value) }) }
+
+    fn Star(self) sit.Image { cells.Read(self.cell, fn(data messageRowData) sit.Image { values.Must(data.star) }) }
+
+    fn SetStar(self, value sit.Image) void { self.cell.Edit(fn(&data messageRowData) void capture(value) { data.star = .Some(value) }) }
+
+    fn Clip(self) sit.Image { cells.Read(self.cell, fn(data messageRowData) sit.Image { values.Must(data.clip) }) }
+
+    fn SetClip(self, value sit.Image) void { self.cell.Edit(fn(&data messageRowData) void capture(value) { data.clip = .Some(value) }) }
+
+    fn Answered(self) sit.Image { cells.Read(self.cell, fn(data messageRowData) sit.Image { values.Must(data.answered) }) }
+
+    fn SetAnswered(self, value sit.Image) void { self.cell.Edit(fn(&data messageRowData) void capture(value) { data.answered = .Some(value) }) }
+
+    fn Pin(self) sit.Image { cells.Read(self.cell, fn(data messageRowData) sit.Image { values.Must(data.pin) }) }
+
+    fn SetPin(self, value sit.Image) void { self.cell.Edit(fn(&data messageRowData) void capture(value) { data.pin = .Some(value) }) }
+
+    fn Important(self) sit.Image { cells.Read(self.cell, fn(data messageRowData) sit.Image { values.Must(data.important) }) }
+
+    fn SetImportant(self, value sit.Image) void { self.cell.Edit(fn(&data messageRowData) void capture(value) { data.important = .Some(value) }) }
+
+    fn Cats(self) sit.Box { cells.Read(self.cell, fn(data messageRowData) sit.Box { values.Must(data.cats) }) }
+
+    fn SetCats(self, value sit.Box) void { self.cell.Edit(fn(&data messageRowData) void capture(value) { data.cats = .Some(value) }) }
+
+    fn Due(self) sit.Label { cells.Read(self.cell, fn(data messageRowData) sit.Label { values.Must(data.due) }) }
+
+    fn SetDue(self, value sit.Label) void { self.cell.Edit(fn(&data messageRowData) void capture(value) { data.due = .Some(value) }) }
+
+    fn Dot(self) sit.WidgetRef { cells.Read(self.cell, fn(data messageRowData) sit.WidgetRef { data.dot }) }
+
+    fn SetDot(self, value sit.WidgetRef) void { self.cell.Edit(fn(&data messageRowData) void capture(value) { data.dot = value }) }
+
+    fn Message(self) lettere.MessageInfo { cells.Read(self.cell, fn(data messageRowData) lettere.MessageInfo { data.message.Clone() }) }
+
+    fn SetMessage(self, value lettere.MessageInfo) void { self.cell.Edit(fn(&data messageRowData) void capture(value) { data.message = value.Clone() }) }
+
+    fn FlagsHandler(self) u64 { cells.Read(self.cell, fn(data messageRowData) u64 { data.flagsHandler }) }
+
+    fn SetFlagsHandler(self, value u64) void { self.cell.Edit(fn(&data messageRowData) void capture(value) { data.flagsHandler = value }) }
+
+    fn App(self) LettereApp { cells.Read(self.cell, fn(data messageRowData) LettereApp { data.app.Clone() }) }
+
+    fn SetApp(self, value LettereApp) void { self.cell.Edit(fn(&data messageRowData) void capture(value) { data.app = value.Clone() }) }
+
+    fn Bind(self, m lettere.MessageInfo, sentFolder bool) void {
+        self.Unbind()
+        self.SetMessage(m.Clone())
+        if sentFolder {
+            const to = lettere.ParseAddresses(m.ToList())
+            self.Sender().SetLabel(i18n.Fill1(i18n.TrIn("singularity-lettere", "To %s"), lettere.DisplayAddresses(to)) if to.Size() > 0 else i18n.TrIn("singularity-lettere", "No Recipients"))
+        } else {
+            self.Sender().SetLabel(m.Participants() if m.ThreadCount() > 1 && m.Participants() != "" else m.SenderDisplay())
+        }
+        self.Subject().SetLabel(m.Subject() if m.Subject() != "" else i18n.TrIn("singularity-lettere", "(No Subject)"))
+        self.Date().SetLabel(FormatWhen(m.Date()))
+        self.Date().SetTooltipText(FormatFull(m.Date()))
+        self.Preview().SetLabel(m.Preview())
+        self.Preview().SetVisible(m.Preview() != "")
+        self.Count().SetLabel(format.I32(m.ThreadCount()))
+        self.Count().SetVisible(m.ThreadCount() > 1)
+        self.Clip().SetVisible(m.HasAttachment())
+        self.Important().SetVisible(m.Importance() > 0)
+        var c Option<sit.WidgetRef> = .None
+        while true {
+            c = self.Cats().GetFirstChild()
+            if !(!c.IsNone()) break
+            self.Cats().Remove(values.Must(c))
+        }
+        for cat in m.Categories().Items() {
+            const d = sit.NewBox(sit.Orientation.Horizontal, 0)
+            d.AddCssClass("lettere-chip-dot")
+            d.SetSizeRequest(10, 10)
+            d.SetTooltipText(cat)
+            const provider = sit.NewCssProvider()
+            provider.LoadFromString("box { background-color: " + self.App().Categories().ColorOf(cat) + "; }")
+            d.AddStyleProvider(provider, sit.StyleProviderPriorityApplication())
+            self.Cats().Append(d)
+        }
+        self.Cats().SetVisible(!self.Cats().GetFirstChild().IsNone())
+        const owner = self.Clone()
+        self.SetFlagsHandler(m.OnNotify("flags", fn() void capture($owner) { discard owner.Sync() }))
+        self.Sync()
+    }
+
+    fn Sync(self) void {
+        if self.Message().IsNull() return
+        const unread = self.Message().Unread() || self.Message().ThreadUnread()
+        self.Dot().SetOpacity(1.0 if unread else 0.0)
+        self.Star().SetVisible(self.Message().Flagged() || self.Message().ThreadFlagged())
+        self.Star().SetFromIconName("object-select-symbolic" if self.Message().Completed() else "starred-symbolic")
+        self.Star().SetTooltipText(i18n.TrIn("singularity-lettere", "Completed") if self.Message().Completed() else i18n.TrIn("singularity-lettere", "Flagged"))
+        self.Answered().SetVisible((self.Message().Flags() & 4) != 0)
+        self.Answered().SetFromIconName("mail-forward-symbolic" if (self.Message().Flags() & 32) != 0 && (self.Message().Flags() & 4) == 0 else "mail-replied-symbolic")
+        if (self.Message().Flags() & 32) != 0 {
+            self.Answered().SetVisible(true)
+        }
+        self.Pin().SetVisible(self.Message().Pinned())
+        const overdue = self.Message().Due() > 0 && !self.Message().Completed() && self.Message().Flagged()
+        self.Due().SetVisible(overdue)
+        if overdue {
+            self.Due().SetLabel(FormatWhen(self.Message().Due()))
+            if self.Message().Due() < platform.DateTimeNowUtc().ToUnix() {
+                self.Due().AddCssClass("overdue")
+            } else {
+                self.Due().RemoveCssClass("overdue")
+            }
+        }
+        if unread {
+            self.Sender().AddCssClass("unread")
+            self.Subject().AddCssClass("unread")
+        } else {
+            self.Sender().RemoveCssClass("unread")
+            self.Subject().RemoveCssClass("unread")
+        }
+        const stateValue = i18n.TrIn("singularity-lettere", "Unread") if unread else i18n.TrIn("singularity-lettere", "Read")
+        self.base().UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(self.Sender().GetLabel() + ", " + self.Subject().GetLabel() + ", " + self.Date().GetLabel() + ", " + stateValue))
+    }
+
+    fn Unbind(self) void {
+        if !self.Message().IsNull() && self.FlagsHandler() != 0 {
+            self.Message().DisconnectHandler(self.FlagsHandler())
+        }
+        self.SetFlagsHandler(0)
+        self.SetMessage(lettere.NoMessageInfo())
+    }
+}
+
+fn NoMessageRow() MessageRow { MessageRow { native = .None cell = cells.NullCell<messageRowData>() } }
+
+fn messageRowFields() messageRowData {
+
+    messageRowData {
+        sender = .None
+        date = .None
+        subject = .None
+        preview = .None
+        count = .None
+        star = .None
+        clip = .None
+        answered = .None
+        pin = .None
+        important = .None
+        cats = .None
+        due = .None
+        dot = sit.NoWidget()
+        message = lettere.NoMessageInfo()
+        flagsHandler = 0
+        app = NoLettereApp()
+    }
+}
+
+fn freshMessageRow() MessageRow {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    MessageRow { native = .Some(base) cell = cells.NewCell(messageRowFields()) }
+}
+
+fn NewMessageRow(app LettereApp) MessageRow {
+    const made = freshMessageRow()
+    made.base().SetOrientation(sit.Orientation.Horizontal)
+    made.base().SetSpacing(10)
+    made.SetApp(app.Clone())
+    const marker = sit.NewBox(sit.Orientation.Vertical, 0)
+    marker.SetValign(sit.Align.Start)
+    marker.SetMarginTop(6)
+    marker.SetSizeRequest(8, -1)
+    made.SetDot(sit.NewBox(sit.Orientation.Horizontal, 0).AsWidget())
+    made.Dot().AddCssClass("lettere-unread-dot")
+    made.Dot().SetSizeRequest(8, 8)
+    marker.Append(made.Dot())
+    made.base().Append(marker)
+    const textsValue = sit.NewBox(sit.Orientation.Vertical, 2)
+    textsValue.SetHexpand(true)
+    const head = sit.NewBox(sit.Orientation.Horizontal, 6)
+    made.SetSender(sit.NewLabel(""))
+    made.Sender().SetXalign(0)
+    made.Sender().SetHexpand(true)
+    made.Sender().SetEllipsize(sit.EllipsizeMode.End)
+    made.Sender().AddCssClass("lettere-row-sender")
+    head.Append(made.Sender())
+    made.SetPin(sit.NewImageFromIconName("view-pin-symbolic"))
+    made.Pin().SetPixelSize(12)
+    made.Pin().SetTooltipText(i18n.TrIn("singularity-lettere", "Pinned"))
+    head.Append(made.Pin())
+    made.SetImportant(sit.NewImageFromIconName("mail-mark-important-symbolic"))
+    made.Important().SetPixelSize(12)
+    made.Important().SetTooltipText(i18n.TrIn("singularity-lettere", "High Importance"))
+    head.Append(made.Important())
+    made.SetCount(sit.NewLabel(""))
+    made.Count().AddCssClass("lettere-count")
+    made.Count().SetValign(sit.Align.Center)
+    head.Append(made.Count())
+    made.SetAnswered(sit.NewImageFromIconName("mail-replied-symbolic"))
+    made.Answered().SetPixelSize(12)
+    made.Answered().SetTooltipText(i18n.TrIn("singularity-lettere", "Replied"))
+    head.Append(made.Answered())
+    made.SetClip(sit.NewImageFromIconName("mail-attachment-symbolic"))
+    made.Clip().SetPixelSize(12)
+    made.Clip().SetTooltipText(i18n.TrIn("singularity-lettere", "Has Attachments"))
+    head.Append(made.Clip())
+    made.SetStar(sit.NewImageFromIconName("starred-symbolic"))
+    made.Star().SetPixelSize(12)
+    made.Star().SetTooltipText(i18n.TrIn("singularity-lettere", "Starred"))
+    head.Append(made.Star())
+    made.SetDate(sit.NewLabel(""))
+    made.Date().AddCssClass("lettere-row-date")
+    head.Append(made.Date())
+    textsValue.Append(head)
+    const subjectLine = sit.NewBox(sit.Orientation.Horizontal, 6)
+    made.SetSubject(sit.NewLabel(""))
+    made.Subject().SetXalign(0)
+    made.Subject().SetHexpand(true)
+    made.Subject().SetEllipsize(sit.EllipsizeMode.End)
+    made.Subject().AddCssClass("lettere-row-subject")
+    subjectLine.Append(made.Subject())
+    made.SetCats(sit.NewBox(sit.Orientation.Horizontal, 3))
+    made.Cats().SetValign(sit.Align.Center)
+    subjectLine.Append(made.Cats())
+    made.SetDue(sit.NewLabel(""))
+    made.Due().AddCssClass("lettere-row-due")
+    subjectLine.Append(made.Due())
+    textsValue.Append(subjectLine)
+    made.SetPreview(sit.NewLabel(""))
+    made.Preview().SetXalign(0)
+    made.Preview().SetWrap(true)
+    made.Preview().SetWrapMode(sit.WrapMode.WordChar)
+    made.Preview().SetLines(2)
+    made.Preview().SetEllipsize(sit.EllipsizeMode.End)
+    made.Preview().AddCssClass("lettere-row-preview")
+    textsValue.Append(made.Preview())
+    made.base().Append(textsValue)
+    made
+}
+
+struct dragFileData {
+    run fn() platform.File
+}
+
+struct DragFile implements cells.Handle<DragFile> {
+    cell cells.Cell<dragFileData>
+
+    fn Clone(self) DragFile { DragFile { cell = self.cell.Clone() } }
+
+    fn Same(self, other DragFile) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) platform.File { cells.Read(self.cell, fn(data dragFileData) platform.File { runDragFile(data.run) }) }
+}
+
+fn NoDragFile() DragFile { DragFile { cell = cells.NullCell<dragFileData>() } }
+
+fn NewDragFile($run fn() platform.File) DragFile { DragFile { cell = cells.NewCell<dragFileData>(dragFileData { run = run }) } }
+
+fn runDragFile(call fn() platform.File) platform.File { call() }
+
+struct attachmentChipData {
+    openRequestedEvent cells.Signal<bool>
+    saveRequestedEvent cells.Signal<bool>
+}
+
+struct AttachmentChip implements cells.Handle<AttachmentChip> {
+    native Option<sit.Box>
+    cell cells.Cell<attachmentChipData>
+
+    fn Clone(self) AttachmentChip { AttachmentChip { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other AttachmentChip) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sit.Box { values.Must(self.native) }
+
+    fn OnOpenRequested(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data attachmentChipData) cells.Signal<bool> { data.openRequestedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitOpenRequested(self) void { cells.Read(self.cell, fn(data attachmentChipData) cells.Signal<bool> { data.openRequestedEvent.Clone() }).Emit(true) }
+
+    fn ForgetOpenRequested(self, id u64) void { cells.Read(self.cell, fn(data attachmentChipData) cells.Signal<bool> { data.openRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn OnSaveRequested(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data attachmentChipData) cells.Signal<bool> { data.saveRequestedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitSaveRequested(self) void { cells.Read(self.cell, fn(data attachmentChipData) cells.Signal<bool> { data.saveRequestedEvent.Clone() }).Emit(true) }
+
+    fn ForgetSaveRequested(self, id u64) void { cells.Read(self.cell, fn(data attachmentChipData) cells.Signal<bool> { data.saveRequestedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data attachmentChipData) cells.Signal<bool> { data.openRequestedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data attachmentChipData) cells.Signal<bool> { data.saveRequestedEvent.Clone() }).Disconnect(id)
+    }
+}
+
+fn NoAttachmentChip() AttachmentChip { AttachmentChip { native = .None cell = cells.NullCell<attachmentChipData>() } }
+
+fn attachmentChipFields() attachmentChipData {
+
+    attachmentChipData {
+        openRequestedEvent = cells.NewSignal<bool>()
+        saveRequestedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshAttachmentChip() AttachmentChip {
+    const base = sit.NewBox(sit.Orientation.Horizontal, 0)
+    AttachmentChip { native = .Some(base) cell = cells.NewCell(attachmentChipFields()) }
+}
+
+fn NewAttachmentChip(a lettere.Attachment, provider DragFile) AttachmentChip {
+    const made = freshAttachmentChip()
+    made.base().SetOrientation(sit.Orientation.Horizontal)
+    made.base().SetSpacing(8)
+    made.base().AddCssClass("lettere-attachment")
+    const icon = sit.NewImageFromGicon(gio.ContentTypeGetIcon(a.ContentType()))
+    icon.SetPixelSize(32)
+    made.base().Append(icon)
+    const textsValue = sit.NewBox(sit.Orientation.Vertical, 0)
+    textsValue.SetValign(sit.Align.Center)
+    const name = sit.NewLabel(a.Filename())
+    name.SetXalign(0)
+    name.SetEllipsize(sit.EllipsizeMode.Middle)
+    name.SetMaxWidthChars(28)
+    textsValue.Append(name)
+    const size = sit.NewLabel(gio.FormatSize(values.UlongOfI32(a.Data().Size())))
+    size.SetXalign(0)
+    size.AddCssClass("dim-label")
+    size.AddCssClass("caption")
+    textsValue.Append(size)
+    made.base().Append(textsValue)
+    const open = sit.NewButtonFromIconName("document-open-symbolic")
+    open.AddCssClass("flat")
+    open.AddCssClass("circular")
+    open.SetValign(sit.Align.Center)
+    open.SetTooltipText(i18n.Fill1(i18n.TrIn("singularity-lettere", "Open %s"), a.Filename()))
+    const owner = made.Clone()
+    discard open.OnClicked(fn() void capture($owner) {
+        owner.EmitOpenRequested()
+    })
+    made.base().Append(open)
+    const save = sit.NewButtonFromIconName("document-save-symbolic")
+    save.AddCssClass("flat")
+    save.AddCssClass("circular")
+    save.SetValign(sit.Align.Center)
+    save.SetTooltipText(i18n.Fill1(i18n.TrIn("singularity-lettere", "Save %s"), a.Filename()))
+    const owner2 = made.Clone()
+    discard save.OnClicked(fn() void capture($owner2) {
+        owner2.EmitSaveRequested()
+    })
+    made.base().Append(save)
+    const drag = sit.NewDragSource()
+    drag.SetActions(sit.DragActionCopy())
+    const provider2 = provider.Clone()
+    discard drag.OnPrepare(fn(x f64, y f64) Option<sit.ContentProvider> capture($provider2) {
+        const file = provider2.Call()
+        if file.IsNull() return .None
+        return .Some(sit.NewContentProviderForValue(sit.ContentValueOfFiles([file.GetUri()])))
+    })
+    discard drag.OnDragBegin(fn(d sit.Drag) void capture(icon, drag) {
+        const paintable = sit.NewWidgetPaintable(icon)
+        drag.SetIcon(.Some(paintable), 16, 16)
+    })
+    made.base().AddController(drag)
+    const click = sit.NewGestureClick()
+    click.SetButton(1)
+    const owner3 = made.Clone()
+    discard click.OnReleased(fn(n i32, x f64, y f64) void capture($owner3) {
+        if n == 1 {
+            owner3.EmitOpenRequested()
+        }
+    })
+    made.base().AddController(click)
+    made.base().SetCursor(.Some(sit.NewCursorFromName("pointer")))
+    made
+}
+
+fn FormatWhen(stamp i64) String {
+    if stamp <= 0 return ""
+    const d = platform.DateTimeFromUnixLocal(stamp)
+    const now = platform.DateTimeNowLocal()
+    if d.GetYear() == now.GetYear() && d.GetDayOfYear() == now.GetDayOfYear() return d.Format("%H:%M")
+    const yesterday = now.AddDays(-1)
+    if d.GetYear() == yesterday.GetYear() && d.GetDayOfYear() == yesterday.GetDayOfYear() return i18n.TrIn("singularity-lettere", "Yesterday")
+    if now.Difference(d) < i64.From(6) * 86400000000 return d.Format("%a")
+    if d.GetYear() == now.GetYear() return cells.Strip(d.Format("%e %b"))
+    return cells.Strip(d.Format("%e %b %Y"))
+}
+
+fn FormatFull(stamp i64) String {
+    if stamp <= 0 return ""
+    return platform.DateTimeFromUnixLocal(stamp).Format("%A %e %B %Y, %H:%M")
+}

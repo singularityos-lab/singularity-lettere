@@ -1,0 +1,1580 @@
+package main
+
+import gvariant
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import lettere
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import sit
+import sit.gio
+import std.format
+import std.text as strings
+
+struct lettereAppOutboxResult {
+    id i64
+    error String
+}
+
+struct lettereAppToast {
+    text String
+    actionLabel Option<String>
+    actionValue ToastAction
+}
+
+struct toastActionData {
+    run fn() void
+}
+
+struct ToastAction implements cells.Handle<ToastAction> {
+    cell cells.Cell<toastActionData>
+
+    fn Clone(self) ToastAction { ToastAction { cell = self.cell.Clone() } }
+
+    fn Same(self, other ToastAction) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) void { self.cell.With(fn(data toastActionData) void { runToastAction(data.run) }) }
+}
+
+fn NoToastAction() ToastAction { ToastAction { cell = cells.NullCell<toastActionData>() } }
+
+fn NewToastAction($run fn() void) ToastAction { ToastAction { cell = cells.NewCell<toastActionData>(toastActionData { run = run }) } }
+
+fn runToastAction(call fn() void) void { call() }
+
+struct sentHookData {
+    account String
+    answered cells.List<lettere.MessageInfo>
+    flag i32
+    draft lettere.MessageInfo
+}
+
+struct SentHook implements cells.Handle<SentHook> {
+    cell cells.Cell<sentHookData>
+
+    fn Clone(self) SentHook { SentHook { cell = self.cell.Clone() } }
+
+    fn Same(self, other SentHook) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Account(self) String { cells.Read(self.cell, fn(data sentHookData) String { strings.Copy(data.account) }) }
+
+    fn SetAccount(self, value String) void { self.cell.Edit(fn(&data sentHookData) void capture(value) { data.account = strings.Copy(value) }) }
+
+    fn Answered(self) cells.List<lettere.MessageInfo> { cells.Read(self.cell, fn(data sentHookData) cells.List<lettere.MessageInfo> { data.answered.Clone() }) }
+
+    fn SetAnswered(self, value cells.List<lettere.MessageInfo>) void { self.cell.Edit(fn(&data sentHookData) void capture(value) { data.answered = value.Clone() }) }
+
+    fn Flag(self) i32 { cells.Read(self.cell, fn(data sentHookData) i32 { data.flag }) }
+
+    fn SetFlag(self, value i32) void { self.cell.Edit(fn(&data sentHookData) void capture(value) { data.flag = value }) }
+
+    fn Draft(self) lettere.MessageInfo { cells.Read(self.cell, fn(data sentHookData) lettere.MessageInfo { data.draft.Clone() }) }
+
+    fn SetDraft(self, value lettere.MessageInfo) void { self.cell.Edit(fn(&data sentHookData) void capture(value) { data.draft = value.Clone() }) }
+}
+
+fn NoSentHook() SentHook { SentHook { cell = cells.NullCell<sentHookData>() } }
+
+fn sentHookFields() sentHookData {
+
+    sentHookData {
+        account = ""
+        answered = cells.Handles<lettere.MessageInfo>()
+        flag = 0
+        draft = lettere.NoMessageInfo()
+    }
+}
+
+fn freshSentHook() SentHook {
+
+    SentHook { cell = cells.NewCell(sentHookFields()) }
+}
+
+fn NewSentHook() SentHook {
+    const made = freshSentHook()
+    made
+}
+
+struct weakLettereApp {
+    native Option<sinty.Application>
+    cell cells.Weak<lettereAppData>
+
+    fn Clone(self) weakLettereApp { weakLettereApp { native = self.native cell = self.cell.Clone() } }
+
+    fn Get(self) LettereApp { LettereApp { native = self.native cell = self.cell.Get() } }
+}
+
+struct lettereAppData {
+    settings appcore.Settings
+    store lettere.Store
+    hub HubBridge
+    accounts lettere.AccountStore
+    contacts lettere.ContactBook
+    online OnlineMail
+    rules lettere.RuleStore
+    categories lettere.CategoryStore
+    templates lettere.ItemStore
+    quickParts lettere.ItemStore
+    signatures lettere.ItemStore
+    junk lettere.JunkFilter
+    syncs cells.Map<String, lettere.AccountSync>
+    mailService MailService
+    notifications MailNotifications
+    summary DailySummary
+    startupSummaryShown bool
+    startupSummaryTimer u32
+    syncTimer u32
+    outboxTimer u32
+    minuteTimer u32
+    sending cells.Set<i64>
+    sentHooks cells.Map<i64, SentHook>
+    folderSection Option<sit.Menu>
+    styleChangedEvent cells.Signal<bool>
+    newMailArrivedEvent cells.Signal<cells.List<lettere.MessageInfo>>
+    rulesRanEvent cells.Signal<i32>
+    syncsChangedEvent cells.Signal<bool>
+    outboxChangedEvent cells.Signal<bool>
+    outboxResultEvent cells.Signal<lettereAppOutboxResult>
+    toastEvent cells.Signal<lettereAppToast>
+}
+
+struct LettereApp implements cells.Handle<LettereApp> {
+    native Option<sinty.Application>
+    cell cells.Cell<lettereAppData>
+
+    fn Clone(self) LettereApp { LettereApp { native = self.native cell = self.cell.Clone() } }
+
+    fn Same(self, other LettereApp) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn base(self) sinty.Application { values.Must(self.native) }
+
+    fn Weak(self) weakLettereApp { weakLettereApp { native = self.native cell = self.cell.Weak() } }
+
+    fn Settings(self) appcore.Settings { cells.Read(self.cell, fn(data lettereAppData) appcore.Settings { data.settings.Clone() }) }
+
+    fn SetSettings(self, value appcore.Settings) void { self.cell.Edit(fn(&data lettereAppData) void capture(value) { data.settings = value.Clone() }) }
+
+    fn Store(self) lettere.Store { cells.Read(self.cell, fn(data lettereAppData) lettere.Store { data.store.Clone() }) }
+
+    fn SetStore(self, value lettere.Store) void { self.cell.Edit(fn(&data lettereAppData) void capture(value) { data.store = value.Clone() }) }
+
+    fn Hub(self) HubBridge { cells.Read(self.cell, fn(data lettereAppData) HubBridge { data.hub.Clone() }) }
+
+    fn SetHub(self, value HubBridge) void { self.cell.Edit(fn(&data lettereAppData) void capture(value) { data.hub = value.Clone() }) }
+
+    fn Accounts(self) lettere.AccountStore { cells.Read(self.cell, fn(data lettereAppData) lettere.AccountStore { data.accounts.Clone() }) }
+
+    fn SetAccounts(self, value lettere.AccountStore) void { self.cell.Edit(fn(&data lettereAppData) void capture(value) { data.accounts = value.Clone() }) }
+
+    fn Contacts(self) lettere.ContactBook { cells.Read(self.cell, fn(data lettereAppData) lettere.ContactBook { data.contacts.Clone() }) }
+
+    fn SetContacts(self, value lettere.ContactBook) void { self.cell.Edit(fn(&data lettereAppData) void capture(value) { data.contacts = value.Clone() }) }
+
+    fn Online(self) OnlineMail { cells.Read(self.cell, fn(data lettereAppData) OnlineMail { data.online.Clone() }) }
+
+    fn SetOnline(self, value OnlineMail) void { self.cell.Edit(fn(&data lettereAppData) void capture(value) { data.online = value.Clone() }) }
+
+    fn Rules(self) lettere.RuleStore { cells.Read(self.cell, fn(data lettereAppData) lettere.RuleStore { data.rules.Clone() }) }
+
+    fn SetRules(self, value lettere.RuleStore) void { self.cell.Edit(fn(&data lettereAppData) void capture(value) { data.rules = value.Clone() }) }
+
+    fn Categories(self) lettere.CategoryStore { cells.Read(self.cell, fn(data lettereAppData) lettere.CategoryStore { data.categories.Clone() }) }
+
+    fn SetCategories(self, value lettere.CategoryStore) void { self.cell.Edit(fn(&data lettereAppData) void capture(value) { data.categories = value.Clone() }) }
+
+    fn Templates(self) lettere.ItemStore { cells.Read(self.cell, fn(data lettereAppData) lettere.ItemStore { data.templates.Clone() }) }
+
+    fn SetTemplates(self, value lettere.ItemStore) void { self.cell.Edit(fn(&data lettereAppData) void capture(value) { data.templates = value.Clone() }) }
+
+    fn QuickParts(self) lettere.ItemStore { cells.Read(self.cell, fn(data lettereAppData) lettere.ItemStore { data.quickParts.Clone() }) }
+
+    fn SetQuickParts(self, value lettere.ItemStore) void { self.cell.Edit(fn(&data lettereAppData) void capture(value) { data.quickParts = value.Clone() }) }
+
+    fn Signatures(self) lettere.ItemStore { cells.Read(self.cell, fn(data lettereAppData) lettere.ItemStore { data.signatures.Clone() }) }
+
+    fn SetSignatures(self, value lettere.ItemStore) void { self.cell.Edit(fn(&data lettereAppData) void capture(value) { data.signatures = value.Clone() }) }
+
+    fn Junk(self) lettere.JunkFilter { cells.Read(self.cell, fn(data lettereAppData) lettere.JunkFilter { data.junk.Clone() }) }
+
+    fn SetJunk(self, value lettere.JunkFilter) void { self.cell.Edit(fn(&data lettereAppData) void capture(value) { data.junk = value.Clone() }) }
+
+    fn Syncs(self) cells.Map<String, lettere.AccountSync> { cells.Read(self.cell, fn(data lettereAppData) cells.Map<String, lettere.AccountSync> { data.syncs.Clone() }) }
+
+    fn SetSyncs(self, value cells.Map<String, lettere.AccountSync>) void { self.cell.Edit(fn(&data lettereAppData) void capture(value) { data.syncs = value.Clone() }) }
+
+    fn MailService(self) MailService { cells.Read(self.cell, fn(data lettereAppData) MailService { data.mailService.Clone() }) }
+
+    fn SetMailService(self, value MailService) void { self.cell.Edit(fn(&data lettereAppData) void capture(value) { data.mailService = value.Clone() }) }
+
+    fn Notifications(self) MailNotifications { cells.Read(self.cell, fn(data lettereAppData) MailNotifications { data.notifications.Clone() }) }
+
+    fn SetNotifications(self, value MailNotifications) void { self.cell.Edit(fn(&data lettereAppData) void capture(value) { data.notifications = value.Clone() }) }
+
+    fn Summary(self) DailySummary { cells.Read(self.cell, fn(data lettereAppData) DailySummary { data.summary.Clone() }) }
+
+    fn SetSummary(self, value DailySummary) void { self.cell.Edit(fn(&data lettereAppData) void capture(value) { data.summary = value.Clone() }) }
+
+    fn StartupSummaryShown(self) bool { cells.Read(self.cell, fn(data lettereAppData) bool { data.startupSummaryShown }) }
+
+    fn SetStartupSummaryShown(self, value bool) void { self.cell.Edit(fn(&data lettereAppData) void capture(value) { data.startupSummaryShown = value }) }
+
+    fn StartupSummaryTimer(self) u32 { cells.Read(self.cell, fn(data lettereAppData) u32 { data.startupSummaryTimer }) }
+
+    fn SetStartupSummaryTimer(self, value u32) void { self.cell.Edit(fn(&data lettereAppData) void capture(value) { data.startupSummaryTimer = value }) }
+
+    fn SyncTimer(self) u32 { cells.Read(self.cell, fn(data lettereAppData) u32 { data.syncTimer }) }
+
+    fn SetSyncTimer(self, value u32) void { self.cell.Edit(fn(&data lettereAppData) void capture(value) { data.syncTimer = value }) }
+
+    fn OutboxTimer(self) u32 { cells.Read(self.cell, fn(data lettereAppData) u32 { data.outboxTimer }) }
+
+    fn SetOutboxTimer(self, value u32) void { self.cell.Edit(fn(&data lettereAppData) void capture(value) { data.outboxTimer = value }) }
+
+    fn MinuteTimer(self) u32 { cells.Read(self.cell, fn(data lettereAppData) u32 { data.minuteTimer }) }
+
+    fn SetMinuteTimer(self, value u32) void { self.cell.Edit(fn(&data lettereAppData) void capture(value) { data.minuteTimer = value }) }
+
+    fn Sending(self) cells.Set<i64> { cells.Read(self.cell, fn(data lettereAppData) cells.Set<i64> { data.sending.Clone() }) }
+
+    fn SetSending(self, value cells.Set<i64>) void { self.cell.Edit(fn(&data lettereAppData) void capture(value) { data.sending = value.Clone() }) }
+
+    fn SentHooks(self) cells.Map<i64, SentHook> { cells.Read(self.cell, fn(data lettereAppData) cells.Map<i64, SentHook> { data.sentHooks.Clone() }) }
+
+    fn SetSentHooks(self, value cells.Map<i64, SentHook>) void { self.cell.Edit(fn(&data lettereAppData) void capture(value) { data.sentHooks = value.Clone() }) }
+
+    fn FolderSection(self) sit.Menu { cells.Read(self.cell, fn(data lettereAppData) sit.Menu { values.Must(data.folderSection) }) }
+
+    fn SetFolderSection(self, value sit.Menu) void { self.cell.Edit(fn(&data lettereAppData) void capture(value) { data.folderSection = .Some(value) }) }
+
+    fn OnStyleChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data lettereAppData) cells.Signal<bool> { data.styleChangedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitStyleChanged(self) void { cells.Read(self.cell, fn(data lettereAppData) cells.Signal<bool> { data.styleChangedEvent.Clone() }).Emit(true) }
+
+    fn ForgetStyleChanged(self, id u64) void { cells.Read(self.cell, fn(data lettereAppData) cells.Signal<bool> { data.styleChangedEvent.Clone() }).Disconnect(id) }
+
+    fn OnNewMailArrived(self, $handler fn(cells.List<lettere.MessageInfo>) void) u64 { cells.Read(self.cell, fn(data lettereAppData) cells.Signal<cells.List<lettere.MessageInfo>> { data.newMailArrivedEvent.Clone() }).Connect($handler) }
+
+    fn EmitNewMailArrived(self, list cells.List<lettere.MessageInfo>) void { cells.Read(self.cell, fn(data lettereAppData) cells.Signal<cells.List<lettere.MessageInfo>> { data.newMailArrivedEvent.Clone() }).Emit(list) }
+
+    fn ForgetNewMailArrived(self, id u64) void { cells.Read(self.cell, fn(data lettereAppData) cells.Signal<cells.List<lettere.MessageInfo>> { data.newMailArrivedEvent.Clone() }).Disconnect(id) }
+
+    fn OnRulesRan(self, $handler fn(i32) void) u64 { cells.Read(self.cell, fn(data lettereAppData) cells.Signal<i32> { data.rulesRanEvent.Clone() }).Connect($handler) }
+
+    fn EmitRulesRan(self, count i32) void { cells.Read(self.cell, fn(data lettereAppData) cells.Signal<i32> { data.rulesRanEvent.Clone() }).Emit(count) }
+
+    fn ForgetRulesRan(self, id u64) void { cells.Read(self.cell, fn(data lettereAppData) cells.Signal<i32> { data.rulesRanEvent.Clone() }).Disconnect(id) }
+
+    fn OnSyncsChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data lettereAppData) cells.Signal<bool> { data.syncsChangedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitSyncsChanged(self) void { cells.Read(self.cell, fn(data lettereAppData) cells.Signal<bool> { data.syncsChangedEvent.Clone() }).Emit(true) }
+
+    fn ForgetSyncsChanged(self, id u64) void { cells.Read(self.cell, fn(data lettereAppData) cells.Signal<bool> { data.syncsChangedEvent.Clone() }).Disconnect(id) }
+
+    fn OnOutboxChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data lettereAppData) cells.Signal<bool> { data.outboxChangedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitOutboxChanged(self) void { cells.Read(self.cell, fn(data lettereAppData) cells.Signal<bool> { data.outboxChangedEvent.Clone() }).Emit(true) }
+
+    fn ForgetOutboxChanged(self, id u64) void { cells.Read(self.cell, fn(data lettereAppData) cells.Signal<bool> { data.outboxChangedEvent.Clone() }).Disconnect(id) }
+
+    fn OnOutboxResult(self, $handler fn(i64, String) void) u64 { cells.Read(self.cell, fn(data lettereAppData) cells.Signal<lettereAppOutboxResult> { data.outboxResultEvent.Clone() }).Connect(fn(value lettereAppOutboxResult) void capture($handler) { handler(value.id, value.error) }) }
+
+    fn EmitOutboxResult(self, id i64, error String) void { cells.Read(self.cell, fn(data lettereAppData) cells.Signal<lettereAppOutboxResult> { data.outboxResultEvent.Clone() }).Emit(lettereAppOutboxResult { id = id error = strings.Copy(error) }) }
+
+    fn ForgetOutboxResult(self, id u64) void { cells.Read(self.cell, fn(data lettereAppData) cells.Signal<lettereAppOutboxResult> { data.outboxResultEvent.Clone() }).Disconnect(id) }
+
+    fn OnToast(self, $handler fn(String, Option<String>, ToastAction) void) u64 { cells.Read(self.cell, fn(data lettereAppData) cells.Signal<lettereAppToast> { data.toastEvent.Clone() }).Connect(fn(value lettereAppToast) void capture($handler) { handler(value.text, value.actionLabel, value.actionValue) }) }
+
+    fn EmitToast(self, text String, actionLabel Option<String>, actionValue ToastAction) void { cells.Read(self.cell, fn(data lettereAppData) cells.Signal<lettereAppToast> { data.toastEvent.Clone() }).Emit(lettereAppToast { text = strings.Copy(text) actionLabel = cells.CopyOption(actionLabel) actionValue = actionValue.Clone() }) }
+
+    fn ForgetToast(self, id u64) void { cells.Read(self.cell, fn(data lettereAppData) cells.Signal<lettereAppToast> { data.toastEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data lettereAppData) cells.Signal<bool> { data.styleChangedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data lettereAppData) cells.Signal<cells.List<lettere.MessageInfo>> { data.newMailArrivedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data lettereAppData) cells.Signal<i32> { data.rulesRanEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data lettereAppData) cells.Signal<bool> { data.syncsChangedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data lettereAppData) cells.Signal<bool> { data.outboxChangedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data lettereAppData) cells.Signal<lettereAppOutboxResult> { data.outboxResultEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data lettereAppData) cells.Signal<lettereAppToast> { data.toastEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Startup(self) void {
+        gio.SetApplicationName("Lettere")
+        self.SetSettings(appcore.NewSettings("dev.sinty.lettere"))
+        self.SetNotifications(NewMailNotifications(self.base().Native, self.Settings()))
+        discard sinty.DefaultFocusStatus()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = lettere.NewStore(values.JoinPath([LettereAppDataDir(), "cache.db"])) else fault {
+                failure = .Some(fault)
+                break
+            }
+            self.SetStore(got.Clone())
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("lettere: " + e.Message)
+            }
+            None: {}
+        }
+        self.SetAccounts(lettere.NewAccountStore(LettereAppDataDir()))
+        self.SetContacts(lettere.NewContactBook())
+        self.SetRules(lettere.NewRuleStore(LettereAppDataDir()))
+        self.SetCategories(lettere.NewCategoryStore(LettereAppDataDir()))
+        self.SetTemplates(lettere.NewItemStore(LettereAppDataDir(), "templates.json"))
+        self.SetQuickParts(lettere.NewItemStore(LettereAppDataDir(), "quick-parts.json"))
+        self.SetSignatures(lettere.NewItemStore(LettereAppDataDir(), "signatures.json"))
+        self.SetJunk(lettere.NewJunkFilter(self.Store()))
+        AttachOnline(self.Contacts())
+        const owner2 = self.Clone()
+        discard self.Rules().OnChanged(fn() void capture($owner2) {
+            const owner = owner2.Clone()
+            fibers.Start(fn() void capture($owner) {
+                owner.UploadServerRules()
+            })
+        })
+        const owner3 = self.Clone()
+        discard values.Must(sit.SettingsGetDefault()).OnNotify("sit-application-prefer-dark-theme", fn() void capture($owner3) {
+            owner3.EmitStyleChanged()
+        })
+        const owner4 = self.Clone()
+        discard self.Settings().OnChanged("dark-messages", fn(key String) void capture($owner4) {
+            owner4.EmitStyleChanged()
+        })
+        self.SetOnline(NewOnlineMail(self))
+        for a in self.Accounts().Accounts().Items() {
+            self.StartSync(a)
+        }
+        const owner5 = self.Clone()
+        discard self.Accounts().OnChanged(fn() void capture($owner5) {
+            for a2 in owner5.Accounts().Accounts().Items() {
+                if !owner5.Syncs().Has(a2.IdValue()) {
+                    owner5.StartSync(a2)
+                }
+            }
+            const gone = cells.Texts()
+            for id in owner5.Syncs().Keys().Items() {
+                if owner5.Accounts().Find(id).IsNull() {
+                    gone.Add(strings.Copy(id))
+                }
+            }
+            for id2 in gone.Items() {
+                values.ValueOr<lettere.AccountSync>(owner5.Syncs().Get(id2), lettere.NoAccountSync()).Stop()
+                discard owner5.Syncs().Unset(id2)
+                owner5.Store().RemoveAccount(id2)
+            }
+            owner5.EmitSyncsChanged()
+        })
+        const owner6 = self.Clone()
+        discard self.Settings().OnChanged("work-offline", fn(value1 String) void capture($owner6) { discard owner6.ApplyOffline() })
+        const owner7 = self.Clone()
+        discard self.Settings().OnChanged("sync-interval", fn(value1 String) void capture($owner7) { discard owner7.RestartTimer() })
+        const owner8 = self.Clone()
+        discard self.Settings().OnChanged("cache-limit", fn(key String) void capture($owner8) {
+            owner8.Store().Prune(i64.From(owner8.Settings().GetInt("cache-limit")) * 1024 * 1024)
+        })
+        const watched = self.Weak()
+        sinty.OnNetworkChanged(fn(available bool) void capture($watched) {
+            const owner = watched.Get()
+            if owner.IsNull() return
+            for s in owner.Syncs().Values().Items() { s.NetworkChanged(available) }
+        })
+        const owner9 = self.Clone()
+        fibers.Start(fn() void capture($owner9) {
+            owner9.Online().Start()
+        })
+        self.SetHub(NewHubBridge(self))
+        self.RestartTimer()
+        const owner10 = self.Clone()
+        self.SetOutboxTimer(sit.AddTimeoutSeconds(0, 1, fn() bool capture($owner10) {
+            owner10.PumpOutbox()
+            return true
+        }))
+        const owner12 = self.Clone()
+        self.SetMinuteTimer(sit.AddTimeoutSeconds(0, 30, fn() bool capture($owner12) {
+            const owner11 = owner12.Clone()
+            fibers.Start(fn() void capture($owner11) {
+                owner11.WakeSnoozed()
+            })
+            owner12.RemindFollowUps()
+            return true
+        }))
+        sinty.LoadCss(LettereAppCss() + ComposeFieldsStyle())
+        LettereIntentsInstall(self)
+        self.BuildMenu()
+        self.RebuildFolderMenu()
+        const owner13 = self.Clone()
+        discard self.Store().OnFoldersChanged(fn(acc String) void capture($owner13) {
+            owner13.RebuildFolderMenu()
+        })
+        const owner14 = self.Clone()
+        discard self.OnSyncsChanged(fn() void capture($owner14) {
+            owner14.RebuildFolderMenu()
+        })
+        const show = sit.NewSimpleAction("show-message", .Some("x"))
+        const owner15 = self.Clone()
+        const chosen = fn(v appcore.Variant) void capture($owner15) {
+            const w = owner15.MainWindow()
+            w.base().Present()
+            w.ShowMessageId(v.GetInt64())
+        }
+        discard show.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+        self.base().Native.AddAction(show)
+        const deleteCode = sit.NewSimpleAction("delete-one-time-code", .Some("s"))
+        const owner16 = self.Clone()
+        const chosen2 = fn(v appcore.Variant) void capture($owner16) {
+            owner16.DeleteCodeMessage(numeric.ParseInt64(v.GetString()))
+        }
+        discard deleteCode.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen2) { chosen2(appcore.VariantFrom(value)) })
+        self.base().Native.AddAction(deleteCode)
+        const showInbox = sit.NewSimpleAction("show-inbox", .None)
+        const owner17 = self.Clone()
+        const chosen3 = fn(parameter appcore.Variant) void capture($owner17) {
+            const w = owner17.MainWindow()
+            w.base().Present()
+            w.ShowUnified()
+        }
+        discard showInbox.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen3) { chosen3(appcore.VariantFrom(value)) })
+        self.base().Native.AddAction(showInbox)
+        const daily = sit.NewSimpleAction("daily-summary", .None)
+        const owner18 = self.Clone()
+        const chosen4 = fn(parameter appcore.Variant) void capture($owner18) {
+            owner18.ShowDailySummary(false)
+        }
+        discard daily.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen4) { chosen4(appcore.VariantFrom(value)) })
+        self.base().Native.AddAction(daily)
+        const composeFiles = sit.NewSimpleAction("compose-files", .Some("as"))
+        const owner20 = self.Clone()
+        const chosen5 = fn(v appcore.Variant) void capture($owner20) {
+            const owner19 = owner20.Clone()
+            const v2 = v.Clone()
+            fibers.Start(fn() void capture($owner19, $v2) {
+                owner19.ComposeShared(v2.GetStrv(), .None)
+            })
+        }
+        discard composeFiles.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen5) { chosen5(appcore.VariantFrom(value)) })
+        self.base().Native.AddAction(composeFiles)
+        const composeText = sit.NewSimpleAction("compose-text", .Some("s"))
+        const owner22 = self.Clone()
+        const chosen6 = fn(v appcore.Variant) void capture($owner22) {
+            const owner21 = owner22.Clone()
+            const v2 = v.Clone()
+            fibers.Start(fn() void capture($owner21, $v2) {
+                owner21.ComposeShared(cells.Texts(), .Some(v2.GetString()))
+            })
+        }
+        discard composeText.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen6) { chosen6(appcore.VariantFrom(value)) })
+        self.base().Native.AddAction(composeText)
+    }
+
+    fn ComposeShared(self, uris cells.List<String>, text Option<String>) void {
+        const w = self.MainWindow()
+        w.base().Present()
+        self.base().Hold()
+        self.Online().Start()
+        self.base().Release()
+        if !text.IsNone() {
+            w.ComposeText(cells.OrEmpty(text))
+            return
+        }
+        var list = cells.NewList<platform.File>(fn(value platform.File) platform.File { value.Clone() }, fn(left platform.File, right platform.File) bool { false })
+        for uri in uris.Items() {
+            list.Add(platform.FileForUri(uri))
+        }
+        w.ComposeFiles(list)
+    }
+
+    fn Shutdown(self) void {
+        if self.StartupSummaryTimer() != 0 {
+            discard sit.RemoveSource(self.StartupSummaryTimer())
+        }
+        self.Notifications().Stop()
+        for s in self.Syncs().Values().Items() {
+            s.Stop()
+        }
+    }
+
+    fn Section(self, items values.Grid<String>) sit.Menu {
+        const m = sit.NewMenu()
+        var i = 0
+        while i < items.Rows() {
+            m.Append(.Some(items.At(i, 0)), .Some(items.At(i, 1)))
+            i += 1
+        }
+        return m
+    }
+
+    fn BuildMenu(self) void {
+        const menu = sit.NewMenu()
+        const file = sit.NewMenu()
+        file.AppendSection(.None, self.Section(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-lettere", "New Message"), "win.compose", i18n.TrIn("singularity-lettere", "New Message from Template…"), "win.new-from-template", i18n.TrIn("singularity-lettere", "Open Draft"), "win.edit-draft", i18n.TrIn("singularity-lettere", "Save Draft"), "win.save-draft", i18n.TrIn("singularity-lettere", "Send Later…"), "win.send-later"]), 2)))
+        file.AppendSection(.None, self.Section(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-lettere", "Open Message File…"), "win.open-file", i18n.TrIn("singularity-lettere", "Save Message As…"), "win.save-message", i18n.TrIn("singularity-lettere", "Import Mail…"), "win.import", i18n.TrIn("singularity-lettere", "Export Folder…"), "win.export", i18n.TrIn("singularity-lettere", "Mail Merge…"), "win.mail-merge"]), 2)))
+        file.AppendSection(.None, self.Section(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-lettere", "Print…"), "win.print", i18n.TrIn("singularity-lettere", "Print Conversation…"), "win.print-conversation"]), 2)))
+        file.AppendSection(.None, self.Section(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-lettere", "Close Window"), "win.close", i18n.TrIn("singularity-lettere", "Quit"), "app.quit"]), 2)))
+        menu.AppendSubmenu(.Some(i18n.TrIn("singularity-lettere", "File")), file)
+        const editValue = sit.NewMenu()
+        editValue.AppendSection(.None, self.Section(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-lettere", "Undo"), "win.undo", i18n.TrIn("singularity-lettere", "Redo"), "win.redo"]), 2)))
+        editValue.AppendSection(.None, self.Section(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-lettere", "Cut"), "win.cut", i18n.TrIn("singularity-lettere", "Copy"), "win.copy", i18n.TrIn("singularity-lettere", "Paste"), "win.paste", i18n.TrIn("singularity-lettere", "Select All"), "win.select-all"]), 2)))
+        editValue.AppendSection(.None, self.Section(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-lettere", "Find"), "win.find", i18n.TrIn("singularity-lettere", "Settings"), "app.settings"]), 2)))
+        menu.AppendSubmenu(.Some(i18n.TrIn("singularity-lettere", "Edit")), editValue)
+        const viewValue = sit.NewMenu()
+        viewValue.AppendSection(.None, self.Section(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-lettere", "Daily Summary"), "app.daily-summary"]), 2)))
+        viewValue.AppendSection(.None, self.Section(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-lettere", "All Inboxes"), "win.unified", i18n.TrIn("singularity-lettere", "Outbox"), "win.outbox"]), 2)))
+        self.SetFolderSection(sit.NewMenu())
+        viewValue.AppendSection(.None, self.FolderSection())
+        viewValue.AppendSection(.None, self.Section(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-lettere", "Show Sidebar"), "win.sidebar", i18n.TrIn("singularity-lettere", "Conversation View"), "win.conversations", i18n.TrIn("singularity-lettere", "Focused Inbox"), "win.focused-inbox", i18n.TrIn("singularity-lettere", "Dark Messages"), "win.dark-messages"]), 2)))
+        const pane = sit.NewMenu()
+        const panes = values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-lettere", "Reading Pane on the Right"), "right", i18n.TrIn("singularity-lettere", "Reading Pane Below"), "bottom", i18n.TrIn("singularity-lettere", "No Reading Pane"), "off"]), 2)
+        var i = 0
+        while i < panes.Rows() {
+            const it = sit.NewMenuItem(.Some(panes.At(i, 0)), .None)
+            it.SetActionAndTargetValue(.Some("win.reading-pane"), .Some(appcore.VariantString(panes.At(i, 1))))
+            pane.AppendItem(it)
+            i += 1
+        }
+        viewValue.AppendSection(.None, pane)
+        viewValue.AppendSection(.None, self.Section(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-lettere", "Zoom In"), "win.zoom-in", i18n.TrIn("singularity-lettere", "Zoom Out"), "win.zoom-out", i18n.TrIn("singularity-lettere", "Actual Size"), "win.zoom-reset"]), 2)))
+        viewValue.AppendSection(.None, self.Section(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-lettere", "Load Images"), "win.load-images", i18n.TrIn("singularity-lettere", "View Source"), "win.view-source", i18n.TrIn("singularity-lettere", "Next Message"), "win.next", i18n.TrIn("singularity-lettere", "Previous Message"), "win.previous"]), 2)))
+        menu.AppendSubmenu(.Some(i18n.TrIn("singularity-lettere", "View")), viewValue)
+        const message = sit.NewMenu()
+        message.AppendSection(.None, self.Section(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-lettere", "Reply"), "win.reply", i18n.TrIn("singularity-lettere", "Reply All"), "win.reply-all", i18n.TrIn("singularity-lettere", "Forward"), "win.forward", i18n.TrIn("singularity-lettere", "Forward as Attachment"), "win.forward-attachment", i18n.TrIn("singularity-lettere", "Redirect…"), "win.redirect", i18n.TrIn("singularity-lettere", "Edit as New Message"), "win.edit-as-new"]), 2)))
+        const follow = self.Section(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-lettere", "Today"), "win.flag-today", i18n.TrIn("singularity-lettere", "Tomorrow"), "win.flag-tomorrow", i18n.TrIn("singularity-lettere", "This Week"), "win.flag-week", i18n.TrIn("singularity-lettere", "Next Week"), "win.flag-next-week", i18n.TrIn("singularity-lettere", "Choose a Date…"), "win.flag-date", i18n.TrIn("singularity-lettere", "Mark Complete"), "win.flag-complete", i18n.TrIn("singularity-lettere", "Clear Flag"), "win.flag-clear"]), 2))
+        const m2 = self.Section(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-lettere", "Mark as Read or Unread"), "win.toggle-read", i18n.TrIn("singularity-lettere", "Flag"), "win.toggle-star", i18n.TrIn("singularity-lettere", "Pin"), "win.pin"]), 2))
+        m2.AppendSubmenu(.Some(i18n.TrIn("singularity-lettere", "Follow Up")), follow)
+        message.AppendSection(.None, m2)
+        message.AppendSection(.None, self.Section(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-lettere", "Move To…"), "win.move", i18n.TrIn("singularity-lettere", "Copy To…"), "win.copy-to", i18n.TrIn("singularity-lettere", "Archive"), "win.archive", i18n.TrIn("singularity-lettere", "Delete"), "win.delete", i18n.TrIn("singularity-lettere", "Spam"), "win.junk", i18n.TrIn("singularity-lettere", "Not Spam"), "win.not-junk", i18n.TrIn("singularity-lettere", "Block Sender"), "win.block-sender", i18n.TrIn("singularity-lettere", "Ignore Conversation"), "win.ignore", i18n.TrIn("singularity-lettere", "Sweep…"), "win.sweep"]), 2)))
+        message.AppendSection(.None, self.Section(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-lettere", "Move to Focused"), "win.move-focused", i18n.TrIn("singularity-lettere", "Move to Other"), "win.move-other"]), 2)))
+        message.AppendSection(.None, self.Section(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-lettere", "Translate"), "win.translate", i18n.TrIn("singularity-lettere", "Read Aloud"), "win.read-aloud", i18n.TrIn("singularity-lettere", "Open in New Window"), "win.open-window", i18n.TrIn("singularity-lettere", "Add Sender to Contacts"), "win.add-contact", i18n.TrIn("singularity-lettere", "Add to Tasks"), "win.add-task", i18n.TrIn("singularity-lettere", "Unsubscribe"), "win.unsubscribe"]), 2)))
+        menu.AppendSubmenu(.Some(i18n.TrIn("singularity-lettere", "Message")), message)
+        const tools = sit.NewMenu()
+        tools.AppendSection(.None, self.Section(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-lettere", "Rules…"), "win.rules", i18n.TrIn("singularity-lettere", "Create Rule from Message…"), "win.new-rule", i18n.TrIn("singularity-lettere", "Run Rules Now"), "win.run-rules", i18n.TrIn("singularity-lettere", "Quick Steps…"), "win.quick-steps"]), 2)))
+        tools.AppendSection(.None, self.Section(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-lettere", "Categories…"), "win.categories", i18n.TrIn("singularity-lettere", "Templates…"), "win.templates", i18n.TrIn("singularity-lettere", "Signatures…"), "win.signatures"]), 2)))
+        tools.AppendSection(.None, self.Section(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-lettere", "Automatic Replies…"), "win.auto-reply"]), 2)))
+        menu.AppendSubmenu(.Some(i18n.TrIn("singularity-lettere", "Tools")), tools)
+        const account = sit.NewMenu()
+        account.AppendSection(.None, self.Section(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-lettere", "Add Account…"), "win.add-account", i18n.TrIn("singularity-lettere", "Sync Now"), "win.sync", i18n.TrIn("singularity-lettere", "Account Settings…"), "win.edit-account"]), 2)))
+        account.AppendSection(.None, self.Section(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-lettere", "New Folder…"), "win.new-folder", i18n.TrIn("singularity-lettere", "Open Shared Mailbox…"), "win.open-shared", i18n.TrIn("singularity-lettere", "Mark All as Read"), "win.mark-all-read", i18n.TrIn("singularity-lettere", "Empty Folder…"), "win.empty-folder"]), 2)))
+        account.AppendSection(.None, self.Section(values.GridOf<String>(cells.TextsOf([i18n.TrIn("singularity-lettere", "Work Offline"), "win.offline"]), 2)))
+        menu.AppendSubmenu(.Some(i18n.TrIn("singularity-lettere", "Account")), account)
+        const help = sit.NewMenu()
+        help.Append(.Some(i18n.TrIn("singularity-lettere", "About Lettere")), .Some("app.about"))
+        menu.AppendSubmenu(.Some(i18n.TrIn("singularity-lettere", "Help")), help)
+        self.base().SetMenubar(menu)
+        const quit = sit.NewSimpleAction("quit", .None)
+        const owner = self.Clone()
+        const chosen = fn(parameter appcore.Variant) void capture($owner) {
+            sinty.ApplicationWindows(owner.base().Native).Each(fn(index i32, window sit.Window) void { window.Close() })
+        }
+        discard quit.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+        self.base().Native.AddAction(quit)
+        const settingsAction = sit.NewSimpleAction("settings", .None)
+        const owner2 = self.Clone()
+        const chosen2 = fn(parameter appcore.Variant) void capture($owner2) {
+            if !sinty.OpenAppSettings("dev.sinty.lettere") {
+                values.Warn("Failed to open settings")
+                owner2.EmitToast(i18n.TrIn("singularity-lettere", "The Settings app is not available"), .None, NoToastAction())
+            }
+        }
+        discard settingsAction.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen2) { chosen2(appcore.VariantFrom(value)) })
+        self.base().Native.AddAction(settingsAction)
+        var about = sinty.NewAboutInfo()
+        about.Name = "Lettere"
+        about.Version = "0.1.0"
+        about.Description = i18n.TrIn("singularity-lettere", "Read and write email with any IMAP and SMTP account, online or offline.")
+        about.Website = "https://github.com/singularityos-lab/singularity-desktop"
+        about.License = i18n.TrIn("singularity-lettere", "GNU General Public License, version 3 only")
+        self.base().SetAbout(about)
+        self.base().SetAccels("app.quit", ["<Control>q"])
+        self.base().SetAccels("app.settings", ["<Control>comma"])
+        self.base().SetAccels("win.compose", ["<Control>n"])
+        self.base().SetAccels("win.save-draft", ["<Control>s"])
+        self.base().SetAccels("win.open-file", ["<Control>o"])
+        self.base().SetAccels("win.print", ["<Control>p"])
+        self.base().SetAccels("win.close", ["<Control>w"])
+        self.base().SetAccels("win.undo", ["<Control>z"])
+        self.base().SetAccels("win.redo", ["<Control><Shift>z"])
+        self.base().SetAccels("win.cut", ["<Control>x"])
+        self.base().SetAccels("win.copy", ["<Control>c"])
+        self.base().SetAccels("win.paste", ["<Control>v"])
+        self.base().SetAccels("win.select-all", ["<Control>a"])
+        self.base().SetAccels("win.find", ["<Control>f"])
+        self.base().SetAccels("win.unified", ["<Control>0"])
+        self.base().SetAccels("win.sidebar", ["F9"])
+        self.base().SetAccels("win.load-images", ["<Control><Shift>i"])
+        self.base().SetAccels("win.next", ["<Alt>Down"])
+        self.base().SetAccels("win.previous", ["<Alt>Up"])
+        self.base().SetAccels("win.reply", ["<Control>r"])
+        self.base().SetAccels("win.reply-all", ["<Control><Shift>r"])
+        self.base().SetAccels("win.forward", ["<Control>l"])
+        self.base().SetAccels("win.toggle-read", ["<Control>u"])
+        self.base().SetAccels("win.toggle-star", ["<Control>d"])
+        self.base().SetAccels("win.move", ["<Control><Shift>m"])
+        self.base().SetAccels("win.archive", ["<Control>e"])
+        self.base().SetAccels("win.delete", ["Delete"])
+        self.base().SetAccels("win.junk", ["<Control>j"])
+        self.base().SetAccels("win.sync", ["F5"])
+        self.base().SetAccels("win.copy-to", ["<Control><Shift>c"])
+        self.base().SetAccels("win.forward-attachment", ["<Control><Alt>f"])
+        self.base().SetAccels("win.print-conversation", ["<Control><Shift>p"])
+        self.base().SetAccels("win.zoom-in", ["<Control>plus", "<Control>equal"])
+        self.base().SetAccels("win.zoom-out", ["<Control>minus"])
+        self.base().SetAccels("win.flag-today", ["<Control><Shift>g"])
+        self.base().SetAccels("win.new-folder", ["<Control><Shift>e"])
+        self.base().SetAccels("win.send-later", ["<Control><Shift>Return"])
+        self.base().SetAccels("win.translate", ["<Control><Shift>t"])
+        self.base().SetAccels("win.view-source", ["<Control><Shift>u"])
+        self.base().SetAccels("win.not-junk", ["<Control><Shift>j"])
+    }
+
+    fn RebuildFolderMenu(self) void {
+        if self.FolderSection().IsNull() return
+        self.FolderSection().RemoveAll()
+        const many = self.Accounts().Accounts().Size() > 1
+        for a in self.Accounts().Accounts().Items() {
+            for f in self.Store().Folders(a.IdValue()).Items() {
+                const label = a.DisplayName() + ": " + f.DisplayName() if many else f.DisplayName()
+                const item = sit.NewMenuItem(.Some(strings.Copy(label)), .None)
+                item.SetActionAndTargetValue(.Some("win.folder"), .Some(appcore.VariantInt64(f.IdValue())))
+                self.FolderSection().AppendItem(item)
+            }
+        }
+    }
+
+    fn StartSync(self, a lettere.Account) void {
+        const s = lettere.NewAccountSync(a, self.Store())
+        s.SetMaxBodySize(i64.From(4 * 1024 * 1024))
+        s.SetPollSeconds(numeric.MaxInt(30, self.Settings().GetInt("sync-interval") * 60))
+        if s.Backend().LocalOnly() || a.Protocol() != "imap" {
+            s.SetPollSeconds(numeric.MinInt(s.PollSeconds(), 120))
+        }
+        const owner = self.Clone()
+        const a2 = a.Clone()
+        discard s.OnNewMail(fn(list cells.List<lettere.MessageInfo>) void capture($owner, $a2) {
+            owner.NotifyNew(a2, list)
+        })
+        const s3 = s.Clone()
+        const owner3 = self.Clone()
+        discard s.OnArrived(fn(list cells.List<lettere.MessageInfo>) void capture($s3, $owner3) {
+            const owner2 = owner3.Clone()
+            const s2 = s3.Clone()
+            const list2 = list.Clone()
+            fibers.Start(fn() void capture($owner2, $s2, $list2) {
+                owner2.ProcessArrived(s2, list2)
+            })
+        })
+        const owner4 = self.Clone()
+        const a3 = a.Clone()
+        discard s.OnFoldersRemapped(fn(moved cells.Map<String, String>) void capture($owner4, $a3) {
+            discard owner4.Rules().RemapFolders(a3.IdValue(), moved)
+        })
+        self.Syncs().Set(a.IdValue(), s.Clone())
+        if self.Settings().GetBoolean("work-offline") {
+            s.GoOffline()
+        } else {
+            if a.Managed() && a.Online().IsNull() {
+                return
+            } else {
+                if s.Backend().LocalOnly() {
+                    const s4 = s.Clone()
+                    fibers.Start(fn() void capture($s4) {
+                        s4.SyncAll()
+                    })
+                } else {
+                    const s4 = s.Clone()
+                    fibers.Start(fn() void capture($s4) {
+                        s4.SyncAll()
+                    })
+                }
+            }
+        }
+    }
+
+    fn ApplyOffline(self) void {
+        const off = self.Settings().GetBoolean("work-offline")
+        for s in self.Syncs().Values().Items() {
+            if off {
+                s.GoOffline()
+            } else {
+                s.GoOnline()
+            }
+        }
+    }
+
+    fn RestartTimer(self) void {
+        if self.SyncTimer() != 0 {
+            discard sit.RemoveSource(self.SyncTimer())
+        }
+        const minutes = numeric.MaxInt(1, self.Settings().GetInt("sync-interval"))
+        const owner = self.Clone()
+        self.SetSyncTimer(sit.AddTimeoutSeconds(0, values.UintOfI32(minutes * 60), fn() bool capture($owner) {
+            owner.SyncAll()
+            return true
+        }))
+    }
+
+    fn SyncAll(self) void {
+        for s in self.Syncs().Values().Items() {
+            if !s.WorkOffline() && !s.Blocked() {
+                const s2 = s.Clone()
+                fibers.Start(fn() void capture($s2) {
+                    s2.SyncAll()
+                })
+            }
+        }
+        self.Store().Prune(i64.From(self.Settings().GetInt("cache-limit")) * 1024 * 1024)
+    }
+
+    fn NotifyNew(self, a lettere.Account, list cells.List<lettere.MessageInfo>) void {
+        if !self.Settings().GetBoolean("notify-new-mail") || list.Size() == 0 return
+        self.EmitNewMailArrived(list)
+        const title = values.NewVar<Option<String>>(.None, fn(value Option<String>) Option<String> { cells.CopyOption(value) })
+        const body = values.NewVar<Option<String>>(.None, fn(value Option<String>) Option<String> { cells.CopyOption(value) })
+        if list.Size() == 1 {
+            const m = list.At(0)
+            title.Set(.Some(m.SenderDisplay()))
+            body.Set(.Some(m.Subject()) if m.Subject() != "" else .Some(i18n.TrIn("singularity-lettere", "(No Subject)")))
+        } else {
+            title.Set(.Some(i18n.Fill1(i18n.TrNIn("singularity-lettere", "%d New Message", "%d New Messages", list.Size()), format.I32(list.Size()))))
+            const senders = cells.Texts()
+            for m in list.Items() {
+                if !senders.Contains(m.SenderDisplay()) {
+                    senders.Add(m.SenderDisplay())
+                }
+                if senders.Size() >= 3 break
+            }
+            body.Set(.Some(i18n.Fill1(i18n.TrIn("singularity-lettere", "From %s"), cells.Join(", ", senders.Copy()))))
+        }
+        const text = values.NewTextVar("")
+        const spam = values.NewFlagVar(false)
+        if list.Size() == 1 {
+            const m = list.At(0)
+            text.Set(m.Subject() + "\n" + m.Preview())
+            const f = self.Store().Folder(m.Folder())
+            spam.Set(!f.IsNull() && f.Role() == "junk")
+        }
+        const owner = self.Clone()
+        const a2 = a.Clone()
+        const title2 = title.Clone()
+        const body2 = body.Clone()
+        const list2 = list.Clone()
+        const text2 = text.Clone()
+        const spam2 = spam.Clone()
+        fibers.Start(fn() void capture($owner, $a2, $title2, $body2, $list2, $text2, $spam2) {
+            owner.Notifications().Send(a2.IdValue(), cells.OrEmpty(title2.Get()), cells.OrEmpty(body2.Get()), list2.At(0).IdValue() if list2.Size() == 1 else 0, text2.Get(), spam2.Get())
+        })
+    }
+
+    fn DeleteCodeMessage(self, id i64) void {
+        const m = self.Store().Message(id) if id > 0 else lettere.NoMessageInfo()
+        if m.IsNull() return
+        const s = values.ValueOr<lettere.AccountSync>(self.Syncs().Get(m.Account()), lettere.NoAccountSync())
+        if s.IsNull() return
+        const list = cells.Handles<lettere.MessageInfo>()
+        list.Add(m.Clone())
+        self.base().Hold()
+        const s3 = s.Clone()
+        const m2 = m.Clone()
+        const list3 = list.Clone()
+        const owner2 = self.Clone()
+        fibers.Start(fn() void capture($s3, $m2, $list3, $owner2) {
+            const outcome = s3.EnsureFolder("trash", "Trash")
+            const trash = outcome.Clone()
+            if !trash.IsNull() && trash.IdValue() != m2.Folder() {
+                const s2 = s3.Clone()
+                const list2 = list3.Clone()
+                const trash2 = trash.Clone()
+                const owner = owner2.Clone()
+                fibers.Start(fn() void capture($s2, $list2, $trash2, $owner) {
+                    s2.Move(list2, trash2)
+                    owner.base().Release()
+                })
+            } else {
+                owner2.base().Release()
+            }
+        })
+    }
+
+    fn QueueMessage(self, a lettere.Account, b lettere.MessageBuilder, hook SentHook, sendAt i64) i64 {
+        const raw = b.Build(true)
+        return self.QueueRaw(a, raw, b.Recipients(), b.From().Email() if !b.From().IsNull() else a.Email(), b.Subject(), hook, sendAt)
+    }
+
+    fn QueueRaw(self, a lettere.Account, raw values.Octets, recipients cells.List<String>, sender String, subject String, hook SentHook, sendAt i64) i64 {
+        const delay = self.Settings().GetInt("send-delay")
+        const at i64 = sendAt if sendAt > 0 else platform.DateTimeNowUtc().ToUnix() + i64.From(delay)
+        const id = self.Store().AddOutbox(a.IdValue(), raw, cells.Join(",", recipients.Copy()), sender, at, subject)
+        if !hook.IsNull() {
+            self.SentHooks().Set(id, hook.Clone())
+        }
+        self.EmitOutboxChanged()
+        if sendAt <= 0 && delay <= 0 {
+            self.PumpOutbox()
+        }
+        return id
+    }
+
+    fn IsSending(self, id i64) bool {
+        return self.Sending().Has(id)
+    }
+
+    fn DbusRegister(self) void {
+        const connection = self.base().Bus() else { return }
+        self.SetMailService(NewMailService(self))
+        const done = self.MailService().Register(connection, self.base().ObjectPath()) else fault {
+            values.Warn("lettere: " + fault.Message)
+            return
+        }
+        discard done
+        ExportMailCollab(connection, NewMailCollabBus(self))
+    }
+
+    fn DbusUnregister(self) void {
+        if !self.MailService().IsNull() { self.MailService().Unregister() }
+        self.SetMailService(NoMailService())
+    }
+
+    fn CancelOutbox(self, id i64) bool {
+        if self.Sending().Has(id) return false
+        for o in self.Store().Outbox(.None).Items() {
+            if o.IdValue() == id {
+                self.Store().RemoveOutbox(id)
+                discard self.SentHooks().Unset(id)
+                self.EmitOutboxChanged()
+                return true
+            }
+        }
+        return false
+    }
+
+    fn PumpOutbox(self) void {
+        const now = platform.DateTimeNowUtc().ToUnix()
+        for item in self.Store().Outbox(.None).Items() {
+            if item.SendAt() > now || self.Sending().Has(item.IdValue()) continue
+            const s = values.ValueOr<lettere.AccountSync>(self.Syncs().Get(item.Account()), lettere.NoAccountSync())
+            if s.IsNull() continue
+            if s.WorkOffline() continue
+            discard self.Sending().Add(item.IdValue())
+            const owner = self.Clone()
+            const s2 = s.Clone()
+            const item2 = item.Clone()
+            fibers.Start(fn() void capture($owner, $s2, $item2) {
+                owner.SendItem(s2, item2)
+            })
+        }
+    }
+
+    fn SendItem(self, s lettere.AccountSync, item lettere.OutboxItem) void {
+        var left Option<values.Fault> = .None
+        while true {
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = s.Send(item) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                self.Store().RemoveOutbox(item.IdValue())
+                const hook = values.ValueOr<SentHook>(self.SentHooks().Get(item.IdValue()), NoSentHook())
+                discard self.SentHooks().Unset(item.IdValue())
+                if !hook.IsNull() {
+                    if hook.Answered().Size() > 0 {
+                        s.SetFlag(hook.Answered(), hook.Flag(), true)
+                    }
+                    if !hook.Draft().IsNull() {
+                        const list = cells.Handles<lettere.MessageInfo>()
+                        list.Add(hook.Draft())
+                        s.Destroy(list)
+                    }
+                }
+                self.EmitToast(i18n.TrIn("singularity-lettere", "Message sent"), .None, NoToastAction())
+                self.EmitOutboxResult(item.IdValue(), "")
+                break
+            }
+            match failure {
+                Some(e): {
+                    const retry = platform.DateTimeNowUtc().ToUnix() + 60
+                    self.Store().SetOutboxError(item.IdValue(), e.Message, retry)
+                    self.EmitOutboxResult(item.IdValue(), e.Message)
+                    if e.Matches("Singularity.Apps.Lettere.MailError") || e.Matches("GLib.IOError") {
+                        self.EmitToast(i18n.TrIn("singularity-lettere", "Can't reach the server. Lettere will send the message when you are back online."), .None, NoToastAction())
+                    } else {
+                        if e.Matches("Singularity.Apps.Lettere.MailError") {
+                            s.SetState(lettere.SyncState.TlsError)
+                            s.SetErrorText(strings.Copy(e.Message))
+                            self.EmitToast(i18n.Fill1(i18n.TrIn("singularity-lettere", "The message was not sent: %s"), e.Message), .None, NoToastAction())
+                        } else {
+                            self.EmitToast(i18n.Fill1(i18n.TrIn("singularity-lettere", "The message was not sent: %s"), e.Message), .None, NoToastAction())
+                        }
+                    }
+                }
+                None: {}
+            }
+            break
+        }
+        discard self.Sending().Remove(item.IdValue())
+        self.EmitOutboxChanged()
+    }
+
+    fn PresentWindow(self) LettereWindow {
+        const w = self.MainWindow()
+        w.base().Present()
+        return w
+    }
+
+    fn ShowWindow(self) LettereWindow {
+        const w = self.PresentWindow()
+        if !self.StartupSummaryShown() {
+            self.SetStartupSummaryShown(true)
+            if self.Settings().GetBoolean("startup-summary") {
+                const owner = self.Clone()
+                self.SetStartupSummaryTimer(sit.AddTimeout(0, 300, fn() bool capture($owner) {
+                    owner.SetStartupSummaryTimer(0)
+                    if owner.Settings().GetBoolean("startup-summary") {
+                        owner.ShowDailySummary(true)
+                    }
+                    return false
+                }))
+            }
+        }
+        TestScriptMaybeRun(self)
+        return w
+    }
+
+    fn ShowDailySummary(self, sound bool) void {
+        if self.Summary().IsNull() {
+            self.SetSummary(NewDailySummary(self))
+            const owner = self.Clone()
+            discard self.Summary().base().Window.OnUnrealize(fn() void capture($owner) {
+                owner.SetSummary(NoDailySummary())
+            })
+        }
+        self.Summary().base().OpenDialog()
+        if sound {
+            self.Notifications().PlaySummarySound()
+        }
+    }
+
+    fn OpenFiles(self, files cells.List<platform.File>) void {
+        const w = self.MainWindow()
+        for f in files.Items() {
+            if cells.IsText(f.GetUriScheme(), "mailto") {
+                w.ComposeTo(f.GetUri())
+            } else {
+                const w2 = w.Clone()
+                const f2 = f.Clone()
+                fibers.Start(fn() void capture($w2, $f2) {
+                    w2.OpenFile(f2)
+                })
+            }
+        }
+    }
+
+    fn LocalAccount(self) lettere.Account {
+        var a = self.Accounts().Find("local")
+        if !a.IsNull() return a
+        a = lettere.NewAccount()
+        a.SetIdValue("local")
+        a.SetEmail("local")
+        a.SetLabel(i18n.TrIn("singularity-lettere", "On This Computer"))
+        a.SetProtocol("local")
+        self.Accounts().Add(a)
+        return a
+    }
+
+    fn IsIgnored(self, m lettere.MessageInfo) bool {
+        const key = m.Account() + cells.CharText(1) + m.Thread()
+        for s in self.Settings().GetStrv("ignored-threads").Items() {
+            if s == key return true
+        }
+        return false
+    }
+
+    fn DarkReading(self) bool {
+        if !self.Settings().GetBoolean("dark-messages") return false
+        const gs = sit.SettingsGetDefault()
+        return !gs.IsNone() && values.Must(gs).GetBool("sit-application-prefer-dark-theme")
+    }
+
+    fn IsBlocked(self, email String) bool {
+        const e = values.Down(email)
+        for b in self.Settings().GetStrv("blocked-senders").Items() {
+            const x = values.Down(b)
+            if x == e || strings.StartsWith(x, "@") && strings.EndsWith(e, x) || !strings.Contains(x, "@") && strings.EndsWith(e, "@" + x) return true
+        }
+        return false
+    }
+
+    fn BlockSender(self, email String) void {
+        if self.IsBlocked(email) return
+        var list = self.Settings().GetStrv("blocked-senders")
+        list.Add(values.Down(email))
+        discard self.Settings().SetStrv("blocked-senders", list)
+    }
+
+    fn ProcessArrived(self, s lettere.AccountSync, list cells.List<lettere.MessageInfo>) void {
+        const notify = cells.Handles<lettere.MessageInfo>()
+        const junkFolder = self.Store().FolderByRole(s.Account().IdValue(), "junk")
+        var applied = 0
+        for m in list.Items() {
+            const f = self.Store().Folder(m.Folder())
+            if f.IsNull() || f.Role() != "inbox" {
+                notify.Add(m.Clone())
+                continue
+            }
+            var mime = lettere.NoMimeMessage()
+            var raw = self.Store().Body(m.IdValue())
+            if raw.IsNull() && (self.Rules().AnyNeedsBody() || self.Settings().GetBoolean("junk-filter")) {
+                var failure Option<values.Fault> = .None
+                while true {
+                    const got = s.LoadBody(m) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    raw = got.Clone()
+                    break
+                }
+            }
+            if !raw.IsNull() {
+                mime = lettere.NewMimeMessage(raw)
+            }
+            const one = cells.Handles<lettere.MessageInfo>()
+            one.Add(m.Clone())
+            const freshM = self.Store().Message(m.IdValue())
+            if !freshM.IsNull() && self.IsIgnored(freshM) {
+                const trash = s.EnsureFolder("trash", "Trash")
+                if !trash.IsNull() {
+                    s.Move(one, trash)
+                }
+                continue
+            }
+            if self.IsBlocked(m.SenderEmail()) {
+                const found = junkFolder.Clone()
+                const dest = found.Clone() if !found.IsNull() else s.EnsureFolder("junk", "Junk")
+                if !dest.IsNull() {
+                    s.Move(one, dest)
+                }
+                continue
+            }
+            const known = self.Contacts().Knows(m.SenderEmail())
+            if self.Settings().GetBoolean("junk-filter") && self.Junk().Trained() && !known {
+                const score = self.Junk().Score(m, mime.BodyText() if !mime.IsNull() else m.Preview())
+                if score >= 0.9 {
+                    const found = junkFolder.Clone()
+                    const dest = found.Clone() if !found.IsNull() else s.EnsureFolder("junk", "Junk")
+                    if !dest.IsNull() {
+                        s.SetFlag(one, 256, true)
+                        s.Move(one, dest)
+                        continue
+                    }
+                }
+            }
+            const actions = self.Rules().Evaluate(m, mime, true)
+            if actions.Size() > 0 {
+                applied += 1
+                const moved = self.Execute(s, one, actions)
+                if moved continue
+            }
+            if self.Settings().GetBoolean("focused-inbox") && self.Settings().GetBoolean("notify-focused-only") {
+                const fresh = self.Store().Message(m.IdValue())
+                if !fresh.IsNull() && fresh.Focus() == 0 continue
+            }
+            notify.Add(m.Clone())
+        }
+        if applied > 0 {
+            self.EmitRulesRan(applied)
+        }
+        self.NotifyNew(s.Account(), notify)
+    }
+
+    fn Execute(self, s lettere.AccountSync, msgs cells.List<lettere.MessageInfo>, actions cells.List<lettere.RuleAction>) bool {
+        var moved = false
+        const ordered = cells.Handles<lettere.RuleAction>()
+        for a in actions.Items() {
+            if !cells.TextsOf(["move", "archive", "delete", "junk", "snooze"]).Contains(a.Kind()) {
+                ordered.Add(a.Clone())
+            }
+        }
+        for a2 in actions.Items() {
+            if cells.TextsOf(["move", "archive", "delete", "junk", "snooze"]).Contains(a2.Kind()) {
+                ordered.Add(a2.Clone())
+            }
+        }
+        for a3 in ordered.Items() {
+            if moved break
+            const subject = a3.Kind()
+            if self.ExecuteOne(s, msgs, subject, a3.Value()) { moved = true }
+        }
+        return moved
+    }
+
+    fn ExecuteOne(self, s lettere.AccountSync, msgs cells.List<lettere.MessageInfo>, kind String, value String) bool {
+        if kind == "read" {
+            s.SetFlag(msgs, 1, true)
+            return false
+        }
+        if kind == "unread" {
+            s.SetFlag(msgs, 1, false)
+            return false
+        }
+        if kind == "flag" {
+            s.SetFlag(msgs, 2, true)
+            return false
+        }
+        if kind == "pin" {
+            s.SetFlag(msgs, 128, true)
+            return false
+        }
+        if kind == "category" {
+            self.Categories().Ensure(value)
+            s.SetCategories(msgs, cells.TextsOf([strings.Copy(value)]), cells.Texts())
+            return false
+        }
+        if kind == "other" || kind == "focused" {
+            for m in msgs.Items() { self.Store().SetFocus(m.IdValue(), 1 if kind == "focused" else 0) }
+            s.EmitDataChanged()
+            return false
+        }
+        if kind == "copy" {
+            const dest = self.Store().FolderByPath(s.Account().IdValue(), value)
+            if !dest.IsNull() { s.Copy(msgs, dest) }
+            return false
+        }
+        if kind == "move" return self.moveInto(s, msgs, self.Store().FolderByPath(s.Account().IdValue(), value))
+        if kind == "archive" return self.moveInto(s, msgs, s.EnsureFolder("archive", "Archive"))
+        if kind == "delete" return self.moveInto(s, msgs, s.EnsureFolder("trash", "Trash"))
+        if kind == "junk" {
+            const dest = s.EnsureFolder("junk", "Junk")
+            if dest.IsNull() return false
+            for m in msgs.Items() { self.Junk().Train(m, m.Preview(), true) }
+            return self.moveInto(s, msgs, dest)
+        }
+        if kind == "snooze" {
+            const now = platform.DateTimeNowLocal()
+            const t = platform.DateTimeLocal(now.GetYear(), now.GetMonth(), now.GetDayOfMonth(), 8, 0, 0.0).AddDays(1)
+            self.Snooze(s, msgs, t.ToUnix())
+            return true
+        }
+        if kind == "forward" {
+            for m in msgs.Items() { self.ForwardAsAttachment(s.Account(), m, value) }
+            return false
+        }
+        if kind == "redirect" {
+            for m in msgs.Items() { self.redirect(s, m, value) }
+            return false
+        }
+        if kind == "reply" {
+            const tpl = self.Templates().Find(value)
+            if tpl.IsNull() return false
+            for m in msgs.Items() { self.answerWith(s, m, tpl) }
+            return false
+        }
+        if kind == "task" {
+            for m in msgs.Items() { TasksBridgeAdd(i18n.Fill1(i18n.TrIn("singularity-lettere", "Follow up: %s"), m.Subject()), 0) }
+        }
+        false
+    }
+
+    fn moveInto(self, s lettere.AccountSync, msgs cells.List<lettere.MessageInfo>, dest lettere.Folder) bool {
+        if dest.IsNull() return false
+        s.Move(msgs, dest)
+        true
+    }
+
+    fn redirect(self, s lettere.AccountSync, m lettere.MessageInfo, value String) void {
+        var raw = self.Store().Body(m.IdValue())
+        if raw.IsNull() {
+            const loaded = s.LoadBody(m) else { return }
+            raw = loaded.Clone()
+        }
+        if raw.IsNull() return
+        const to = lettere.ParseAddresses(value)
+        const rcpts = cells.Texts()
+        for x in to.Items() { rcpts.Add(x.Email()) }
+        discard self.QueueRaw(s.Account(), lettere.Redirect(raw, s.Account(), to), rcpts, s.Account().Email(), m.Subject(), NoSentHook(), 0)
+    }
+
+    fn answerWith(self, s lettere.AccountSync, m lettere.MessageInfo, tpl lettere.NamedItem) void {
+        if m.SenderEmail() == "" || values.Down(m.SenderEmail()) == values.Down(s.Account().Email()) return
+        const b = lettere.NewMessageBuilder()
+        b.SetFrom(s.Account().Address())
+        b.To().Add(lettere.NewAddress(m.SenderName(), m.SenderEmail()))
+        b.SetSubject(tpl.Subject() if tpl.Subject() != "" else "Re: " + m.Subject())
+        b.SetInReplyTo(m.MessageId())
+        b.SetReferences(cells.Strip(m.References() + " " + m.MessageId()))
+        b.SetHtml(tpl.Html())
+        b.SetText(lettere.ToText(tpl.Html()))
+        b.ExtraHeaders().Add(lettere.NewHeaderField("Auto-Submitted", "auto-replied"))
+        discard self.QueueMessage(s.Account(), b, NoSentHook())
+    }
+
+    fn ForwardAsAttachment(self, a lettere.Account, m lettere.MessageInfo, to String) void {
+        const s = values.ValueOr<lettere.AccountSync>(self.Syncs().Get(m.Account()), lettere.NoAccountSync())
+        var raw = self.Store().Body(m.IdValue())
+        if raw.IsNull() && !s.IsNull() {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = s.LoadBody(m) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                raw = got.Clone()
+                break
+            }
+        }
+        if raw.IsNull() return
+        const b = lettere.NewMessageBuilder()
+        b.SetFrom(a.Address())
+        b.To().AddAll(lettere.ParseAddresses(to))
+        b.SetSubject("Fwd: " + m.Subject())
+        b.SetText(i18n.TrIn("singularity-lettere", "Forwarded message attached."))
+        const name = values.Replaced(m.Subject() if m.Subject() != "" else "message", "/", "_") + ".eml"
+        b.Attachments().Add(lettere.NewOutgoingAttachment(name, "message/rfc822", raw.Copy()))
+        discard self.QueueMessage(a, b, NoSentHook(), 0)
+    }
+
+    fn Snooze(self, s lettere.AccountSync, msgs cells.List<lettere.MessageInfo>, until i64) void {
+        const dest = s.EnsureFolder("snoozed", "Snoozed")
+        if dest.IsNull() return
+        for m in msgs.Items() {
+            const f = self.Store().Folder(m.Folder())
+            discard self.Store().AddSnooze(s.Account().IdValue(), m.MessageId() if m.MessageId() != "" else m.Rid(), until, f.Path() if !f.IsNull() else "", m.Subject())
+        }
+        s.Move(msgs, dest)
+    }
+
+    fn WakeSnoozed(self) void {
+        const now = platform.DateTimeNowUtc().ToUnix()
+        for item in self.Store().Snoozes().Items() {
+            if item.Until() > now continue
+            const s = values.ValueOr<lettere.AccountSync>(self.Syncs().Get(item.Account()), lettere.NoAccountSync())
+            if s.IsNull() {
+                self.Store().RemoveSnooze(item.IdValue())
+                continue
+            }
+            const snoozed = self.Store().FolderByRole(item.Account(), "snoozed")
+            const found = self.Store().FolderByPath(item.Account(), item.Origin())
+            const origin = found.Clone() if !found.IsNull() else self.Store().FolderByRole(item.Account(), "inbox")
+            if snoozed.IsNull() || origin.IsNull() {
+                self.Store().RemoveSnooze(item.IdValue())
+                continue
+            }
+            var m = lettere.NoMessageInfo()
+            for x in self.Store().FolderMessages(snoozed.IdValue()).Items() {
+                if x.MessageId() == item.MessageId() || x.Rid() == item.MessageId() {
+                    m = x.Clone()
+                }
+            }
+            self.Store().RemoveSnooze(item.IdValue())
+            if m.IsNull() continue
+            const one = cells.Handles<lettere.MessageInfo>()
+            one.Add(m.Clone())
+            s.SetFlag(one, 1, false)
+            s.Move(one, origin)
+            var n = sinty.NewAppNotification(i18n.TrIn("singularity-lettere", "Snoozed Message"))
+            n.Body = m.Subject() if m.Subject() != "" else i18n.TrIn("singularity-lettere", "(No Subject)")
+            n.Icon = "dev.sinty.lettere"
+            n.SetDefaultAction("app.show-inbox", .None)
+            self.base().SendNotification("snooze-" + format.I64(item.IdValue()), n)
+        }
+    }
+
+    fn RemindFollowUps(self) void {
+        const now = platform.DateTimeNowUtc().ToUnix()
+        for m in self.Store().DueMessages(now).Items() {
+            const key = "reminded-" + format.I64(m.IdValue())
+            if !self.Store().GetValue("", key).IsNone() continue
+            self.Store().SetValue("", key, .Some("1"))
+            var n = sinty.NewAppNotification(i18n.TrIn("singularity-lettere", "Follow Up"))
+            n.Body = m.Subject() if m.Subject() != "" else i18n.TrIn("singularity-lettere", "(No Subject)")
+            n.Icon = "dev.sinty.lettere"
+            n.SetDefaultAction("app.show-message", .Some(sinty.VariantInt64(m.IdValue())))
+            self.base().SendNotification("follow-" + format.I64(m.IdValue()), n)
+        }
+    }
+
+    fn UploadServerRules(self) void {
+        for s in self.Syncs().Values().Items() {
+            var wants = false
+            for r in self.Rules().Rules().Items() {
+                if r.OnServer() && (r.Account() == "" || r.Account() == s.Account().IdValue()) {
+                    wants = true
+                }
+            }
+            if !wants && s.Account().Protocol() == "imap" continue
+            if !s.Backend().SupportsRules() || s.WorkOffline() continue
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = s.Ensure() else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                const done2 = s.Backend().UploadRules(self.Rules()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done2
+                break
+            }
+            match failure {
+                Some(e): {
+                    self.EmitToast(i18n.Fill2(i18n.TrIn("singularity-lettere", "Can't save the server rules for %s: %s"), s.Account().Email(), e.Message), .None, NoToastAction())
+                }
+                None: {}
+            }
+        }
+    }
+
+    fn RunRulesNow(self, f lettere.Folder) void {
+        const s = values.ValueOr<lettere.AccountSync>(self.Syncs().Get(f.Account()), lettere.NoAccountSync())
+        if s.IsNull() return
+        var count = 0
+        for m in self.Store().FolderMessages(f.IdValue()).Items() {
+            var mime = lettere.NoMimeMessage()
+            const raw = self.Store().Body(m.IdValue())
+            if !raw.IsNull() {
+                mime = lettere.NewMimeMessage(raw)
+            }
+            const actions = self.Rules().Evaluate(m, mime, false)
+            if actions.Size() == 0 continue
+            const one = cells.Handles<lettere.MessageInfo>()
+            one.Add(m.Clone())
+            discard self.Execute(s, one, actions)
+            count += 1
+        }
+        self.EmitToast(i18n.Fill1(i18n.TrNIn("singularity-lettere", "Rules applied to %d message", "Rules applied to %d messages", count), format.I32(count)), .None, NoToastAction())
+    }
+
+    fn SendReceipt(self, m lettere.MessageInfo) void {
+        const a = self.Accounts().Find(m.Account())
+        const s = values.ValueOr<lettere.AccountSync>(self.Syncs().Get(m.Account()), lettere.NoAccountSync())
+        if a.IsNull() || s.IsNull() return
+        const raw = lettere.Mdn(a, m, i18n.TrIn("singularity-lettere", "Read:"))
+        const rcpts = cells.Texts()
+        for x in lettere.ParseAddresses(m.ReceiptTo()).Items() {
+            rcpts.Add(x.Email())
+        }
+        if rcpts.Size() == 0 {
+            rcpts.Add(m.ReceiptTo())
+        }
+        discard self.QueueRaw(a, raw, rcpts, a.Email(), m.Subject(), NoSentHook(), 0)
+        const one = cells.Handles<lettere.MessageInfo>()
+        one.Add(m.Clone())
+        const s2 = s.Clone()
+        const one2 = one.Clone()
+        fibers.Start(fn() void capture($s2, $one2) {
+            s2.SetFlag(one2, 1024, true)
+        })
+    }
+
+    fn IgnoreReceipt(self, m lettere.MessageInfo) void {
+        const s = values.ValueOr<lettere.AccountSync>(self.Syncs().Get(m.Account()), lettere.NoAccountSync())
+        if s.IsNull() return
+        const one = cells.Handles<lettere.MessageInfo>()
+        one.Add(m.Clone())
+        const s2 = s.Clone()
+        const one2 = one.Clone()
+        fibers.Start(fn() void capture($s2, $one2) {
+            s2.SetFlag(one2, 1024, true)
+        })
+    }
+
+    fn Unsubscribe(self, m lettere.MessageInfo, parent Option<sit.Window>) void {
+        const target = lettere.UnsubscribeOf(m.ListUnsubscribe())
+        const a = self.Accounts().Find(m.Account())
+        if target.Url() != "" && target.OneClick() {
+            var failure Option<values.Fault> = .None
+            while true {
+                const session = appcore.NewHttpSession()
+                const msg = appcore.NewHttpMessage("POST", target.Url())
+                msg.SetRequestBodyFromBytes("application/x-www-form-urlencoded", values.OctetsOfText("List-Unsubscribe=One-Click"))
+                const got = appcore.ReadBody(session, msg, i64.From(64 * 1024)) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                if msg.StatusCode() < 300 {
+                    self.EmitToast(i18n.TrIn("singularity-lettere", "You were unsubscribed from this list"), .None, NoToastAction())
+                    return
+                }
+                break
+            }
+        }
+        if target.Mailto() != "" && !a.IsNull() {
+            var to Option<String> = .None
+            var subject Option<String> = .None
+            var body Option<String> = .None
+            var result String = ""
+            var result2 String = ""
+            var result3 String = ""
+            lettere.MailtoParts(target.Mailto(), &result, &result2, &result3)
+            to = .Some(strings.Copy(result))
+            subject = .Some(strings.Copy(result2))
+            body = .Some(strings.Copy(result3))
+            const b = lettere.NewMessageBuilder()
+            b.SetFrom(a.Address())
+            b.To().AddAll(lettere.ParseAddresses(cells.OrEmpty(to)))
+            b.SetSubject(cells.OrEmpty(cells.CopyOption(subject) if !cells.IsText(subject, "") else .Some("unsubscribe")))
+            b.SetText(cells.OrEmpty(cells.CopyOption(body) if !cells.IsText(body, "") else .Some("unsubscribe")))
+            discard self.QueueMessage(a, b, NoSentHook(), 0)
+            self.EmitToast(i18n.Fill1(i18n.TrIn("singularity-lettere", "An unsubscribe request was sent to %s"), cells.OrEmpty(to)), .None, NoToastAction())
+            return
+        }
+        if target.Url() != "" {
+            const target2 = target.Clone()
+            fibers.Start(fn() void capture($target2, parent) {
+                discard sit.NewUriLauncher(target2.Url()).Launch(parent, .None)
+            })
+            return
+        }
+        self.EmitToast(i18n.TrIn("singularity-lettere", "This list did not say how to unsubscribe"), .None, NoToastAction())
+    }
+
+    fn Respond(self, id i64, actionValue String) void {
+        const w = self.MainWindow()
+        w.base().Present()
+        w.RespondTo(id, actionValue)
+    }
+
+    fn PrepareMove(self) Result<bool, values.Fault> {
+        if self.Sending().Size() > 0 {
+            return .Err(values.NewFault("Singularity.Migration.MigrationError.UNSUPPORTED", i18n.TrIn("singularity-lettere", "Lettere is sending a message. Move it when the message has been sent.")))
+        }
+        const each = self.openWindows()
+        for w in each.Items() {
+            if !LettereWindowOf(.Some(w)).IsNull() {
+                const done = LettereWindowOf(.Some(w)).PrepareMove() else fault { return .Err(fault) }
+                discard done
+            }
+        }
+        .Ok(true)
+    }
+
+    fn SaveModel(self) appcore.Variant {
+        return appcore.NewVariantDict(appcore.NoVariant()).End()
+    }
+
+    fn RestoreModel(self, model appcore.Variant) Result<bool, values.Fault> {
+        .Ok(true)
+    }
+
+    fn WindowKind(self, w sit.Window) String {
+        if !LettereWindowOf(.Some(w)).IsNull() return "mail"
+        if !MessageWindowOf(.Some(w)).IsNull() return "message"
+        return ""
+    }
+
+    fn SaveWindow(self, w sit.Window) appcore.Variant {
+        if !MessageWindowOf(.Some(w)).IsNull() return appcore.VariantInt64(MessageWindowOf(.Some(w)).MessageId())
+        return LettereWindowOf(.Some(w)).SaveMigration()
+    }
+
+    fn Files(self) cells.List<String> {
+        var all = cells.Texts()
+        const each = self.openWindows()
+        for w in each.Items() {
+            if !(!LettereWindowOf(.Some(w)).IsNull()) continue
+            for f in LettereWindowOf(.Some(w)).MigrationFiles().Items() {
+                all.Add(strings.Copy(f))
+            }
+        }
+        return all.Copy()
+    }
+
+    fn RebuildWindow(self, kind String, data appcore.Variant) Option<sit.Window> {
+        if kind == "message" {
+            const m = self.Store().Message(data.GetInt64())
+            if m.IsNull() return .None
+            const mw = NewMessageWindow(self, m)
+            mw.base().Present()
+            return .Some(mw.base().Window)
+        }
+        if kind != "mail" return .None
+        const w = self.MainWindow()
+        w.base().Present()
+        const w2 = w.Clone()
+        const data2 = data.Clone()
+        fibers.Start(fn() void capture($w2, $data2) { w2.RestoreMigration(data2) })
+        return .Some(w.base().Window)
+    }
+
+    fn openWindows(self) cells.List<sit.Window> {
+        const each = cells.NewList<sit.Window>(fn(value sit.Window) sit.Window { value }, fn(left sit.Window, right sit.Window) bool { false })
+        sinty.ApplicationWindows(self.base().Native).Each(fn(index i32, window sit.Window) void capture(each) { each.Add(window) })
+        each
+    }
+
+    fn MainWindow(self) LettereWindow {
+        const each = self.openWindows()
+        for w in each.Items() {
+            if !LettereWindowOf(.Some(w)).IsNull() return LettereWindowOf(.Some(w))
+        }
+        return NewLettereWindow(self)
+    }
+}
+
+fn NoLettereApp() LettereApp { LettereApp { native = .None cell = cells.NullCell<lettereAppData>() } }
+
+fn lettereAppFields() lettereAppData {
+
+    lettereAppData {
+        settings = appcore.NoSettings()
+        store = lettere.NoStore()
+        hub = NoHubBridge()
+        accounts = lettere.NoAccountStore()
+        contacts = lettere.NoContactBook()
+        online = NoOnlineMail()
+        rules = lettere.NoRuleStore()
+        categories = lettere.NoCategoryStore()
+        templates = lettere.NoItemStore()
+        quickParts = lettere.NoItemStore()
+        signatures = lettere.NoItemStore()
+        junk = lettere.NoJunkFilter()
+        syncs = cells.TextMap<lettere.AccountSync>(fn(value lettere.AccountSync) lettere.AccountSync { value.Clone() })
+        mailService = NoMailService()
+        notifications = NoMailNotifications()
+        summary = NoDailySummary()
+        startupSummaryShown = false
+        startupSummaryTimer = 0
+        syncTimer = 0
+        outboxTimer = 0
+        minuteTimer = 0
+        sending = cells.LongSet()
+        sentHooks = cells.LongMap<SentHook>(fn(value SentHook) SentHook { value.Clone() })
+        folderSection = .None
+        styleChangedEvent = cells.NewSignal<bool>()
+        newMailArrivedEvent = cells.NewSignal<cells.List<lettere.MessageInfo>>()
+        rulesRanEvent = cells.NewSignal<i32>()
+        syncsChangedEvent = cells.NewSignal<bool>()
+        outboxChangedEvent = cells.NewSignal<bool>()
+        outboxResultEvent = cells.NewSignal<lettereAppOutboxResult>()
+        toastEvent = cells.NewSignal<lettereAppToast>()
+    }
+}
+
+/// Builds the application around the one the desktop runs.
+fn NewLettereApp(host sinty.AppHost) LettereApp {
+    LettereApp { native = .Some(host.Application) cell = cells.NewCell(lettereAppFields()) }
+}
+
+fn LettereAppCss() String { "\n.lettere-list {\n    background: transparent;\n    padding: 0 6px 6px 6px;\n}\n\n.lettere-list > row {\n    border-radius: 12px;\n    padding: 9px 10px;\n    margin: 1px 0;\n}\n\n.lettere-list > row:selected {\n    background-color: @hover_btn_bg;\n    color: @hover_btn_fg;\n}\n\n.lettere-list-pane {\n    border-right: 1px solid alpha(@borders, 0.6);\n}\n\n.lettere-unread-dot {\n    border-radius: 99px;\n    background-color: @accent_bg_color;\n    min-width: 8px;\n    min-height: 8px;\n}\n\n.lettere-list > row:selected .lettere-unread-dot {\n    background-color: @hover_btn_fg;\n}\n\n.lettere-row-sender {\n    font-weight: 600;\n}\n\n.lettere-row-sender.unread,\n.lettere-row-subject.unread {\n    font-weight: 800;\n}\n\n.lettere-row-date,\n.lettere-row-preview {\n    font-size: 12px;\n    opacity: 0.7;\n}\n\n.lettere-count {\n    font-size: 11px;\n    font-weight: 700;\n    font-feature-settings: \"tnum\";\n    padding: 0 6px;\n    border-radius: 99px;\n    background-color: alpha(@window_fg_color, 0.1);\n}\n\n.lettere-badge {\n    font-size: 12px;\n    font-feature-settings: \"tnum\";\n    opacity: 0.65;\n}\n\n.lettere-subject {\n    font-size: 20px;\n    font-weight: 800;\n}\n\n.lettere-strip {\n    padding: 0 16px;\n}\n\n.lettere-strip > row {\n    border-radius: 10px;\n    padding: 6px 10px;\n}\n\n.lettere-strip > row:selected {\n    background-color: alpha(@accent_bg_color, 0.14);\n    color: @window_fg_color;\n}\n\n.lettere-header {\n    padding: 4px 20px 10px 20px;\n}\n\n.lettere-paper {\n    border-radius: 14px;\n    background-color: transparent;\n    margin: 0 16px 12px 16px;\n}\n\n.lettere-plain,\n.lettere-plain text {\n    background: transparent;\n    font-size: 14px;\n}\n\n.lettere-plain {\n    margin: 0 16px 12px 16px;\n    padding: 16px 20px;\n    border-radius: 14px;\n    background-color: alpha(@window_fg_color, 0.035);\n}\n\n.lettere-notice {\n    margin: 0 16px 10px 16px;\n    padding: 6px 6px 6px 14px;\n    border-radius: 12px;\n    background-color: alpha(@accent_bg_color, 0.1);\n}\n\n.lettere-attachment {\n    padding: 6px 10px;\n    border-radius: 12px;\n    background-color: alpha(@window_fg_color, 0.06);\n}\n\n.lettere-attachments {\n    margin: 0 16px 14px 16px;\n}\n\n.lettere-composer {\n    padding: 12px 20px 20px 20px;\n}\n\n.lettere-filter-chip {\n    min-height: 24px;\n    padding: 0 10px;\n    border-radius: 99px;\n    font-size: 12px;\n    font-weight: 600;\n    background-color: alpha(@accent_bg_color, 0.14);\n    color: @accent_color;\n}\n\n.lettere-list-header {\n    padding: 6px 10px 2px 10px;\n}\n\n.context-ribbon button.context-ribbon-item.lettere-send {\n    background-color: @accent_bg_color;\n    color: @accent_fg_color;\n}\n\n.context-ribbon button.context-ribbon-item.lettere-send image,\n.context-ribbon button.context-ribbon-item.lettere-send label {\n    color: @accent_fg_color;\n}\n\n.lettere-drop {\n    background-color: alpha(@accent_bg_color, 0.2);\n    border-radius: 10px;\n}\n" }
+
+fn LettereAppDataDir() String {
+    return values.JoinPath([values.UserDataDirectory(), "singularity-lettere"])
+}

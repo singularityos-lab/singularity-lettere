@@ -1,0 +1,869 @@
+package lettere
+
+import sinty.appcore
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.numeric
+import sinty.platform
+import sinty.streams
+import sinty.values
+import std.format
+import std.text as strings
+
+struct patchFnData {
+    run fn(jsondoc.Builder) void
+}
+
+struct PatchFn implements cells.Handle<PatchFn> {
+    cell cells.Cell<patchFnData>
+
+    fn Clone(self) PatchFn { PatchFn { cell = self.cell.Clone() } }
+
+    fn Same(self, other PatchFn) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self, b jsondoc.Builder) void { self.cell.With(fn(data patchFnData) void capture(b) { runPatchFn(data.run, b) }) }
+}
+
+fn NoPatchFn() PatchFn { PatchFn { cell = cells.NullCell<patchFnData>() } }
+
+fn NewPatchFn($run fn(jsondoc.Builder) void) PatchFn { PatchFn { cell = cells.NewCell<patchFnData>(patchFnData { run = run }) } }
+
+fn runPatchFn(call fn(jsondoc.Builder) void, b jsondoc.Builder) void { call(b) }
+
+struct jmapBackendData {
+    owner weakAccountSync
+    api ApiClient
+    connected bool
+    apiUrl String
+    downloadUrl String
+    uploadUrl String
+    accountId String
+    identityId String
+    capabilities cells.Set<String>
+}
+
+struct JmapBackend implements cells.Handle<JmapBackend> {
+    base MailBackend
+    cell cells.Cell<jmapBackendData>
+
+    fn Clone(self) JmapBackend { JmapBackend { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other JmapBackend) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Owner(self) AccountSync { cells.Read(self.cell, fn(data jmapBackendData) AccountSync { data.owner.Get() }) }
+
+    fn SetOwner(self, value AccountSync) void { self.cell.Edit(fn(&data jmapBackendData) void capture(value) { data.owner = value.Weak() }) }
+
+    fn Api(self) ApiClient { cells.Read(self.cell, fn(data jmapBackendData) ApiClient { data.api.Clone() }) }
+
+    fn SetApi(self, value ApiClient) void { self.cell.Edit(fn(&data jmapBackendData) void capture(value) { data.api = value.Clone() }) }
+
+    fn Connected(self) bool { cells.Read(self.cell, fn(data jmapBackendData) bool { data.connected }) }
+
+    fn SetConnected(self, value bool) void { self.cell.Edit(fn(&data jmapBackendData) void capture(value) { data.connected = value }) }
+
+    fn ApiUrl(self) String { cells.Read(self.cell, fn(data jmapBackendData) String { strings.Copy(data.apiUrl) }) }
+
+    fn SetApiUrl(self, value String) void { self.cell.Edit(fn(&data jmapBackendData) void capture(value) { data.apiUrl = strings.Copy(value) }) }
+
+    fn DownloadUrl(self) String { cells.Read(self.cell, fn(data jmapBackendData) String { strings.Copy(data.downloadUrl) }) }
+
+    fn SetDownloadUrl(self, value String) void { self.cell.Edit(fn(&data jmapBackendData) void capture(value) { data.downloadUrl = strings.Copy(value) }) }
+
+    fn UploadUrl(self) String { cells.Read(self.cell, fn(data jmapBackendData) String { strings.Copy(data.uploadUrl) }) }
+
+    fn SetUploadUrl(self, value String) void { self.cell.Edit(fn(&data jmapBackendData) void capture(value) { data.uploadUrl = strings.Copy(value) }) }
+
+    fn AccountId(self) String { cells.Read(self.cell, fn(data jmapBackendData) String { strings.Copy(data.accountId) }) }
+
+    fn SetAccountId(self, value String) void { self.cell.Edit(fn(&data jmapBackendData) void capture(value) { data.accountId = strings.Copy(value) }) }
+
+    fn IdentityId(self) String { cells.Read(self.cell, fn(data jmapBackendData) String { strings.Copy(data.identityId) }) }
+
+    fn SetIdentityId(self, value String) void { self.cell.Edit(fn(&data jmapBackendData) void capture(value) { data.identityId = strings.Copy(value) }) }
+
+    fn Capabilities(self) cells.Set<String> { cells.Read(self.cell, fn(data jmapBackendData) cells.Set<String> { data.capabilities.Clone() }) }
+
+    fn SetCapabilities(self, value cells.Set<String>) void { self.cell.Edit(fn(&data jmapBackendData) void capture(value) { data.capabilities = value.Clone() }) }
+
+    fn ConcurrentBodies(self) bool {
+        return true
+    }
+
+    fn Online(self) bool {
+        return self.Connected()
+    }
+
+    fn SendsMail(self) bool {
+        return true
+    }
+
+    fn SavesSent(self) bool {
+        return true
+    }
+
+    fn SupportsAutoReply(self) bool {
+        return self.Capabilities().Has(JmapBackendVacation())
+    }
+
+    fn ProtocolName(self) String {
+        return "JMAP"
+    }
+
+    fn SessionUrl(self) String {
+        var u = self.base.Account().ApiUrl()
+        if u == "" {
+            u = "https://" + DomainOf(self.base.Account().Email()) + "/.well-known/jmap"
+        }
+        return u
+    }
+
+    fn Resolve(self, url String) String {
+        if strings.StartsWith(url, "http") return strings.Copy(url)
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = appcore.ResolveUri(.Some(self.SessionUrl()), url) else fault {
+                failure = .Some(fault)
+                break
+            }
+            return strings.Copy(got)
+        }
+        match failure {
+            Some(e): {
+                return strings.Copy(url)
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn Connect(self) Result<bool, values.Fault> {
+        const got = self.Api().Json("GET", self.SessionUrl(), jsondoc.NoNode(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+        const node = got.Clone()
+        const o = node.GetObject()
+        self.SetApiUrl(self.Resolve(JsStr(o, "apiUrl", "")))
+        self.SetDownloadUrl(self.Resolve(JsStr(o, "downloadUrl", "")))
+        self.SetUploadUrl(self.Resolve(JsStr(o, "uploadUrl", "")))
+        const primary = Obj(o, "primaryAccounts")
+        self.SetAccountId(JsStr(primary, JmapBackendMail(), ""))
+        self.Capabilities().Clear()
+        const caps = Obj(o, "capabilities")
+        if !caps.IsNull() {
+            for k in caps.GetMembers().Items() {
+                discard self.Capabilities().Add(strings.Copy(k))
+            }
+        }
+        if self.AccountId() == "" {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", i18n.TrIn("singularity-lettere", "The server offers no mail account over JMAP")))
+        }
+        self.SetConnected(true)
+        var failure Option<values.Fault> = .None
+        while true {
+            const got2 = self.Call(JmapBackendSubmission(), "Identity/get", self.ArgsWith(jsondoc.NoBuilder())) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const res = got2.Clone()
+            const list = Arr(res.GetObject(), "list")
+            if !list.IsNull() {
+                for n in list.GetElements().Items() {
+                    const io = n.GetObject()
+                    if self.IdentityId() == "" || values.Down(JsStr(io, "email", "")) == values.Down(self.base.Account().Email()) {
+                        self.SetIdentityId(JsStr(io, "id", ""))
+                    }
+                }
+            }
+            break
+        }
+        .Ok(true)
+    }
+
+    fn Disconnect(self) void {
+        self.SetConnected(false)
+    }
+
+    fn ArgsWith(self, unused jsondoc.Builder) jsondoc.Builder {
+        const b = jsondoc.NewBuilder()
+        b.BeginObject()
+        b.SetMemberName("accountId")
+        b.AddStringValue(self.AccountId())
+        return b
+    }
+
+    fn Call(self, capability String, method String, args jsondoc.Builder) Result<jsondoc.Node, values.Fault> {
+        args.EndObject()
+        const items = cells.NewList<jsondoc.Node>(fn(value jsondoc.Node) jsondoc.Node { value.Clone() }, fn(left jsondoc.Node, right jsondoc.Node) bool { false })
+        items.Add(args.GetRoot())
+        const got = self.Batch(capability, cells.TextsOf([strings.Copy(method)]), items) else fault { return .Err(fault) }
+        const list = got.Clone()
+        return .Ok(list.At(0))
+    }
+
+    fn Batch(self, capability String, methodsValue cells.List<String>, args cells.List<jsondoc.Node>) Result<cells.List<jsondoc.Node>, values.Fault> {
+        const b = jsondoc.NewBuilder()
+        b.BeginObject()
+        b.SetMemberName("using")
+        b.BeginArray()
+        b.AddStringValue(JmapBackendCore())
+        b.AddStringValue(JmapBackendMail())
+        if capability != JmapBackendMail() && capability != JmapBackendCore() {
+            b.AddStringValue(capability)
+        }
+        b.EndArray()
+        b.SetMemberName("methodCalls")
+        b.BeginArray()
+        for i in range(0, methodsValue.Size(), 1) {
+            b.BeginArray()
+            b.AddStringValue(methodsValue.At(i))
+            b.AddValue(args.At(i))
+            b.AddStringValue("c" + format.I32(i))
+            b.EndArray()
+        }
+        b.EndArray()
+        b.EndObject()
+        const got = self.Api().Json("POST", self.ApiUrl(), b.GetRoot(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+        const node = got.Clone()
+        const responses = Arr(node.GetObject(), "methodResponses")
+        const outb = cells.NewList<jsondoc.Node>(fn(value jsondoc.Node) jsondoc.Node { value.Clone() }, fn(left jsondoc.Node, right jsondoc.Node) bool { false })
+        if responses.IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", i18n.TrIn("singularity-lettere", "The server gave no answer")))
+        }
+        for r in responses.GetElements().Items() {
+            const a = r.GetArray()
+            if a.GetStringElement(0) == "error" {
+                const e = a.GetObjectElement(1)
+                return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.SERVER", cells.Strip(JsStr(e, "type", "") + " " + JsStr(e, "description", ""))))
+            }
+            outb.Add(a.GetElement(1))
+        }
+        return .Ok(outb)
+    }
+
+    fn ListFolders(self) Result<cells.List<RemoteFolder>, values.Fault> {
+        const got = self.Call(JmapBackendMail(), "Mailbox/get", self.ArgsWith(jsondoc.NoBuilder())) else fault { return .Err(fault) }
+        const res = got.Clone()
+        const list = cells.Handles<RemoteFolder>()
+        const mbs = Arr(res.GetObject(), "list")
+        if mbs.IsNull() return .Ok(list)
+        for n in mbs.GetElements().Items() {
+            const o = n.GetObject()
+            const r = NewRemoteFolder()
+            r.SetPath(JsStr(o, "id", ""))
+            r.SetName(JsStr(o, "name", ""))
+            r.SetParent(JsStr(o, "parentId", ""))
+            const role = JsStr(o, "role", "")
+            r.SetRole(strings.Copy(role) if role == "inbox" || role == "sent" || role == "drafts" || role == "trash" || role == "junk" || role == "archive" else "")
+            list.Add(r.Clone())
+        }
+        return .Ok(list)
+    }
+
+    fn HeaderOf(self, o jsondoc.Object) String {
+        const extra = cells.NewWriter()
+        const lu = JsStr(o, "header:List-Unsubscribe:asText", "")
+        if lu != "" {
+            extra.Append("List-Unsubscribe: " + lu + "\r\n")
+        }
+        const li = JsStr(o, "header:List-Id:asText", "")
+        if li != "" {
+            extra.Append("List-Id: " + li + "\r\n")
+        }
+        const imp = JsStr(o, "header:Importance:asText", "")
+        if imp != "" {
+            extra.Append("Importance: " + imp + "\r\n")
+        }
+        const dn = JsStr(o, "header:Disposition-Notification-To:asText", "")
+        if dn != "" {
+            extra.Append("Disposition-Notification-To: " + dn + "\r\n")
+        }
+        if Flag(o, "hasAttachment") {
+            extra.Append("Content-Type: multipart/mixed\r\n")
+        }
+        const mid = Arr(o, "messageId")
+        const irt = Arr(o, "inReplyTo")
+        return MailBackendSynthHeader(JmapBackendAddrList(Arr(o, "from")), JmapBackendAddrList(Arr(o, "to")), JmapBackendAddrList(Arr(o, "cc")), JsStr(o, "subject", ""), IsoTime(JsStr(o, "receivedAt", "")), mid.GetStringElement(0) if !mid.IsNull() && mid.GetLength() > 0 else "", irt.GetStringElement(0) if !irt.IsNull() && irt.GetLength() > 0 else "", JmapBackendIdsOf(Arr(o, "references")), extra.Text())
+    }
+
+    fn SyncFolder(self, f Folder, notify bool, fresh cells.List<MessageInfo>) Result<bool, values.Fault> {
+        const initial = f.SyncState() == ""
+        const q = self.ArgsWith(jsondoc.NoBuilder())
+        q.SetMemberName("filter")
+        q.BeginObject()
+        q.SetMemberName("inMailbox")
+        q.AddStringValue(f.Path())
+        q.EndObject()
+        q.SetMemberName("sort")
+        q.BeginArray()
+        q.BeginObject()
+        q.SetMemberName("property")
+        q.AddStringValue("receivedAt")
+        q.SetMemberName("isAscending")
+        q.AddBooleanValue(false)
+        q.EndObject()
+        q.EndArray()
+        q.SetMemberName("limit")
+        q.AddIntValue(2000)
+        const got = self.Call(JmapBackendMail(), "Email/query", q) else fault { return .Err(fault) }
+        const res = got.Clone()
+        const ids = cells.Texts()
+        const arr = Arr(res.GetObject(), "ids")
+        if !arr.IsNull() {
+            for n in arr.GetElements().Items() {
+                ids.Add(cells.OrEmpty(n.GetString()))
+            }
+        }
+        const present = cells.TextSet()
+        values.AddKeys(present, ids)
+        const local = self.base.Store().RidMap(f.IdValue())
+        self.base.Store().Begin()
+        for key in local.Keys().Items() {
+            const entry = local.At(key)
+            if !present.Has(key) {
+                self.base.Store().DeleteMessage(entry)
+            }
+        }
+        self.base.Store().Commit()
+        const want = cells.Texts()
+        for id in ids.Items() {
+            want.Add(strings.Copy(id))
+        }
+        for i in range(0, want.Size(), 200) {
+            const g = self.ArgsWith(jsondoc.NoBuilder())
+            g.SetMemberName("ids")
+            g.BeginArray()
+            var k = i
+            while k < numeric.MinInt(i + 200, want.Size()) {
+                g.AddStringValue(want.At(k))
+                k += 1
+            }
+            g.EndArray()
+            g.SetMemberName("properties")
+            const got2 = JsParse(JmapBackendProps()) else fault { return .Err(fault) }
+            g.AddValue(got2)
+            const got3 = self.Call(JmapBackendMail(), "Email/get", g) else fault { return .Err(fault) }
+            const got4 = got3.Clone()
+            const list = Arr(got4.GetObject(), "list")
+            if list.IsNull() continue
+            self.base.Store().Begin()
+            for n in list.GetElements().Items() {
+                const o = n.GetObject()
+                const id2 = JsStr(o, "id", "")
+                const flags = JmapBackendFlagsOf(Obj(o, "keywords"))
+                const cats = JmapBackendCategoriesOf(Obj(o, "keywords"))
+                if local.Has(id2) {
+                    self.base.Store().SetState(values.ValueOr<i64>(local.Get(id2), 0), flags, cats)
+                    continue
+                }
+                const nid = self.base.Store().InsertMessage(f, self.base.Store().MaxUid(f.IdValue()) + 1, flags, Num(o, "size", 0), values.OctetsOfText(self.HeaderOf(o)), IsoTime(JsStr(o, "receivedAt", "")), id2, JsStr(o, "threadId", ""), cats)
+                if notify && !initial && (flags & 1) == 0 {
+                    const m = self.base.Store().Message(nid)
+                    if !m.IsNull() {
+                        fresh.Add(m.Clone())
+                    }
+                }
+            }
+            self.base.Store().Commit()
+        }
+        f.SetSyncState(JsStr(res.GetObject(), "queryState", "listed"))
+        self.base.Store().SetFolderState(f)
+        .Ok(true)
+    }
+
+    fn Prefetch(self, f Folder, limit i32) Result<bool, values.Fault> {
+        for m in self.base.Store().MissingBodyMessages(f.IdValue(), self.base.MaxBodySize(), limit).Items() {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = self.FetchBody(f, m) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const data = got.Clone()
+                if !data.IsNull() {
+                    self.base.Store().SetBody(m.IdValue(), data)
+                }
+                break
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("Singularity.Apps.Lettere.MailError") {
+                    } else {
+                        return .Err(raised.Clone())
+                    }
+                }
+                None: {}
+            }
+        }
+        .Ok(true)
+    }
+
+    fn FetchBody(self, f Folder, m MessageInfo) Result<values.Octets, values.Fault> {
+        const g = self.ArgsWith(jsondoc.NoBuilder())
+        g.SetMemberName("ids")
+        g.BeginArray()
+        g.AddStringValue(m.Ident())
+        g.EndArray()
+        g.SetMemberName("properties")
+        g.BeginArray()
+        g.AddStringValue("blobId")
+        g.EndArray()
+        const got = self.Call(JmapBackendMail(), "Email/get", g) else fault { return .Err(fault) }
+        const res = got.Clone()
+        const list = Arr(res.GetObject(), "list")
+        if list.IsNull() || list.GetLength() == 0 return .Ok(values.NoOctets())
+        const blob = JsStr(list.GetObjectElement(0), "blobId", "")
+        const url = values.Replaced(values.Replaced(values.Replaced(values.Replaced(self.DownloadUrl(), "{accountId}", platform.UriEscape(self.AccountId(), "", false)), "{blobId}", platform.UriEscape(blob, "", false)), "{type}", platform.UriEscape("message/rfc822", "", false)), "{name}", "message.eml")
+        const got2 = self.Api().Raw("GET", url, .None, values.NoOctets(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+        const bytes = got2.Clone()
+        return .Ok(bytes.Copy())
+    }
+
+    fn Update(self, ids String, fnValue PatchFn) Result<bool, values.Fault> {
+        const b = self.ArgsWith(jsondoc.NoBuilder())
+        b.SetMemberName("update")
+        b.BeginObject()
+        for id in cells.Split(ids, ",", 0).Items() {
+            if id == "" continue
+            b.SetMemberName(id)
+            b.BeginObject()
+            fnValue.Call(b)
+            b.EndObject()
+        }
+        b.EndObject()
+        const got = self.Call(JmapBackendMail(), "Email/set", b) else fault { return .Err(fault) }
+        const res = got.Clone()
+        const notValue = Obj(res.GetObject(), "notUpdated")
+        if !notValue.IsNull() && notValue.GetSize() > 0 {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.SERVER", i18n.TrIn("singularity-lettere", "The server refused the change")))
+        }
+        .Ok(true)
+    }
+
+    fn SetFlags(self, f Folder, ids String, flag i32, on bool) Result<bool, values.Fault> {
+        const kw = MailBackendJmapKeyword(flag)
+        const kw2 = strings.Copy(kw)
+        const done = self.Update(ids, NewPatchFn(fn(b jsondoc.Builder) void capture($kw2, on) {
+            b.SetMemberName("keywords/" + kw2)
+            if on {
+                b.AddBooleanValue(true)
+            } else {
+                b.AddNullValue()
+            }
+        })) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn SetKeywords(self, f Folder, ids String, add cells.List<String>, remove cells.List<String>) Result<bool, values.Fault> {
+        const add2 = add.Clone()
+        const remove2 = remove.Clone()
+        const done = self.Update(ids, NewPatchFn(fn(b jsondoc.Builder) void capture($add2, $remove2) {
+            for a in add2.Items() {
+                b.SetMemberName("keywords/" + ToKeyword(a))
+                b.AddBooleanValue(true)
+            }
+            for r in remove2.Items() {
+                b.SetMemberName("keywords/" + ToKeyword(r))
+                b.AddNullValue()
+            }
+        })) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn Move(self, f Folder, ids String, dest Folder) Result<bool, values.Fault> {
+        const src = f.Path()
+        const dst = dest.Path()
+        const src2 = strings.Copy(src)
+        const dst2 = strings.Copy(dst)
+        const done = self.Update(ids, NewPatchFn(fn(b jsondoc.Builder) void capture($src2, $dst2) {
+            b.SetMemberName("mailboxIds/" + src2)
+            b.AddNullValue()
+            b.SetMemberName("mailboxIds/" + dst2)
+            b.AddBooleanValue(true)
+        })) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn Copy(self, f Folder, ids String, dest Folder) Result<bool, values.Fault> {
+        const dst = dest.Path()
+        const dst2 = strings.Copy(dst)
+        const done = self.Update(ids, NewPatchFn(fn(b jsondoc.Builder) void capture($dst2) {
+            b.SetMemberName("mailboxIds/" + dst2)
+            b.AddBooleanValue(true)
+        })) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn Expunge(self, f Folder, ids String) Result<bool, values.Fault> {
+        const b = self.ArgsWith(jsondoc.NoBuilder())
+        b.SetMemberName("destroy")
+        b.BeginArray()
+        for id in cells.Split(ids, ",", 0).Items() {
+            if id != "" {
+                b.AddStringValue(id)
+            }
+        }
+        b.EndArray()
+        const got = self.Call(JmapBackendMail(), "Email/set", b) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn Upload(self, raw values.Octets) Result<String, values.Fault> {
+        const url = values.Replaced(self.UploadUrl(), "{accountId}", platform.UriEscape(self.AccountId(), "", false))
+        const got = self.Api().Raw("POST", url, .Some("message/rfc822"), raw.Copy(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+        const reply = got.Clone()
+        const got2 = JsParse(BytesToString(reply)) else fault { return .Err(fault) }
+        return .Ok(JsStr(got2.GetObject(), "blobId", ""))
+    }
+
+    fn Import(self, blob String, mailbox String, flags String) Result<String, values.Fault> {
+        const b = self.ArgsWith(jsondoc.NoBuilder())
+        b.SetMemberName("emails")
+        b.BeginObject()
+        b.SetMemberName("e1")
+        b.BeginObject()
+        b.SetMemberName("blobId")
+        b.AddStringValue(blob)
+        b.SetMemberName("mailboxIds")
+        b.BeginObject()
+        b.SetMemberName(mailbox)
+        b.AddBooleanValue(true)
+        b.EndObject()
+        b.SetMemberName("keywords")
+        b.BeginObject()
+        if strings.Contains(flags, "\\Seen") {
+            b.SetMemberName("$seen")
+            b.AddBooleanValue(true)
+        }
+        if strings.Contains(flags, "\\Draft") {
+            b.SetMemberName("$draft")
+            b.AddBooleanValue(true)
+        }
+        b.EndObject()
+        b.EndObject()
+        b.EndObject()
+        const got = self.Call(JmapBackendMail(), "Email/import", b) else fault { return .Err(fault) }
+        const res = got.Clone()
+        const created = Obj(Obj(res.GetObject(), "created"), "e1")
+        if created.IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.SERVER", i18n.TrIn("singularity-lettere", "The server did not store the message")))
+        }
+        return .Ok(JsStr(created, "id", ""))
+    }
+
+    fn Append(self, f Folder, flags String, raw values.Octets) Result<String, values.Fault> {
+        const got = self.Upload(raw) else fault { return .Err(fault) }
+        const blob = strings.Copy(got)
+        const got2 = self.Import(blob, f.Path(), flags) else fault { return .Err(fault) }
+        return .Ok(strings.Copy(got2))
+    }
+
+    fn CreateFolder(self, name String, parent Folder) Result<RemoteFolder, values.Fault> {
+        const b = self.ArgsWith(jsondoc.NoBuilder())
+        b.SetMemberName("create")
+        b.BeginObject()
+        b.SetMemberName("m1")
+        b.BeginObject()
+        b.SetMemberName("name")
+        b.AddStringValue(name)
+        if !parent.IsNull() {
+            b.SetMemberName("parentId")
+            b.AddStringValue(parent.Path())
+        }
+        b.EndObject()
+        b.EndObject()
+        const got = self.Call(JmapBackendMail(), "Mailbox/set", b) else fault { return .Err(fault) }
+        const res = got.Clone()
+        const created = Obj(Obj(res.GetObject(), "created"), "m1")
+        if created.IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.SERVER", i18n.TrIn("singularity-lettere", "The server did not create the folder")))
+        }
+        const r = NewRemoteFolder()
+        r.SetPath(JsStr(created, "id", ""))
+        r.SetName(strings.Copy(name))
+        r.SetParent(parent.Path() if !parent.IsNull() else "")
+        return .Ok(r)
+    }
+
+    fn RenameFolder(self, f Folder, name String) Result<bool, values.Fault> {
+        const b = self.ArgsWith(jsondoc.NoBuilder())
+        b.SetMemberName("update")
+        b.BeginObject()
+        b.SetMemberName(f.Path())
+        b.BeginObject()
+        b.SetMemberName("name")
+        b.AddStringValue(name)
+        b.EndObject()
+        b.EndObject()
+        const got = self.Call(JmapBackendMail(), "Mailbox/set", b) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn DeleteFolder(self, f Folder) Result<bool, values.Fault> {
+        const b = self.ArgsWith(jsondoc.NoBuilder())
+        b.SetMemberName("destroy")
+        b.BeginArray()
+        b.AddStringValue(f.Path())
+        b.EndArray()
+        b.SetMemberName("onDestroyRemoveEmails")
+        b.AddBooleanValue(true)
+        const got = self.Call(JmapBackendMail(), "Mailbox/set", b) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn Search(self, f Folder, q SearchQuery) Result<cells.List<String>, values.Fault> {
+        const b = self.ArgsWith(jsondoc.NoBuilder())
+        const filter = q.ToJmapFilter()
+        filter.GetObject().GetArrayMember("conditions").AddObjectElement(jsondoc.NewObject())
+        const cond = filter.GetObject().GetArrayMember("conditions")
+        cond.GetObjectElement(values.SubU32(cond.GetLength(), 1)).SetStringMember("inMailbox", f.Path())
+        b.SetMemberName("filter")
+        b.AddValue(filter)
+        b.SetMemberName("limit")
+        b.AddIntValue(500)
+        const got = self.Call(JmapBackendMail(), "Email/query", b) else fault { return .Err(fault) }
+        const res = got.Clone()
+        const list = cells.Texts()
+        const ids = Arr(res.GetObject(), "ids")
+        if !ids.IsNull() {
+            for n in ids.GetElements().Items() {
+                list.Add(cells.OrEmpty(n.GetString()))
+            }
+        }
+        return .Ok(list)
+    }
+
+    fn WaitChanges(self, stop streams.Cancellable) Result<bool, values.Fault> {
+        return .Ok(false)
+    }
+
+    fn Send(self, raw values.Octets, sender String, recipients cells.List<String>) Result<bool, values.Fault> {
+        const sent = self.base.Store().FolderByRole(self.base.Account().IdValue(), "sent")
+        if sent.IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.SERVER", i18n.TrIn("singularity-lettere", "The account has no Sent folder")))
+        }
+        const got = self.Upload(raw) else fault { return .Err(fault) }
+        const blob = strings.Copy(got)
+        const got2 = self.Import(blob, sent.Path(), "\\Seen") else fault { return .Err(fault) }
+        const emailId = strings.Copy(got2)
+        const b = self.ArgsWith(jsondoc.NoBuilder())
+        b.SetMemberName("create")
+        b.BeginObject()
+        b.SetMemberName("s1")
+        b.BeginObject()
+        b.SetMemberName("identityId")
+        b.AddStringValue(self.IdentityId())
+        b.SetMemberName("emailId")
+        b.AddStringValue(emailId)
+        b.SetMemberName("envelope")
+        b.BeginObject()
+        b.SetMemberName("mailFrom")
+        b.BeginObject()
+        b.SetMemberName("email")
+        b.AddStringValue(sender)
+        b.EndObject()
+        b.SetMemberName("rcptTo")
+        b.BeginArray()
+        for r in recipients.Items() {
+            b.BeginObject()
+            b.SetMemberName("email")
+            b.AddStringValue(r)
+            b.EndObject()
+        }
+        b.EndArray()
+        b.EndObject()
+        b.EndObject()
+        b.EndObject()
+        const got3 = self.Call(JmapBackendSubmission(), "EmailSubmission/set", b) else fault { return .Err(fault) }
+        const res = got3.Clone()
+        const notValue = Obj(res.GetObject(), "notCreated")
+        if !notValue.IsNull() && notValue.GetSize() > 0 {
+            const e = Obj(notValue, "s1")
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.SERVER", JsStr(e, "description", JsStr(e, "type", ""))))
+        }
+        .Ok(true)
+    }
+
+    fn Quota(self) Result<Quota, values.Fault> {
+        if !self.Capabilities().Has(JmapBackendQuota()) return .Ok(NoQuota())
+        const got = self.Call(JmapBackendQuota(), "Quota/get", self.ArgsWith(jsondoc.NoBuilder())) else fault { return .Err(fault) }
+        const res = got.Clone()
+        const list = Arr(res.GetObject(), "list")
+        if list.IsNull() return .Ok(NoQuota())
+        for n in list.GetElements().Items() {
+            const o = n.GetObject()
+            if JsStr(o, "resourceType", "") != "octets" continue
+            const q = NewQuota()
+            q.SetUsed(Num(o, "used", 0))
+            q.SetLimit(Num(o, "hardLimit", 0))
+            return .Ok(q)
+        }
+        return .Ok(NoQuota())
+    }
+
+    fn GetAutoReply(self) Result<AutoReply, values.Fault> {
+        const b = self.ArgsWith(jsondoc.NoBuilder())
+        b.SetMemberName("ids")
+        b.BeginArray()
+        b.AddStringValue("singleton")
+        b.EndArray()
+        const got = self.Call(JmapBackendVacation(), "VacationResponse/get", b) else fault { return .Err(fault) }
+        const res = got.Clone()
+        const r = NewAutoReply()
+        const list = Arr(res.GetObject(), "list")
+        if list.IsNull() || list.GetLength() == 0 return .Ok(r)
+        const o = list.GetObjectElement(0)
+        r.SetEnabled(Flag(o, "isEnabled"))
+        r.SetSubject(JsStr(o, "subject", ""))
+        r.SetMessage(JsStr(o, "textBody", ""))
+        r.SetStart(IsoTime(JsStr(o, "fromDate", "")))
+        r.SetEnd(IsoTime(JsStr(o, "toDate", "")))
+        return .Ok(r)
+    }
+
+    fn SetAutoReply(self, r AutoReply) Result<bool, values.Fault> {
+        const b = self.ArgsWith(jsondoc.NoBuilder())
+        b.SetMemberName("update")
+        b.BeginObject()
+        b.SetMemberName("singleton")
+        b.BeginObject()
+        b.SetMemberName("isEnabled")
+        b.AddBooleanValue(r.Enabled())
+        b.SetMemberName("subject")
+        b.AddStringValue(r.Subject())
+        b.SetMemberName("textBody")
+        b.AddStringValue(r.Message())
+        b.SetMemberName("fromDate")
+        if r.Start() > 0 {
+            b.AddStringValue(JsIso(r.Start()))
+        } else {
+            b.AddNullValue()
+        }
+        b.SetMemberName("toDate")
+        if r.End() > 0 {
+            b.AddStringValue(JsIso(r.End()))
+        } else {
+            b.AddNullValue()
+        }
+        b.EndObject()
+        b.EndObject()
+        const got = self.Call(JmapBackendVacation(), "VacationResponse/set", b) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+}
+
+fn NoJmapBackend() JmapBackend { JmapBackend { base = NoMailBackend() cell = cells.NullCell<jmapBackendData>() } }
+
+fn jmapBackendFields() jmapBackendData {
+
+    jmapBackendData {
+        owner = NoAccountSync().Weak()
+        api = NoApiClient()
+        connected = false
+        apiUrl = ""
+        downloadUrl = ""
+        uploadUrl = ""
+        accountId = ""
+        identityId = ""
+        capabilities = cells.TextSet()
+    }
+}
+
+fn freshJmapBackend() JmapBackend {
+    const cell0 = cells.NewCell(jmapBackendFields())
+    JmapBackend { base = MailBackend { cell = cells.NewCell(mailBackendFields()) sort = .JmapBackend(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewJmapBackend(owner AccountSync) JmapBackend {
+    const made = freshJmapBackend()
+    made.SetOwner(owner.Clone())
+    made.base.SetAccount(owner.Account())
+    made.base.SetStore(owner.Store())
+    made.SetApi(NewApiClient(owner, false))
+    made
+}
+
+fn JmapBackendCore() String { "urn:ietf:params:jmap:core" }
+
+fn JmapBackendMail() String { "urn:ietf:params:jmap:mail" }
+
+fn JmapBackendSubmission() String { "urn:ietf:params:jmap:submission" }
+
+fn JmapBackendVacation() String { "urn:ietf:params:jmap:vacationresponse" }
+
+fn JmapBackendQuota() String { "urn:ietf:params:jmap:quota" }
+
+fn JmapBackendProps() String { "[\"id\",\"threadId\",\"mailboxIds\",\"keywords\",\"size\",\"receivedAt\",\"messageId\",\"inReplyTo\",\"references\",\"from\",\"to\",\"cc\",\"subject\",\"hasAttachment\",\"header:List-Unsubscribe:asText\",\"header:List-Id:asText\",\"header:Importance:asText\",\"header:Disposition-Notification-To:asText\"]" }
+
+fn JmapBackendAddrList(a jsondoc.Array) String {
+    if a.IsNull() return ""
+    const parts = cells.Texts()
+    for n in a.GetElements().Items() {
+        const o = n.GetObject()
+        parts.Add(NewAddress(JsStr(o, "name", ""), JsStr(o, "email", "")).ToHeader())
+    }
+    return cells.Join(", ", parts.Copy())
+}
+
+fn JmapBackendIdsOf(a jsondoc.Array) String {
+    if a.IsNull() return ""
+    const parts = cells.Texts()
+    for n in a.GetElements().Items() {
+        parts.Add("<" + cells.OrEmpty(n.GetString()) + ">")
+    }
+    return cells.Join(" ", parts.Copy())
+}
+
+fn JmapBackendFlagsOf(kw jsondoc.Object) i32 {
+    var flags = 0
+    if kw.IsNull() return flags
+    for k in kw.GetMembers().Items() {
+        const subject = values.Down(k)
+        if subject == "$seen" {
+            flags = flags | 1
+        }
+        if subject == "$flagged" {
+            flags = flags | 2
+        }
+        if subject == "$answered" {
+            flags = flags | 4
+        }
+        if subject == "$draft" {
+            flags = flags | 8
+        }
+        if subject == "$forwarded" {
+            flags = flags | 32
+        }
+        if subject == "$completed" {
+            flags = flags | 64
+        }
+        if subject == "$pinned" {
+            flags = flags | 128
+        }
+        if subject == "$junk" {
+            flags = flags | 256
+        }
+    }
+    return flags
+}
+
+fn JmapBackendCategoriesOf(kw jsondoc.Object) String {
+    const parts = cells.Texts()
+    if kw.IsNull() return ""
+    for k in kw.GetMembers().Items() {
+        if strings.StartsWith(k, "$") continue
+        parts.Add(ToCategory(k))
+    }
+    return cells.Join(cells.CharText(31), parts.Copy())
+}

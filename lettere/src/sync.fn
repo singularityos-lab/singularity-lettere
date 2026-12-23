@@ -1,0 +1,1778 @@
+package lettere
+
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.streams
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+enum SyncState {
+    Idle
+    Connecting
+    Syncing
+    Offline
+    WorkingOffline
+    AuthFailed
+    TlsError
+    ServerError
+}
+
+methods SyncState {
+    fn Value(self) i32 {
+        match self {
+            Idle: 0
+            Connecting: 1
+            Syncing: 2
+            Offline: 3
+            WorkingOffline: 4
+            AuthFailed: 5
+            TlsError: 6
+            ServerError: 7
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn SyncStateOf(value i32) SyncState {
+    if value == 1 return SyncState.Connecting
+    if value == 2 return SyncState.Syncing
+    if value == 3 return SyncState.Offline
+    if value == 4 return SyncState.WorkingOffline
+    if value == 5 return SyncState.AuthFailed
+    if value == 6 return SyncState.TlsError
+    if value == 7 return SyncState.ServerError
+    SyncState.Idle
+}
+
+struct lockWaiterData {
+    cb SourceFunc
+}
+
+struct LockWaiter implements cells.Handle<LockWaiter> {
+    cell cells.Cell<lockWaiterData>
+
+    fn Clone(self) LockWaiter { LockWaiter { cell = self.cell.Clone() } }
+
+    fn Same(self, other LockWaiter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Cb(self) SourceFunc { cells.Read(self.cell, fn(data lockWaiterData) SourceFunc { data.cb.Clone() }) }
+
+    fn SetCb(self, value SourceFunc) void { self.cell.Edit(fn(&data lockWaiterData) void capture(value) { data.cb = value.Clone() }) }
+}
+
+fn NoLockWaiter() LockWaiter { LockWaiter { cell = cells.NullCell<lockWaiterData>() } }
+
+fn lockWaiterFields() lockWaiterData {
+
+    lockWaiterData {
+        cb = NoSourceFunc()
+    }
+}
+
+fn freshLockWaiter() LockWaiter {
+
+    LockWaiter { cell = cells.NewCell(lockWaiterFields()) }
+}
+
+fn NewLockWaiter(cb SourceFunc) LockWaiter {
+    const made = freshLockWaiter()
+    made.SetCb(cb.Clone())
+    made
+}
+
+struct weakAccountSync {
+    cell cells.Weak<accountSyncData>
+
+    fn Clone(self) weakAccountSync { weakAccountSync { cell = self.cell.Clone() } }
+
+    fn Get(self) AccountSync { AccountSync { cell = self.cell.Get() } }
+}
+
+struct accountSyncData {
+    backend MailBackend
+    store Store
+    idleStop streams.Cancellable
+    idleRunning bool
+    stopped bool
+    pendingSync bool
+    retryId u32
+    retryStep i32
+    password Option<String>
+    firstSyncDone bool
+    locked bool
+    lockWaiters cells.List<LockWaiter>
+    account Account
+    stateValue SyncState
+    errorText String
+    trust CertificateTrust
+    trustKind String
+    busy bool
+    workOffline bool
+    maxBodySize i64
+    pollSeconds i32
+    newMailEvent cells.Signal<cells.List<MessageInfo>>
+    arrivedEvent cells.Signal<cells.List<MessageInfo>>
+    dataChangedEvent cells.Signal<bool>
+    foldersRemappedEvent cells.Signal<cells.Map<String, String>>
+}
+
+struct AccountSync implements cells.Handle<AccountSync> {
+    cell cells.Cell<accountSyncData>
+
+    fn Clone(self) AccountSync { AccountSync { cell = self.cell.Clone() } }
+
+    fn Same(self, other AccountSync) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Weak(self) weakAccountSync { weakAccountSync { cell = self.cell.Weak() } }
+
+    fn Backend(self) MailBackend { cells.Read(self.cell, fn(data accountSyncData) MailBackend { data.backend.Clone() }) }
+
+    fn SetBackend(self, value MailBackend) void { self.cell.Edit(fn(&data accountSyncData) void capture(value) { data.backend = value.Clone() }) }
+
+    fn Store(self) Store { cells.Read(self.cell, fn(data accountSyncData) Store { data.store.Clone() }) }
+
+    fn SetStore(self, value Store) void { self.cell.Edit(fn(&data accountSyncData) void capture(value) { data.store = value.Clone() }) }
+
+    fn IdleStop(self) streams.Cancellable { cells.Read(self.cell, fn(data accountSyncData) streams.Cancellable { data.idleStop.Clone() }) }
+
+    fn SetIdleStop(self, value streams.Cancellable) void { self.cell.Edit(fn(&data accountSyncData) void capture(value) { data.idleStop = value.Clone() }) }
+
+    fn IdleRunning(self) bool { cells.Read(self.cell, fn(data accountSyncData) bool { data.idleRunning }) }
+
+    fn SetIdleRunning(self, value bool) void { self.cell.Edit(fn(&data accountSyncData) void capture(value) { data.idleRunning = value }) }
+
+    fn Stopped(self) bool { cells.Read(self.cell, fn(data accountSyncData) bool { data.stopped }) }
+
+    fn SetStopped(self, value bool) void { self.cell.Edit(fn(&data accountSyncData) void capture(value) { data.stopped = value }) }
+
+    fn PendingSync(self) bool { cells.Read(self.cell, fn(data accountSyncData) bool { data.pendingSync }) }
+
+    fn SetPendingSync(self, value bool) void { self.cell.Edit(fn(&data accountSyncData) void capture(value) { data.pendingSync = value }) }
+
+    fn RetryId(self) u32 { cells.Read(self.cell, fn(data accountSyncData) u32 { data.retryId }) }
+
+    fn SetRetryId(self, value u32) void { self.cell.Edit(fn(&data accountSyncData) void capture(value) { data.retryId = value }) }
+
+    fn RetryStep(self) i32 { cells.Read(self.cell, fn(data accountSyncData) i32 { data.retryStep }) }
+
+    fn SetRetryStep(self, value i32) void { self.cell.Edit(fn(&data accountSyncData) void capture(value) { data.retryStep = value }) }
+
+    fn Password(self) Option<String> { cells.Read(self.cell, fn(data accountSyncData) Option<String> { cells.CopyOption(data.password) }) }
+
+    fn SetPassword(self, value Option<String>) void { self.cell.Edit(fn(&data accountSyncData) void capture(value) { data.password = cells.CopyOption(value) }) }
+
+    fn FirstSyncDone(self) bool { cells.Read(self.cell, fn(data accountSyncData) bool { data.firstSyncDone }) }
+
+    fn SetFirstSyncDone(self, value bool) void { self.cell.Edit(fn(&data accountSyncData) void capture(value) { data.firstSyncDone = value }) }
+
+    fn Locked(self) bool { cells.Read(self.cell, fn(data accountSyncData) bool { data.locked }) }
+
+    fn SetLocked(self, value bool) void { self.cell.Edit(fn(&data accountSyncData) void capture(value) { data.locked = value }) }
+
+    fn LockWaiters(self) cells.List<LockWaiter> { cells.Read(self.cell, fn(data accountSyncData) cells.List<LockWaiter> { data.lockWaiters.Clone() }) }
+
+    fn SetLockWaiters(self, value cells.List<LockWaiter>) void { self.cell.Edit(fn(&data accountSyncData) void capture(value) { data.lockWaiters = value.Clone() }) }
+
+    fn Account(self) Account { cells.Read(self.cell, fn(data accountSyncData) Account { data.account.Clone() }) }
+
+    fn SetAccount(self, value Account) void { self.cell.Edit(fn(&data accountSyncData) void capture(value) { data.account = value.Clone() }) }
+
+    fn State(self) SyncState { cells.Read(self.cell, fn(data accountSyncData) SyncState { data.stateValue }) }
+
+    fn SetState(self, value SyncState) void { self.cell.Edit(fn(&data accountSyncData) void capture(value) { data.stateValue = value }) }
+
+    fn ErrorText(self) String { cells.Read(self.cell, fn(data accountSyncData) String { strings.Copy(data.errorText) }) }
+
+    fn SetErrorText(self, value String) void { self.cell.Edit(fn(&data accountSyncData) void capture(value) { data.errorText = strings.Copy(value) }) }
+
+    fn Trust(self) CertificateTrust { cells.Read(self.cell, fn(data accountSyncData) CertificateTrust { data.trust.Clone() }) }
+
+    fn SetTrust(self, value CertificateTrust) void { self.cell.Edit(fn(&data accountSyncData) void capture(value) { data.trust = value.Clone() }) }
+
+    fn TrustKind(self) String { cells.Read(self.cell, fn(data accountSyncData) String { strings.Copy(data.trustKind) }) }
+
+    fn SetTrustKind(self, value String) void { self.cell.Edit(fn(&data accountSyncData) void capture(value) { data.trustKind = strings.Copy(value) }) }
+
+    fn Busy(self) bool { cells.Read(self.cell, fn(data accountSyncData) bool { data.busy }) }
+
+    fn SetBusy(self, value bool) void { self.cell.Edit(fn(&data accountSyncData) void capture(value) { data.busy = value }) }
+
+    fn WorkOffline(self) bool { cells.Read(self.cell, fn(data accountSyncData) bool { data.workOffline }) }
+
+    fn SetWorkOffline(self, value bool) void { self.cell.Edit(fn(&data accountSyncData) void capture(value) { data.workOffline = value }) }
+
+    fn MaxBodySize(self) i64 { cells.Read(self.cell, fn(data accountSyncData) i64 { data.maxBodySize }) }
+
+    fn SetMaxBodySize(self, value i64) void { self.cell.Edit(fn(&data accountSyncData) void capture(value) { data.maxBodySize = value }) }
+
+    fn PollSeconds(self) i32 { cells.Read(self.cell, fn(data accountSyncData) i32 { data.pollSeconds }) }
+
+    fn SetPollSeconds(self, value i32) void { self.cell.Edit(fn(&data accountSyncData) void capture(value) { data.pollSeconds = value }) }
+
+    fn OnNewMail(self, $handler fn(cells.List<MessageInfo>) void) u64 { cells.Read(self.cell, fn(data accountSyncData) cells.Signal<cells.List<MessageInfo>> { data.newMailEvent.Clone() }).Connect($handler) }
+
+    fn EmitNewMail(self, messages cells.List<MessageInfo>) void { cells.Read(self.cell, fn(data accountSyncData) cells.Signal<cells.List<MessageInfo>> { data.newMailEvent.Clone() }).Emit(messages) }
+
+    fn ForgetNewMail(self, id u64) void { cells.Read(self.cell, fn(data accountSyncData) cells.Signal<cells.List<MessageInfo>> { data.newMailEvent.Clone() }).Disconnect(id) }
+
+    fn OnArrived(self, $handler fn(cells.List<MessageInfo>) void) u64 { cells.Read(self.cell, fn(data accountSyncData) cells.Signal<cells.List<MessageInfo>> { data.arrivedEvent.Clone() }).Connect($handler) }
+
+    fn EmitArrived(self, messages cells.List<MessageInfo>) void { cells.Read(self.cell, fn(data accountSyncData) cells.Signal<cells.List<MessageInfo>> { data.arrivedEvent.Clone() }).Emit(messages) }
+
+    fn ForgetArrived(self, id u64) void { cells.Read(self.cell, fn(data accountSyncData) cells.Signal<cells.List<MessageInfo>> { data.arrivedEvent.Clone() }).Disconnect(id) }
+
+    fn OnDataChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data accountSyncData) cells.Signal<bool> { data.dataChangedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitDataChanged(self) void { cells.Read(self.cell, fn(data accountSyncData) cells.Signal<bool> { data.dataChangedEvent.Clone() }).Emit(true) }
+
+    fn ForgetDataChanged(self, id u64) void { cells.Read(self.cell, fn(data accountSyncData) cells.Signal<bool> { data.dataChangedEvent.Clone() }).Disconnect(id) }
+
+    fn OnFoldersRemapped(self, $handler fn(cells.Map<String, String>) void) u64 { cells.Read(self.cell, fn(data accountSyncData) cells.Signal<cells.Map<String, String>> { data.foldersRemappedEvent.Clone() }).Connect($handler) }
+
+    fn EmitFoldersRemapped(self, moved cells.Map<String, String>) void { cells.Read(self.cell, fn(data accountSyncData) cells.Signal<cells.Map<String, String>> { data.foldersRemappedEvent.Clone() }).Emit(moved) }
+
+    fn ForgetFoldersRemapped(self, id u64) void { cells.Read(self.cell, fn(data accountSyncData) cells.Signal<cells.Map<String, String>> { data.foldersRemappedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data accountSyncData) cells.Signal<cells.List<MessageInfo>> { data.newMailEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data accountSyncData) cells.Signal<cells.List<MessageInfo>> { data.arrivedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data accountSyncData) cells.Signal<bool> { data.dataChangedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data accountSyncData) cells.Signal<cells.Map<String, String>> { data.foldersRemappedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Online(self) bool {
+        return self.Backend().Online()
+    }
+
+    fn Blocked(self) bool {
+        return self.State() == SyncState.AuthFailed || self.State() == SyncState.TlsError
+    }
+
+    fn OpLock(self) void {
+        if self.Locked() {
+            const waiting = fibers.Current()
+            const resume = NewSourceFunc(fn() bool capture($waiting) {
+                waiting.Resume()
+                false
+            })
+            self.LockWaiters().Add(NewLockWaiter(resume))
+            fibers.Pause()
+        } else {
+            self.SetLocked(true)
+        }
+    }
+
+    fn OpUnlock(self) void {
+        const w = self.LockWaiters().RemoveAt(0)
+        if !w.IsNull() {
+            const hook = w.Cb()
+            discard sit.AddIdle(200, fn() bool capture($hook) { hook.Call() })
+        } else {
+            self.SetLocked(false)
+        }
+    }
+
+    fn CreateBackend(self) MailBackend {
+        const subject = self.Account().Protocol()
+        if subject == "graph" return NewGraphBackend(self).base.Clone()
+        if subject == "gmail" return NewGmailBackend(self).base.Clone()
+        if subject == "jmap" return NewJmapBackend(self).base.Clone()
+        if subject == "ews" return NewEwsBackend(self).base.Clone()
+        if subject == "pop3" return NewPopBackend(self).base.base.Clone()
+        if subject == "local" return NewLocalBackend(self).base.Clone()
+        return NewImapBackend(self).base.Clone()
+    }
+
+    fn ForgetPassword(self) void {
+        self.SetPassword(.None)
+    }
+
+    fn GetPassword(self, kind String) Result<String, values.Fault> {
+        if kind == "imap" && !self.Password().IsNone() return .Ok(cells.OrEmpty(self.Password()))
+        const got = SecretsLookup(self.Account(), kind) else fault { return .Err(fault) }
+        const p = cells.CopyOption(got)
+        if p.IsNone() {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.AUTH", i18n.Fill1(i18n.TrIn("singularity-lettere", "No password is saved for %s"), self.Account().Email())))
+        }
+        if kind == "imap" {
+            self.SetPassword(cells.CopyOption(p))
+        }
+        return .Ok(cells.OrEmpty(p))
+    }
+
+    fn OnlineLogin(self, refresh bool) Result<MailLogin, values.Fault> {
+        if self.Account().Online().IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.OFFLINE", i18n.TrIn("singularity-lettere", "Online Accounts is not available")))
+        }
+        const got = self.Account().Online().Fetch(refresh) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn Refused(self, e values.Fault) values.Fault {
+        if !self.Account().Online().IsNull() {
+            self.Account().Online().ReportReauth()
+        }
+        self.SetState(SyncState.AuthFailed)
+        self.SetErrorText(strings.Copy(e.Message))
+        return values.NewFault("Singularity.Apps.Lettere.MailError.AUTH", e.Message)
+    }
+
+    fn CurrentLogin(self, refresh bool) Result<MailLogin, values.Fault> {
+        if self.Account().Managed() {
+            const got = self.OnlineLogin(refresh) else fault { return .Err(fault) }
+            return .Ok(got.Clone())
+        }
+        const l = NewMailLogin()
+        l.SetUser(self.Account().ImapUser() if self.Account().ImapUser() != "" else self.Account().Email())
+        const got = self.GetPassword("imap") else fault { return .Err(fault) }
+        l.SetSecret(strings.Copy(got))
+        return .Ok(l)
+    }
+
+    fn LoginRefused(self, e values.Fault) Result<bool, values.Fault> {
+        return .Err(self.Refused(e))
+    }
+
+    fn SignInImap(self, c ImapClient, user String) Result<bool, values.Fault> {
+        if !self.Account().Managed() {
+            const got = self.GetPassword("imap") else fault { return .Err(fault) }
+            const done = c.Login(user, got) else fault { return .Err(fault) }
+            discard done
+            return .Ok(true)
+        }
+        const got = self.OnlineLogin(false) else fault { return .Err(fault) }
+        var login = got.Clone()
+        var failure Option<values.Fault> = .None
+        while true {
+            if login.IsToken() {
+                const done = c.LoginXoauth2(login.Xoauth2()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+            } else {
+                const done = c.Login(user, login.Secret()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+            }
+            return .Ok(true)
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Lettere.MailError") {
+                    const e = raised.Clone()
+                    if !login.IsToken() {
+                        return .Err(self.Refused(e))
+                    }
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        const got2 = self.OnlineLogin(true) else fault { return .Err(fault) }
+        login = got2.Clone()
+        var failure2 Option<values.Fault> = .None
+        while true {
+            const done = c.LoginXoauth2(login.Xoauth2()) else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure2 {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Lettere.MailError") {
+                    const e = raised.Clone()
+                    return .Err(self.Refused(e))
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+
+    fn SignInSmtp(self, smtp SmtpClient, user String) Result<bool, values.Fault> {
+        if !self.Account().Managed() {
+            const got = self.GetPassword("smtp") else fault { return .Err(fault) }
+            const done = smtp.Login(user, got) else fault { return .Err(fault) }
+            discard done
+            return .Ok(true)
+        }
+        const got = self.OnlineLogin(false) else fault { return .Err(fault) }
+        var login = got.Clone()
+        var failure Option<values.Fault> = .None
+        while true {
+            if login.IsToken() {
+                const done = smtp.LoginXoauth2(login.Xoauth2()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+            } else {
+                const done = smtp.Login(user, login.Secret()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+            }
+            return .Ok(true)
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Lettere.MailError") {
+                    const e = raised.Clone()
+                    if !login.IsToken() {
+                        return .Err(self.Refused(e))
+                    }
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        const got2 = self.OnlineLogin(true) else fault { return .Err(fault) }
+        login = got2.Clone()
+        var failure2 Option<values.Fault> = .None
+        while true {
+            const done = smtp.LoginXoauth2(login.Xoauth2()) else fault {
+                failure2 = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure2 {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Lettere.MailError") {
+                    const e = raised.Clone()
+                    return .Err(self.Refused(e))
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+
+    fn SetError(self, e values.Fault) void {
+        var drop = true
+        if e.Matches("Singularity.Apps.Lettere.MailError") {
+            self.SetState(SyncState.AuthFailed)
+            self.SetPassword(.None)
+        } else {
+            if e.Matches("Singularity.Apps.Lettere.MailError") {
+                self.SetState(SyncState.TlsError)
+                if !self.Backend().Trust().IsNull() {
+                    self.SetTrust(self.Backend().Trust())
+                    self.SetTrustKind(self.Backend().TrustKind())
+                }
+            } else {
+                if e.Matches("Singularity.Apps.Lettere.MailError") {
+                    self.SetState(SyncState.ServerError)
+                    drop = false
+                } else {
+                    if e.Matches("Singularity.Apps.Lettere.MailError") {
+                        self.SetState(SyncState.ServerError)
+                    } else {
+                        self.SetState(SyncState.Offline)
+                    }
+                }
+            }
+        }
+        self.SetErrorText(strings.Copy(e.Message))
+        values.Warn("lettere: " + self.Account().Email() + ": " + e.Message)
+        if drop {
+            self.Backend().Disconnect()
+        }
+        self.ScheduleRetry()
+    }
+
+    fn ScheduleRetry(self) void {
+        if self.Stopped() || self.Blocked() || self.WorkOffline() return
+        if self.RetryId() != 0 {
+            discard sit.RemoveSource(self.RetryId())
+        }
+        const delays = cells.IntsOf([15, 30, 60, 120, 300])
+        const d = delays.At(numeric.MinInt(self.RetryStep(), delays.Size() - 1))
+        self.SetRetryStep(self.RetryStep() + 1)
+        const owner = self.Clone()
+        self.SetRetryId(sit.AddTimeoutSeconds(0, values.UintOfI32(d), fn() bool capture($owner) {
+            owner.SetRetryId(0)
+            const again = owner.Clone()
+            fibers.Start(fn() void capture($again) {
+                again.SyncAll()
+            })
+            return false
+        }))
+    }
+
+    fn NetworkChanged(self, available bool) void {
+        if !available || self.Stopped() || self.WorkOffline() return
+        if self.State() == SyncState.Offline || self.State() == SyncState.ServerError {
+            self.SetRetryStep(0)
+            const owner = self.Clone()
+            fibers.Start(fn() void capture($owner) {
+                owner.SyncAll()
+            })
+        }
+    }
+
+    fn Ensure(self) Result<bool, values.Fault> {
+        if self.WorkOffline() && !self.Backend().LocalOnly() {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.OFFLINE", i18n.TrIn("singularity-lettere", "Lettere is working offline")))
+        }
+        if self.Backend().Online() return .Ok(true)
+        self.SetState(SyncState.Connecting)
+        const done = self.Backend().Connect() else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn Stop(self) void {
+        self.SetStopped(true)
+        if self.RetryId() != 0 {
+            discard sit.RemoveSource(self.RetryId())
+        }
+        self.SetRetryId(0)
+        if !self.IdleStop().IsNull() {
+            self.IdleStop().Cancel()
+        }
+        const imap = self.Backend().AsImapBackend()
+        if !imap.IsNull() {
+            imap.Logout()
+        } else {
+            self.Backend().Disconnect()
+        }
+    }
+
+    fn GoOffline(self) void {
+        self.SetWorkOffline(true)
+        if self.RetryId() != 0 {
+            discard sit.RemoveSource(self.RetryId())
+        }
+        self.SetRetryId(0)
+        if !self.IdleStop().IsNull() {
+            self.IdleStop().Cancel()
+        }
+        self.Backend().Disconnect()
+        self.SetState(SyncState.WorkingOffline)
+        self.SetErrorText("")
+    }
+
+    fn GoOnline(self) void {
+        self.SetWorkOffline(false)
+        self.SetStopped(false)
+        self.SetState(SyncState.Idle)
+        self.SetRetryStep(0)
+        const owner = self.Clone()
+        fibers.Start(fn() void capture($owner) {
+            owner.SyncAll()
+        })
+    }
+
+    fn TrustCertificate(self) void {
+        if self.Trust().IsNull() return
+        if self.TrustKind() == "smtp" {
+            self.Account().SetTrustedSmtp(self.Trust().Fingerprint())
+        } else {
+            self.Account().SetTrustedImap(self.Trust().Fingerprint())
+        }
+        self.SetTrust(NoCertificateTrust())
+        self.Backend().SetTrust(NoCertificateTrust())
+        self.SetState(SyncState.Idle)
+        self.SetRetryStep(0)
+    }
+
+    fn CredentialsUpdated(self) void {
+        self.SetPassword(.None)
+        self.SetState(SyncState.Idle)
+        self.SetRetryStep(0)
+        const owner = self.Clone()
+        fibers.Start(fn() void capture($owner) {
+            owner.SyncAll()
+        })
+    }
+
+    fn SyncFolderLocked(self, f Folder, notify bool, prefetch i32, fresh cells.List<MessageInfo>) Result<bool, values.Fault> {
+        if f.Local() && !self.Backend().IsLocalBackend() return .Ok(true)
+        self.OpLock()
+        var left Option<values.Fault> = .None
+        while true {
+            const done = self.Backend().SyncFolder(f, notify, fresh) else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        self.OpUnlock()
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        if prefetch > 0 {
+            const done = self.PrefetchBodies(f, prefetch) else fault { return .Err(fault) }
+            discard done
+        }
+        .Ok(true)
+    }
+
+    fn PrefetchBodies(self, f Folder, limit i32) Result<bool, values.Fault> {
+        for m in self.Store().MissingBodyMessages(f.IdValue(), self.Backend().MaxBodySize(), limit).Items() {
+            if self.Stopped() || self.WorkOffline() return .Ok(true)
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = self.LoadBody(m) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                break
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("Singularity.Apps.Lettere.MailError") {
+                    } else {
+                        return .Err(raised.Clone())
+                    }
+                }
+                None: {}
+            }
+        }
+        .Ok(true)
+    }
+
+    fn RefreshFolders(self, boxes cells.List<RemoteFolder>) void {
+        const seen = cells.TextSet()
+        const rolesTaken = cells.TextSet()
+        for b in boxes.Items() {
+            var role = b.Role()
+            if role != "" && role != "inbox" && rolesTaken.Has(role) {
+                role = ""
+            }
+            if role == "inbox" && rolesTaken.Has("inbox") {
+                role = ""
+            }
+            if role != "" {
+                discard rolesTaken.Add(strings.Copy(role))
+            }
+            discard self.Store().UpsertFolder(self.Account().IdValue(), b.Path(), b.Name(), role, b.Delimiter(), b.Parent(), b.Shared())
+            discard seen.Add(b.Path())
+        }
+        for f in self.Store().Folders(self.Account().IdValue()).Items() {
+            if !seen.Has(f.Path()) && !f.Local() {
+                self.Store().RemoveFolder(f.IdValue())
+            }
+        }
+        const moved = self.Store().FinishProtocolSwitch(self.Account().IdValue())
+        if moved.Size() > 0 {
+            self.EmitFoldersRemapped(moved)
+        }
+        self.Store().EmitFoldersChanged(self.Account().IdValue())
+    }
+
+    fn SyncAll(self) void {
+        if self.Stopped() || self.WorkOffline() && !self.Backend().LocalOnly() return
+        if self.Busy() {
+            self.SetPendingSync(true)
+            return
+        }
+        self.SetBusy(true)
+        var left Option<values.Fault> = .None
+        while true {
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = self.Ensure() else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                self.SetState(SyncState.Syncing)
+                const done2 = self.ReplayOps() else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done2
+                var boxes = cells.Handles<RemoteFolder>()
+                self.OpLock()
+                var left2 Option<values.Fault> = .None
+                while true {
+                    const got = self.Backend().ListFolders() else fault {
+                        left2 = .Some(fault)
+                        break
+                    }
+                    boxes = got.Clone()
+                    break
+                }
+                self.OpUnlock()
+                match left2 {
+                    Some(raised): {
+                        failure = .Some(raised)
+                        break
+                    }
+                    None: {}
+                }
+                self.RefreshFolders(boxes)
+                const folders = self.Store().Folders(self.Account().IdValue())
+                const fresh = cells.Handles<MessageInfo>()
+                for f in folders.Items() {
+                    if f.Role() == "inbox" {
+                        const done3 = self.SyncFolderLocked(f, self.FirstSyncDone(), 0, fresh) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        discard done3
+                    }
+                }
+                if !failure.IsNone() break
+                self.EmitDataChanged()
+                const ignored = cells.Handles<MessageInfo>()
+                for f2 in folders.Items() {
+                    if f2.Role() != "inbox" {
+                        const done3 = self.SyncFolderLocked(f2, false, 0, ignored) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        discard done3
+                    }
+                }
+                if !failure.IsNone() break
+                self.Store().RestoreMessageState(self.Account().IdValue())
+                self.Store().RethreadAsync(self.Account().IdValue())
+                self.EmitDataChanged()
+                for f3 in folders.Items() {
+                    if f3.Local() && !self.Backend().IsLocalBackend() continue
+                    const done3 = self.PrefetchBodies(f3, 200 if f3.Role() == "inbox" else 60) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    discard done3
+                }
+                if !failure.IsNone() break
+                self.SetFirstSyncDone(true)
+                self.SetState(SyncState.Idle)
+                self.SetErrorText("")
+                self.SetRetryStep(0)
+                self.EmitDataChanged()
+                self.Deliver(fresh)
+                self.StartWatch()
+                break
+            }
+            match failure {
+                Some(e): {
+                    self.SetError(e)
+                    self.EmitDataChanged()
+                }
+                None: {}
+            }
+            break
+        }
+        self.SetBusy(false)
+        if self.PendingSync() {
+            self.SetPendingSync(false)
+            self.SyncAll()
+        }
+    }
+
+    fn Deliver(self, fresh cells.List<MessageInfo>) void {
+        if fresh.Size() == 0 return
+        self.EmitArrived(fresh)
+    }
+
+    fn SyncInbox(self) void {
+        if self.Stopped() || self.WorkOffline() && !self.Backend().LocalOnly() return
+        if self.Busy() {
+            self.SetPendingSync(true)
+            return
+        }
+        const f = self.Store().FolderByRole(self.Account().IdValue(), "inbox")
+        if f.IsNull() {
+            self.SyncAll()
+            return
+        }
+        self.SetBusy(true)
+        const fresh = cells.Handles<MessageInfo>()
+        var left Option<values.Fault> = .None
+        while true {
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = self.Ensure() else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                const done2 = self.SyncFolderLocked(f, true, 20, fresh) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done2
+                self.Store().RethreadAsync(self.Account().IdValue())
+                self.SetState(SyncState.Idle)
+                self.EmitDataChanged()
+                break
+            }
+            match failure {
+                Some(e): {
+                    self.SetError(e)
+                }
+                None: {}
+            }
+            break
+        }
+        self.SetBusy(false)
+        self.Deliver(fresh)
+        if self.PendingSync() {
+            self.SetPendingSync(false)
+            self.SyncAll()
+        }
+    }
+
+    fn LoadBody(self, m MessageInfo) Result<values.Octets, values.Fault> {
+        const cached = self.Store().Body(m.IdValue())
+        if !cached.IsNull() return .Ok(cached.Copy())
+        const f = self.Store().Folder(m.Folder())
+        if f.IsNull() return .Ok(values.NoOctets())
+        const done = self.Ensure() else fault { return .Err(fault) }
+        discard done
+        var data = values.NoOctets()
+        const serial = !self.Backend().ConcurrentBodies()
+        if serial {
+            self.OpLock()
+        }
+        var left Option<values.Fault> = .None
+        while true {
+            data = self.Store().Body(m.IdValue())
+            if data.IsNull() {
+                const got = self.Backend().FetchBody(f, m) else fault {
+                    left = .Some(fault)
+                    break
+                }
+                data = got.Clone()
+            }
+            break
+        }
+        if serial {
+            self.OpUnlock()
+        }
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        if !data.IsNull() {
+            self.Store().SetBody(m.IdValue(), data)
+            m.SetHasBody(true)
+        }
+        return .Ok(data.Copy())
+    }
+
+    fn ByFolder(self, list cells.List<MessageInfo>) cells.Map<i64, cells.List<MessageInfo>> {
+        const map = cells.LongMap<cells.List<MessageInfo>>(fn(value cells.List<MessageInfo>) cells.List<MessageInfo> { value.Clone() })
+        for m in list.Items() {
+            if m.Account() != self.Account().IdValue() continue
+            if !map.Has(m.Folder()) {
+                map.Set(m.Folder(), cells.Handles<MessageInfo>())
+            }
+            values.ValueOr<cells.List<MessageInfo>>(map.Get(m.Folder()), cells.NullList<MessageInfo>()).Add(m.Clone())
+        }
+        return map
+    }
+
+    fn SetFlag(self, list cells.List<MessageInfo>, flag i32, on bool) void {
+        const changed = cells.Handles<MessageInfo>()
+        for m in list.Items() {
+            if m.Account() != self.Account().IdValue() continue
+            const nf = m.Flags() | flag if on else m.Flags() & (~flag)
+            if nf == m.Flags() continue
+            m.SetFlags(nf)
+            self.Store().SetFlagsById(m.IdValue(), nf)
+            changed.Add(m.Clone())
+        }
+        self.EmitDataChanged()
+        const table = self.ByFolder(changed)
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            const f = self.Store().Folder(key)
+            if f.IsNull() || f.Local() continue
+            self.RunOp("flag", f.Path(), AccountSyncIdSet(entry), format.I32(flag) + ":" + format.I32(1 if on else 0))
+        }
+    }
+
+    fn SetCategories(self, list cells.List<MessageInfo>, add cells.List<String>, remove cells.List<String>) void {
+        const changed = cells.Handles<MessageInfo>()
+        for m in list.Items() {
+            if m.Account() != self.Account().IdValue() continue
+            const cats = cells.Texts()
+            for c in m.Categories().Items() {
+                cats.Add(strings.Copy(c))
+            }
+            var dirty = false
+            for r in remove.Items() {
+                for c2 in cats.Copy().Items() {
+                    if values.Down(c2) == values.Down(r) {
+                        discard cats.Remove(c2)
+                        dirty = true
+                    }
+                }
+            }
+            for a in add.Items() {
+                if !m.HasCategory(a) {
+                    cats.Add(strings.Copy(a))
+                    dirty = true
+                }
+            }
+            if !dirty continue
+            m.SetKeywords(cells.Join(cells.CharText(31), cats.Copy()))
+            self.Store().SetKeywords(m.IdValue(), m.Keywords())
+            changed.Add(m.Clone())
+        }
+        self.EmitDataChanged()
+        const arg = cells.NewWriter()
+        arg.Append(cells.Join(cells.CharText(31), add))
+        arg.Append(cells.CharText(30))
+        arg.Append(cells.Join(cells.CharText(31), remove))
+        const table = self.ByFolder(changed)
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            const f = self.Store().Folder(key)
+            if f.IsNull() || f.Local() continue
+            self.RunOp("kw", f.Path(), AccountSyncIdSet(entry), arg.Text())
+        }
+    }
+
+    fn Move(self, list cells.List<MessageInfo>, dest Folder) void {
+        const groups = self.ByFolder(list)
+        for m in list.Items() {
+            if m.Account() != self.Account().IdValue() || m.Folder() == dest.IdValue() continue
+            const f = self.Store().Folder(m.Folder())
+            if !f.IsNull() && (f.Local() || dest.Local()) {
+                var raw = self.Store().Body(m.IdValue())
+                if raw.IsNull() {
+                    var failure Option<values.Fault> = .None
+                    while true {
+                        const got = self.LoadBody(m) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        raw = got.Clone()
+                        break
+                    }
+                }
+                if !raw.IsNull() && dest.Local() {
+                    const nid = self.Store().InsertMessage(dest, self.Store().MaxUid(dest.IdValue()) + 1, m.Flags(), m.Size(), raw, m.Date(), "", "", m.Keywords())
+                    self.Store().SetBody(nid, raw)
+                } else {
+                    if !raw.IsNull() && !dest.Local() {
+                        var failure Option<values.Fault> = .None
+                        while true {
+                            const done = self.Ensure() else fault {
+                                failure = .Some(fault)
+                                break
+                            }
+                            discard done
+                            const got = self.Append(dest, "\\Seen" if (m.Flags() & 1) != 0 else "", raw) else fault {
+                                failure = .Some(fault)
+                                break
+                            }
+                            break
+                        }
+                        match failure {
+                            Some(e): {
+                                values.Warn("lettere: move to " + dest.Path() + " failed: " + e.Message)
+                                continue
+                            }
+                            None: {}
+                        }
+                    }
+                }
+            }
+            self.Store().DeleteMessage(m.IdValue())
+        }
+        self.EmitDataChanged()
+        for key in groups.Keys().Items() {
+            const entry = groups.At(key)
+            if key == dest.IdValue() continue
+            const f = self.Store().Folder(key)
+            if f.IsNull() continue
+            if f.Local() || dest.Local() {
+                if !f.Local() {
+                    self.RunOp("expunge", f.Path(), AccountSyncIdSet(entry), "")
+                }
+                continue
+            }
+            self.RunOp("move", f.Path(), AccountSyncIdSet(entry), dest.Path())
+        }
+        if self.Online() && !dest.Local() {
+            var failure Option<values.Fault> = .None
+            while true {
+                const fresh = cells.Handles<MessageInfo>()
+                const done = self.SyncFolderLocked(dest, false, 20, fresh) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                self.Store().RethreadAsync(self.Account().IdValue())
+                break
+            }
+            self.EmitDataChanged()
+        }
+        self.Store().RethreadAsync(self.Account().IdValue())
+    }
+
+    fn Copy(self, list cells.List<MessageInfo>, dest Folder) void {
+        const table = self.ByFolder(list)
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            const f = self.Store().Folder(key)
+            if f.IsNull() continue
+            if f.Local() || dest.Local() {
+                for m in entry.Items() {
+                    var raw = values.NoOctets()
+                    var failure Option<values.Fault> = .None
+                    while true {
+                        const got = self.LoadBody(m) else fault {
+                            failure = .Some(fault)
+                            break
+                        }
+                        raw = got.Clone()
+                        break
+                    }
+                    if raw.IsNull() continue
+                    if dest.Local() {
+                        const nid = self.Store().InsertMessage(dest, self.Store().MaxUid(dest.IdValue()) + 1, m.Flags(), m.Size(), raw, m.Date(), "", "", m.Keywords())
+                        self.Store().SetBody(nid, raw)
+                    } else {
+                        var failure2 Option<values.Fault> = .None
+                        while true {
+                            const got = self.Append(dest, "\\Seen", raw) else fault {
+                                failure2 = .Some(fault)
+                                break
+                            }
+                            break
+                        }
+                    }
+                }
+                continue
+            }
+            self.RunOp("copy", f.Path(), AccountSyncIdSet(entry), dest.Path())
+        }
+        if self.Online() && !dest.Local() {
+            var failure Option<values.Fault> = .None
+            while true {
+                const fresh = cells.Handles<MessageInfo>()
+                const done = self.SyncFolderLocked(dest, false, 20, fresh) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                break
+            }
+        }
+        self.Store().RethreadAsync(self.Account().IdValue())
+        self.EmitDataChanged()
+    }
+
+    fn Destroy(self, list cells.List<MessageInfo>) void {
+        const groups = self.ByFolder(list)
+        for m in list.Items() {
+            if m.Account() == self.Account().IdValue() {
+                self.Store().DeleteMessage(m.IdValue())
+            }
+        }
+        self.EmitDataChanged()
+        for key in groups.Keys().Items() {
+            const entry = groups.At(key)
+            const f = self.Store().Folder(key)
+            if f.IsNull() || f.Local() continue
+            self.RunOp("expunge", f.Path(), AccountSyncIdSet(entry), "")
+        }
+    }
+
+    fn EnsureFolder(self, role String, name String) Folder {
+        const f = self.Store().FolderByRole(self.Account().IdValue(), role)
+        if !f.IsNull() return f
+        if self.Backend().LocalOnly() return self.Store().LocalFolder(self.Account().IdValue(), name, name, role)
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = self.Ensure() else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            self.OpLock()
+            var r = NewRemoteFolder()
+            var left Option<values.Fault> = .None
+            while true {
+                const got = self.Backend().CreateFolder(name, NoFolder()) else fault {
+                    left = .Some(fault)
+                    break
+                }
+                r = got.Clone()
+                break
+            }
+            self.OpUnlock()
+            match left {
+                Some(raised): {
+                    failure = .Some(raised)
+                    break
+                }
+                None: {}
+            }
+            const made = self.Store().UpsertFolder(self.Account().IdValue(), r.Path(), r.Name(), role, r.Delimiter(), r.Parent(), false)
+            self.Store().EmitFoldersChanged(self.Account().IdValue())
+            return made
+        }
+        match failure {
+            Some(e): {
+                if !self.Online() return NoFolder()
+                values.Warn("lettere: could not create " + name + ": " + e.Message)
+            }
+            None: {}
+        }
+        return self.Store().FolderByRole(self.Account().IdValue(), role)
+    }
+
+    fn CreateFolder(self, name String, parent Folder) Result<Folder, values.Fault> {
+        if self.Backend().LocalOnly() || !parent.IsNull() && parent.Local() {
+            const path = parent.Path() + "/" + name if !parent.IsNull() else strings.Copy(name)
+            const f = self.Store().LocalFolder(self.Account().IdValue(), path, name, "")
+            self.Store().RenameFolder(f.IdValue(), path, name, parent.Path() if !parent.IsNull() else "")
+            self.Store().EmitFoldersChanged(self.Account().IdValue())
+            return .Ok(self.Store().Folder(f.IdValue()))
+        }
+        const done = self.Ensure() else fault { return .Err(fault) }
+        discard done
+        self.OpLock()
+        var r = NewRemoteFolder()
+        var left Option<values.Fault> = .None
+        while true {
+            const got = self.Backend().CreateFolder(name, parent) else fault {
+                left = .Some(fault)
+                break
+            }
+            r = got.Clone()
+            break
+        }
+        self.OpUnlock()
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        const made = self.Store().UpsertFolder(self.Account().IdValue(), r.Path(), r.Name(), "", r.Delimiter(), r.Parent(), false)
+        self.Store().EmitFoldersChanged(self.Account().IdValue())
+        return .Ok(made)
+    }
+
+    fn RenameFolder(self, f Folder, name String) Result<bool, values.Fault> {
+        if f.Local() {
+            const path = f.Parent() + "/" + name if f.Parent() != "" else strings.Copy(name)
+            self.Store().RenameFolder(f.IdValue(), path, name, f.Parent())
+            self.Store().EmitFoldersChanged(self.Account().IdValue())
+            return .Ok(true)
+        }
+        const done = self.Ensure() else fault { return .Err(fault) }
+        discard done
+        self.OpLock()
+        var left Option<values.Fault> = .None
+        while true {
+            const done2 = self.Backend().RenameFolder(f, name) else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done2
+            break
+        }
+        self.OpUnlock()
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        self.SyncAll()
+        .Ok(true)
+    }
+
+    fn DeleteFolder(self, f Folder) Result<bool, values.Fault> {
+        if !f.Local() {
+            const done = self.Ensure() else fault { return .Err(fault) }
+            discard done
+            self.OpLock()
+            var left Option<values.Fault> = .None
+            while true {
+                const done2 = self.Backend().DeleteFolder(f) else fault {
+                    left = .Some(fault)
+                    break
+                }
+                discard done2
+                break
+            }
+            self.OpUnlock()
+            match left {
+                Some(raised): {
+                    return .Err(raised)
+                }
+                None: {}
+            }
+        }
+        self.Store().RemoveFolder(f.IdValue())
+        self.Store().EmitFoldersChanged(self.Account().IdValue())
+        self.EmitDataChanged()
+        .Ok(true)
+    }
+
+    fn RunOp(self, kind String, folder String, ids String, arg String) void {
+        if !self.Online() || self.WorkOffline() {
+            self.Store().AddOp(self.Account().IdValue(), kind, folder, ids, arg)
+            return
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = self.ApplyOp(kind, folder, ids, arg) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(e): {
+                self.Store().AddOp(self.Account().IdValue(), kind, folder, ids, arg)
+                if !e.Matches("Singularity.Apps.Lettere.MailError") {
+                    self.SetError(e)
+                }
+            }
+            None: {}
+        }
+    }
+
+    fn ApplyOp(self, kind String, folder String, ids String, arg String) Result<bool, values.Fault> {
+        self.OpLock()
+        var left Option<values.Fault> = .None
+        while true {
+            const done = self.ApplyOpUnlocked(kind, folder, ids, arg) else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        self.OpUnlock()
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+
+    fn ApplyOpUnlocked(self, kind String, folder String, ids String, arg String) Result<bool, values.Fault> {
+        var f = self.Store().FolderByPath(self.Account().IdValue(), folder)
+        if f.IsNull() {
+            f = NewFolder()
+            f.SetAccount(self.Account().IdValue())
+            f.SetPath(strings.Copy(folder))
+        }
+        if kind == "flag" {
+            if strings.StartsWith(arg, "+") || strings.StartsWith(arg, "-") {
+                const p = cells.Split(arg, " ", 2)
+                const done = self.Backend().SetFlags(f, ids, AccountSyncLegacyFlag(p.At(1)), strings.StartsWith(p.At(0), "+")) else fault { return .Err(fault) }
+                discard done
+            } else {
+                const p = cells.Split(arg, ":", 0)
+                const done = self.Backend().SetFlags(f, ids, numeric.ParseInt(p.At(0)), p.Size() > 1 && p.At(1) == "1") else fault { return .Err(fault) }
+                discard done
+            }
+        }
+        if kind == "kw" {
+            const halves = cells.Split(arg, cells.CharText(30), 0)
+            var add = cells.Texts()
+            var rem = cells.Texts()
+            for s in cells.Split(halves.At(0), cells.CharText(31), 0).Items() {
+                if s != "" {
+                    add.Add(strings.Copy(s))
+                }
+            }
+            if halves.Size() > 1 {
+                for s2 in cells.Split(halves.At(1), cells.CharText(31), 0).Items() {
+                    if s2 != "" {
+                        rem.Add(strings.Copy(s2))
+                    }
+                }
+            }
+            const done = self.Backend().SetKeywords(f, ids, add, rem) else fault { return .Err(fault) }
+            discard done
+        }
+        if kind == "move" {
+            var dest = self.Store().FolderByPath(self.Account().IdValue(), arg)
+            if dest.IsNull() {
+                dest = NewFolder()
+                dest.SetAccount(self.Account().IdValue())
+                dest.SetPath(strings.Copy(arg))
+            }
+            const done = self.Backend().Move(f, ids, dest) else fault { return .Err(fault) }
+            discard done
+        }
+        if kind == "copy" {
+            var dest = self.Store().FolderByPath(self.Account().IdValue(), arg)
+            if dest.IsNull() {
+                dest = NewFolder()
+                dest.SetAccount(self.Account().IdValue())
+                dest.SetPath(strings.Copy(arg))
+            }
+            const done = self.Backend().Copy(f, ids, dest) else fault { return .Err(fault) }
+            discard done
+        }
+        if kind == "expunge" {
+            const done = self.Backend().Expunge(f, ids) else fault { return .Err(fault) }
+            discard done
+        }
+        .Ok(true)
+    }
+
+    fn ReplayOps(self) Result<bool, values.Fault> {
+        for op in self.Store().Ops(self.Account().IdValue()).Items() {
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = self.ApplyOp(op.Kind(), op.Folder(), op.Uids(), op.Arg()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                break
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("Singularity.Apps.Lettere.MailError") {
+                        const e = raised.Clone()
+                        values.Warn("lettere: dropped " + op.Kind() + " on " + op.Folder() + ": " + e.Message)
+                    } else {
+                        return .Err(raised.Clone())
+                    }
+                }
+                None: {}
+            }
+            self.Store().RemoveOp(op.IdValue())
+        }
+        .Ok(true)
+    }
+
+    fn Append(self, f Folder, flags String, raw values.Octets) Result<String, values.Fault> {
+        if f.Local() {
+            var flagBits = 0
+            for fl in cells.Split(flags, " ", 0).Items() {
+                flagBits = flagBits | AccountSyncLegacyFlag(fl)
+            }
+            const id = self.Store().InsertMessage(f, self.Store().MaxUid(f.IdValue()) + 1, flagBits, i64.From(raw.Size()), raw, platform.DateTimeNowUtc().ToUnix(), "", "", "")
+            self.Store().SetBody(id, raw)
+            self.Store().RethreadAsync(self.Account().IdValue())
+            self.EmitDataChanged()
+            const m = self.Store().Message(id)
+            return .Ok(m.Ident() if !m.IsNull() else "")
+        }
+        const done = self.Ensure() else fault { return .Err(fault) }
+        discard done
+        self.OpLock()
+        var left Option<values.Fault> = .None
+        while true {
+            const got = self.Backend().Append(f, flags, raw) else fault {
+                left = .Some(fault)
+                break
+            }
+            const result = strings.Copy(got)
+            self.OpUnlock()
+            return .Ok(result)
+        }
+        self.OpUnlock()
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn RefreshFolder(self, f Folder) void {
+        if !self.Online() || f.Local() return
+        var failure Option<values.Fault> = .None
+        while true {
+            const fresh = cells.Handles<MessageInfo>()
+            const done = self.SyncFolderLocked(f, false, 20, fresh) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            self.Store().RethreadAsync(self.Account().IdValue())
+            break
+        }
+        match failure {
+            Some(e): {
+                self.SetError(e)
+            }
+            None: {}
+        }
+        self.EmitDataChanged()
+    }
+
+    fn SearchServer(self, f Folder, query SearchQuery) Result<cells.List<i64>, values.Fault> {
+        const ids = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+        if f.Local() return .Ok(ids)
+        const done = self.Ensure() else fault { return .Err(fault) }
+        discard done
+        var found = cells.Texts()
+        self.OpLock()
+        var left Option<values.Fault> = .None
+        while true {
+            const got = self.Backend().Search(f, query) else fault {
+                left = .Some(fault)
+                break
+            }
+            found = got.Clone()
+            break
+        }
+        self.OpUnlock()
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        for r in found.Items() {
+            const id = self.Store().IdForRid(f.IdValue(), r)
+            if id != 0 {
+                ids.Add(id)
+            }
+        }
+        return .Ok(ids)
+    }
+
+    fn Quota(self) Result<Quota, values.Fault> {
+        const done = self.Ensure() else fault { return .Err(fault) }
+        discard done
+        self.OpLock()
+        var left Option<values.Fault> = .None
+        while true {
+            const got = self.Backend().Quota() else fault {
+                left = .Some(fault)
+                break
+            }
+            const result = got.Clone()
+            self.OpUnlock()
+            return .Ok(result)
+        }
+        self.OpUnlock()
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn StartWatch(self) void {
+        if self.IdleRunning() || self.Stopped() || self.WorkOffline() return
+        self.SetIdleRunning(true)
+        const owner = self.Clone()
+        fibers.Start(fn() void capture($owner) {
+            owner.WatchLoop()
+        })
+    }
+
+    fn WatchLoop(self) void {
+        while !self.Stopped() && !self.WorkOffline() {
+            var failure Option<values.Fault> = .None
+            while true {
+                self.SetIdleStop(streams.NewCancellable())
+                const stop = self.IdleStop()
+                const limit = values.UintOfI32(25 * 60) if self.Backend().CanPush() else values.UintOfI32(self.PollSeconds())
+                const stop2 = stop.Clone()
+                const timer = sit.AddTimeoutSeconds(0, limit, fn() bool capture($stop2) {
+                    stop2.Cancel()
+                    return false
+                })
+                var changed = false
+                if self.Backend().CanPush() {
+                    const got = self.Backend().WaitChanges(stop) else fault {
+                        failure = .Some(fault)
+                        break
+                    }
+                    changed = got
+                } else {
+                    const waiting = fibers.Current()
+                    const resume = NewSourceFunc(fn() bool capture($waiting) {
+                        waiting.Resume()
+                        false
+                    })
+                    const resume2 = resume.Clone()
+                    const h = stop.OnCancelled(fn() void capture($resume2) {
+                        const resume3 = resume2.Clone()
+                        discard sit.AddIdle(200, fn() bool capture($resume3) { resume3.Call() })
+                    })
+                    if !stop.IsCancelled() {
+                        fibers.Pause()
+                    }
+                    stop.Disconnect(h)
+                    changed = !self.Stopped() && !self.WorkOffline()
+                }
+                if !stop.IsCancelled() {
+                    discard sit.RemoveSource(timer)
+                }
+                if changed {
+                    self.SyncInbox()
+                }
+                break
+            }
+            match failure {
+                Some(e): {
+                    const imap = self.Backend().AsImapBackend()
+                    if !imap.IsNull() {
+                        imap.DropIdle()
+                    }
+                    if self.Stopped() || self.WorkOffline() break
+                    const waiting = fibers.Current()
+                    const resume = NewSourceFunc(fn() bool capture($waiting) {
+                        waiting.Resume()
+                        false
+                    })
+                    const resume2 = resume.Clone()
+                    discard sit.AddTimeoutSeconds(0, 30, fn() bool capture($resume2) {
+                        discard resume2.Call()
+                        return false
+                    })
+                    fibers.Pause()
+                }
+                None: {}
+            }
+        }
+        self.SetIdleRunning(false)
+    }
+
+    fn Send(self, item OutboxItem) Result<bool, values.Fault> {
+        if self.WorkOffline() {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.OFFLINE", i18n.TrIn("singularity-lettere", "Lettere is working offline")))
+        }
+        const rcpts = cells.Texts()
+        for r in cells.Split(item.Recipients(), ",", 0).Items() {
+            if cells.Strip(r) != "" {
+                rcpts.Add(cells.Strip(r))
+            }
+        }
+        if self.Backend().SendsMail() {
+            const done = self.Ensure() else fault { return .Err(fault) }
+            discard done
+            self.OpLock()
+            var left Option<values.Fault> = .None
+            while true {
+                const done2 = self.Backend().Send(AccountSyncStripBcc(item.Raw()), item.Sender(), rcpts) else fault {
+                    left = .Some(fault)
+                    break
+                }
+                discard done2
+                break
+            }
+            self.OpUnlock()
+            match left {
+                Some(raised): {
+                    return .Err(raised)
+                }
+                None: {}
+            }
+        } else {
+            const smtp = NewSmtpClient()
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = smtp.Open(self.Account().SmtpHost(), self.Account().SmtpPort(), self.Account().SmtpSecurity(), self.Account().TrustedSmtp()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                break
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("Singularity.Apps.Lettere.MailError") {
+                        const e = raised.Clone()
+                        self.SetTrust(smtp.TlsFailure())
+                        self.SetTrustKind("smtp")
+                        return .Err(e.Clone())
+                    } else {
+                        return .Err(raised.Clone())
+                    }
+                }
+                None: {}
+            }
+            const user = self.Account().SmtpUser() if self.Account().SmtpUser() != "" else (self.Account().ImapUser() if self.Account().ImapUser() != "" else self.Account().Email())
+            const done = self.SignInSmtp(smtp, user) else fault { return .Err(fault) }
+            discard done
+            const done2 = smtp.Send(item.Sender(), rcpts, AccountSyncStripBcc(item.Raw())) else fault { return .Err(fault) }
+            discard done2
+            smtp.Quit()
+        }
+        if self.Backend().SavesSent() || strings.EndsWith(values.Down(self.Account().ImapHost()), "gmail.com") return .Ok(true)
+        var failure Option<values.Fault> = .None
+        while true {
+            const sent = self.EnsureFolder("sent", "Sent")
+            if !sent.IsNull() {
+                const got = self.Append(sent, "\\Seen", AccountSyncStripBcc(item.Raw())) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                self.RefreshFolder(sent)
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("lettere: could not save a copy in Sent: " + e.Message)
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+}
+
+fn NoAccountSync() AccountSync { AccountSync { cell = cells.NullCell<accountSyncData>() } }
+
+fn accountSyncFields() accountSyncData {
+
+    accountSyncData {
+        backend = NoMailBackend()
+        store = NoStore()
+        idleStop = streams.NoCancellable()
+        idleRunning = false
+        stopped = false
+        pendingSync = false
+        retryId = 0
+        retryStep = 0
+        password = .None
+        firstSyncDone = false
+        locked = false
+        lockWaiters = cells.Handles<LockWaiter>()
+        account = NoAccount()
+        stateValue = SyncState.Idle
+        errorText = ""
+        trust = NoCertificateTrust()
+        trustKind = "imap"
+        busy = false
+        workOffline = false
+        maxBodySize = i64.From(2 * 1024 * 1024)
+        pollSeconds = 60
+        newMailEvent = cells.NewSignal<cells.List<MessageInfo>>()
+        arrivedEvent = cells.NewSignal<cells.List<MessageInfo>>()
+        dataChangedEvent = cells.NewSignal<bool>()
+        foldersRemappedEvent = cells.NewSignal<cells.Map<String, String>>()
+    }
+}
+
+fn freshAccountSync() AccountSync {
+
+    AccountSync { cell = cells.NewCell(accountSyncFields()) }
+}
+
+fn NewAccountSync(account Account, store Store) AccountSync {
+    const made = freshAccountSync()
+    made.SetAccount(account.Clone())
+    made.SetStore(store.Clone())
+    made.SetBackend(made.CreateBackend())
+    made
+}
+
+fn AccountSyncRoleFor(info MailboxInfo) String {
+    if values.Up(info.Name()) == "INBOX" return "inbox"
+    if info.Has("\\Sent") return "sent"
+    if info.Has("\\Drafts") return "drafts"
+    if info.Has("\\Trash") return "trash"
+    if info.Has("\\Junk") return "junk"
+    if info.Has("\\Archive") || info.Has("\\All") return "archive"
+    var leaf = info.Name()
+    if info.Delimiter() != "" && strings.Contains(leaf, info.Delimiter()) {
+        leaf = cells.Substring(leaf, values.LastIndexOf(leaf, info.Delimiter(), 0) + cells.Length(info.Delimiter()), -1)
+    }
+    return AccountSyncRoleForName(leaf)
+}
+
+fn AccountSyncRoleForName(leaf String) String {
+    const subject = values.Down(leaf)
+    if subject == "inbox" return "inbox"
+    if subject == "sent" || subject == "sent items" || subject == "sent messages" || subject == "sent mail" || subject == "inviata" || subject == "posta inviata" {
+        return "sent"
+    }
+    if subject == "drafts" || subject == "draft" || subject == "bozze" return "drafts"
+    if subject == "trash" || subject == "deleted items" || subject == "deleted messages" || subject == "bin" || subject == "cestino" || subject == "posta eliminata" {
+        return "trash"
+    }
+    if subject == "junk" || subject == "spam" || subject == "junk e-mail" || subject == "junk email" || subject == "posta indesiderata" {
+        return "junk"
+    }
+    if subject == "archive" || subject == "archives" || subject == "archivio" return "archive"
+    if subject == "snoozed" || subject == "posticipati" return "snoozed"
+    return ""
+}
+
+fn AccountSyncIdSet(list cells.List<MessageInfo>) String {
+    const parts = cells.Texts()
+    for m in list.Items() {
+        parts.Add(m.Ident())
+    }
+    return cells.Join(",", parts.Copy())
+}
+
+fn AccountSyncLegacyFlag(name String) i32 {
+    const l = cells.Texts()
+    l.Add(strings.Copy(name))
+    return StoreFlagsFrom(l)
+}
+
+fn AccountSyncStripBcc(raw values.Octets) values.Octets {
+    const s = BytesToString(raw)
+    const end = cells.IndexOf(s, "\r\n\r\n", 0)
+    if end < 0 return raw.Copy()
+    const head = cells.Substring(s, 0, end + 2)
+    if !strings.Contains(values.Down(head), "\nbcc:") && !strings.StartsWith(values.Down(head), "bcc:") return raw.Copy()
+    const sb = cells.NewWriter()
+    var skipping = false
+    for line in cells.Split(head, "\r\n", 0).Items() {
+        if line == "" continue
+        if cells.ByteAt(line, 0) == 32 || cells.ByteAt(line, 0) == 9 {
+            if !skipping {
+                sb.Append(line + "\r\n")
+            }
+            continue
+        }
+        skipping = strings.StartsWith(values.Down(line), "bcc:")
+        if !skipping {
+            sb.Append(line + "\r\n")
+        }
+    }
+    const b = values.NewOctets(0)
+    b.AddAll(values.OctetsOfText(sb.Text()))
+    b.AddAll(raw.Slice(end + 2, raw.Size()))
+    return b.Clone()
+}

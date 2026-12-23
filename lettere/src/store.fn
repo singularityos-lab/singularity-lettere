@@ -1,0 +1,2399 @@
+package lettere
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.collections as col
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.sqlite
+import sinty.values
+import sit.gio as gio
+import std.format
+import std.text as strings
+
+enum SortKey {
+    Date
+    Sender
+    Subject
+    Size
+    Flagged
+    Unread
+}
+
+methods SortKey {
+    fn Value(self) i32 {
+        match self {
+            Date: 0
+            Sender: 1
+            Subject: 2
+            Size: 3
+            Flagged: 4
+            Unread: 5
+        }
+    }
+
+    fn ToId(self) String {
+        match self {
+            Sender: {
+                return "sender"
+            }
+            Subject: {
+                return "subject"
+            }
+            Size: {
+                return "size"
+            }
+            Flagged: {
+                return "flagged"
+            }
+            Unread: {
+                return "unread"
+            }
+            _: {
+                return "date"
+            }
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn SortKeyOf(value i32) SortKey {
+    if value == 1 return SortKey.Sender
+    if value == 2 return SortKey.Subject
+    if value == 3 return SortKey.Size
+    if value == 4 return SortKey.Flagged
+    if value == 5 return SortKey.Unread
+    SortKey.Date
+}
+
+fn SortKeyFromId(id String) SortKey {
+    if id == "sender" return SortKey.Sender
+    if id == "subject" return SortKey.Subject
+    if id == "size" return SortKey.Size
+    if id == "flagged" return SortKey.Flagged
+    if id == "unread" return SortKey.Unread
+    return SortKey.Date
+}
+
+enum ListFilter {
+    All
+    Unread
+    Flagged
+    Attachments
+    Mentions
+    Focused
+    Other
+}
+
+methods ListFilter {
+    fn Value(self) i32 {
+        match self {
+            All: 0
+            Unread: 1
+            Flagged: 2
+            Attachments: 3
+            Mentions: 4
+            Focused: 5
+            Other: 6
+        }
+    }
+
+    fn ToId(self) String {
+        match self {
+            Unread: {
+                return "unread"
+            }
+            Flagged: {
+                return "flagged"
+            }
+            Attachments: {
+                return "attachments"
+            }
+            Mentions: {
+                return "mentions"
+            }
+            Focused: {
+                return "focused"
+            }
+            Other: {
+                return "other"
+            }
+            _: {
+                return "all"
+            }
+        }
+    }
+}
+
+/// Returns the value with a number, or the first one.
+fn ListFilterOf(value i32) ListFilter {
+    if value == 1 return ListFilter.Unread
+    if value == 2 return ListFilter.Flagged
+    if value == 3 return ListFilter.Attachments
+    if value == 4 return ListFilter.Mentions
+    if value == 5 return ListFilter.Focused
+    if value == 6 return ListFilter.Other
+    ListFilter.All
+}
+
+fn ListFilterFromId(id String) ListFilter {
+    if id == "unread" return ListFilter.Unread
+    if id == "flagged" return ListFilter.Flagged
+    if id == "attachments" return ListFilter.Attachments
+    if id == "mentions" return ListFilter.Mentions
+    if id == "focused" return ListFilter.Focused
+    if id == "other" return ListFilter.Other
+    return ListFilter.All
+}
+
+struct listOptionsData {
+    sort SortKey
+    ascending bool
+    filter ListFilter
+    mention String
+    limit i32
+}
+
+struct ListOptions implements cells.Handle<ListOptions> {
+    cell cells.Cell<listOptionsData>
+
+    fn Clone(self) ListOptions { ListOptions { cell = self.cell.Clone() } }
+
+    fn Same(self, other ListOptions) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Sort(self) SortKey { cells.Read(self.cell, fn(data listOptionsData) SortKey { data.sort }) }
+
+    fn SetSort(self, value SortKey) void { self.cell.Edit(fn(&data listOptionsData) void capture(value) { data.sort = value }) }
+
+    fn Ascending(self) bool { cells.Read(self.cell, fn(data listOptionsData) bool { data.ascending }) }
+
+    fn SetAscending(self, value bool) void { self.cell.Edit(fn(&data listOptionsData) void capture(value) { data.ascending = value }) }
+
+    fn Filter(self) ListFilter { cells.Read(self.cell, fn(data listOptionsData) ListFilter { data.filter }) }
+
+    fn SetFilter(self, value ListFilter) void { self.cell.Edit(fn(&data listOptionsData) void capture(value) { data.filter = value }) }
+
+    fn Mention(self) String { cells.Read(self.cell, fn(data listOptionsData) String { strings.Copy(data.mention) }) }
+
+    fn SetMention(self, value String) void { self.cell.Edit(fn(&data listOptionsData) void capture(value) { data.mention = strings.Copy(value) }) }
+
+    fn Limit(self) i32 { cells.Read(self.cell, fn(data listOptionsData) i32 { data.limit }) }
+
+    fn SetLimit(self, value i32) void { self.cell.Edit(fn(&data listOptionsData) void capture(value) { data.limit = value }) }
+}
+
+fn NoListOptions() ListOptions { ListOptions { cell = cells.NullCell<listOptionsData>() } }
+
+fn listOptionsFields() listOptionsData {
+
+    listOptionsData {
+        sort = SortKey.Date
+        ascending = false
+        filter = ListFilter.All
+        mention = ""
+        limit = 3000
+    }
+}
+
+fn freshListOptions() ListOptions {
+
+    ListOptions { cell = cells.NewCell(listOptionsFields()) }
+}
+
+fn NewListOptions() ListOptions {
+    const made = freshListOptions()
+    made
+}
+
+struct folderData {
+    id i64
+    account String
+    path String
+    name String
+    role String
+    delimiter String
+    uidvalidity i64
+    uidnext i64
+    modseq i64
+    unread i32
+    total i32
+    syncState String
+    parent String
+    favorite bool
+    local bool
+    shared bool
+}
+
+struct Folder implements cells.Handle<Folder> {
+    cell cells.Cell<folderData>
+
+    fn Clone(self) Folder { Folder { cell = self.cell.Clone() } }
+
+    fn Same(self, other Folder) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) i64 { cells.Read(self.cell, fn(data folderData) i64 { data.id }) }
+
+    fn SetIdValue(self, value i64) void { self.cell.Edit(fn(&data folderData) void capture(value) { data.id = value }) }
+
+    fn Account(self) String { cells.Read(self.cell, fn(data folderData) String { strings.Copy(data.account) }) }
+
+    fn SetAccount(self, value String) void { self.cell.Edit(fn(&data folderData) void capture(value) { data.account = strings.Copy(value) }) }
+
+    fn Path(self) String { cells.Read(self.cell, fn(data folderData) String { strings.Copy(data.path) }) }
+
+    fn SetPath(self, value String) void { self.cell.Edit(fn(&data folderData) void capture(value) { data.path = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data folderData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data folderData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Role(self) String { cells.Read(self.cell, fn(data folderData) String { strings.Copy(data.role) }) }
+
+    fn SetRole(self, value String) void { self.cell.Edit(fn(&data folderData) void capture(value) { data.role = strings.Copy(value) }) }
+
+    fn Delimiter(self) String { cells.Read(self.cell, fn(data folderData) String { strings.Copy(data.delimiter) }) }
+
+    fn SetDelimiter(self, value String) void { self.cell.Edit(fn(&data folderData) void capture(value) { data.delimiter = strings.Copy(value) }) }
+
+    fn Uidvalidity(self) i64 { cells.Read(self.cell, fn(data folderData) i64 { data.uidvalidity }) }
+
+    fn SetUidvalidity(self, value i64) void { self.cell.Edit(fn(&data folderData) void capture(value) { data.uidvalidity = value }) }
+
+    fn Uidnext(self) i64 { cells.Read(self.cell, fn(data folderData) i64 { data.uidnext }) }
+
+    fn SetUidnext(self, value i64) void { self.cell.Edit(fn(&data folderData) void capture(value) { data.uidnext = value }) }
+
+    fn Modseq(self) i64 { cells.Read(self.cell, fn(data folderData) i64 { data.modseq }) }
+
+    fn SetModseq(self, value i64) void { self.cell.Edit(fn(&data folderData) void capture(value) { data.modseq = value }) }
+
+    fn Unread(self) i32 { cells.Read(self.cell, fn(data folderData) i32 { data.unread }) }
+
+    fn SetUnread(self, value i32) void { self.cell.Edit(fn(&data folderData) void capture(value) { data.unread = value }) }
+
+    fn Total(self) i32 { cells.Read(self.cell, fn(data folderData) i32 { data.total }) }
+
+    fn SetTotal(self, value i32) void { self.cell.Edit(fn(&data folderData) void capture(value) { data.total = value }) }
+
+    fn SyncState(self) String { cells.Read(self.cell, fn(data folderData) String { strings.Copy(data.syncState) }) }
+
+    fn SetSyncState(self, value String) void { self.cell.Edit(fn(&data folderData) void capture(value) { data.syncState = strings.Copy(value) }) }
+
+    fn Parent(self) String { cells.Read(self.cell, fn(data folderData) String { strings.Copy(data.parent) }) }
+
+    fn SetParent(self, value String) void { self.cell.Edit(fn(&data folderData) void capture(value) { data.parent = strings.Copy(value) }) }
+
+    fn Favorite(self) bool { cells.Read(self.cell, fn(data folderData) bool { data.favorite }) }
+
+    fn SetFavorite(self, value bool) void { self.cell.Edit(fn(&data folderData) void capture(value) { data.favorite = value }) }
+
+    fn Local(self) bool { cells.Read(self.cell, fn(data folderData) bool { data.local }) }
+
+    fn SetLocal(self, value bool) void { self.cell.Edit(fn(&data folderData) void capture(value) { data.local = value }) }
+
+    fn Shared(self) bool { cells.Read(self.cell, fn(data folderData) bool { data.shared }) }
+
+    fn SetShared(self, value bool) void { self.cell.Edit(fn(&data folderData) void capture(value) { data.shared = value }) }
+
+    fn SortKey(self) i32 {
+        const subject = self.Role()
+        if subject == "inbox" return 0
+        if subject == "drafts" return 1
+        if subject == "sent" return 2
+        if subject == "scheduled" return 3
+        if subject == "snoozed" return 4
+        if subject == "archive" return 5
+        if subject == "junk" return 6
+        if subject == "trash" return 7
+        return 10
+    }
+
+    fn IconName(self) String {
+        const subject = self.Role()
+        if subject == "inbox" return "mail-inbox-symbolic"
+        if subject == "drafts" return "document-edit-symbolic"
+        if subject == "sent" return "mail-send-symbolic"
+        if subject == "archive" return "mail-archive-symbolic"
+        if subject == "junk" return "mail-mark-junk-symbolic"
+        if subject == "trash" return "user-trash-symbolic"
+        if subject == "snoozed" return "alarm-symbolic"
+        if subject == "scheduled" return "document-open-recent-symbolic"
+        return "folder-publicshare-symbolic" if self.Shared() else "folder-symbolic"
+    }
+
+    fn DisplayName(self) String {
+        const subject = self.Role()
+        if subject == "inbox" return i18n.TrIn("singularity-lettere", "Inbox")
+        if subject == "drafts" return i18n.TrIn("singularity-lettere", "Drafts")
+        if subject == "sent" return i18n.TrIn("singularity-lettere", "Sent")
+        if subject == "archive" return i18n.TrIn("singularity-lettere", "Archive")
+        if subject == "junk" return i18n.TrIn("singularity-lettere", "Junk")
+        if subject == "trash" return i18n.TrIn("singularity-lettere", "Trash")
+        if subject == "snoozed" return i18n.TrIn("singularity-lettere", "Snoozed")
+        if subject == "scheduled" return i18n.TrIn("singularity-lettere", "Scheduled")
+        return self.Name()
+    }
+
+    fn Depth(self) i32 {
+        if self.Delimiter() == "" || self.Role() == "inbox" return 0
+        var d = 0
+        var pos = 0
+        while true {
+            pos = cells.IndexOf(self.Path(), self.Delimiter(), pos)
+            if !(pos >= 0) break
+            d += 1
+            pos += cells.Length(self.Delimiter())
+        }
+        if strings.StartsWith(self.Path(), "INBOX" + self.Delimiter()) && d > 0 {
+            d -= 1
+        }
+        return d
+    }
+}
+
+fn NoFolder() Folder { Folder { cell = cells.NullCell<folderData>() } }
+
+fn folderFields() folderData {
+
+    folderData {
+        id = 0
+        account = ""
+        path = ""
+        name = ""
+        role = ""
+        delimiter = "/"
+        uidvalidity = 0
+        uidnext = 0
+        modseq = 0
+        unread = 0
+        total = 0
+        syncState = ""
+        parent = ""
+        favorite = false
+        local = false
+        shared = false
+    }
+}
+
+fn freshFolder() Folder {
+
+    Folder { cell = cells.NewCell(folderFields()) }
+}
+
+fn NewFolder() Folder {
+    const made = freshFolder()
+    made
+}
+
+struct messageInfoData {
+    id i64
+    folder i64
+    account String
+    uid i64
+    rid String
+    messageId String
+    inReplyTo String
+    references String
+    thread String
+    conv String
+    subject String
+    senderName String
+    senderEmail String
+    toList String
+    ccList String
+    date i64
+    flags i32
+    size i64
+    hasAttachment bool
+    preview String
+    hasBody bool
+    keywords String
+    importance i32
+    focus i32
+    due i64
+    listUnsubscribe String
+    listId String
+    receiptTo String
+    threadCount i32
+    threadUnread bool
+    threadFlagged bool
+    participants String
+}
+
+struct MessageInfo implements cells.Handle<MessageInfo> {
+    cell cells.Cell<messageInfoData>
+
+    fn Clone(self) MessageInfo { MessageInfo { cell = self.cell.Clone() } }
+
+    fn Same(self, other MessageInfo) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) i64 { cells.Read(self.cell, fn(data messageInfoData) i64 { data.id }) }
+
+    fn SetIdValue(self, value i64) void { self.cell.Edit(fn(&data messageInfoData) void capture(value) { data.id = value }) }
+
+    fn Folder(self) i64 { cells.Read(self.cell, fn(data messageInfoData) i64 { data.folder }) }
+
+    fn SetFolder(self, value i64) void { self.cell.Edit(fn(&data messageInfoData) void capture(value) { data.folder = value }) }
+
+    fn Account(self) String { cells.Read(self.cell, fn(data messageInfoData) String { strings.Copy(data.account) }) }
+
+    fn SetAccount(self, value String) void { self.cell.Edit(fn(&data messageInfoData) void capture(value) { data.account = strings.Copy(value) }) }
+
+    fn Uid(self) i64 { cells.Read(self.cell, fn(data messageInfoData) i64 { data.uid }) }
+
+    fn SetUid(self, value i64) void { self.cell.Edit(fn(&data messageInfoData) void capture(value) { data.uid = value }) }
+
+    fn Rid(self) String { cells.Read(self.cell, fn(data messageInfoData) String { strings.Copy(data.rid) }) }
+
+    fn SetRid(self, value String) void { self.cell.Edit(fn(&data messageInfoData) void capture(value) { data.rid = strings.Copy(value) }) }
+
+    fn MessageId(self) String { cells.Read(self.cell, fn(data messageInfoData) String { strings.Copy(data.messageId) }) }
+
+    fn SetMessageId(self, value String) void { self.cell.Edit(fn(&data messageInfoData) void capture(value) { data.messageId = strings.Copy(value) }) }
+
+    fn InReplyTo(self) String { cells.Read(self.cell, fn(data messageInfoData) String { strings.Copy(data.inReplyTo) }) }
+
+    fn SetInReplyTo(self, value String) void { self.cell.Edit(fn(&data messageInfoData) void capture(value) { data.inReplyTo = strings.Copy(value) }) }
+
+    fn References(self) String { cells.Read(self.cell, fn(data messageInfoData) String { strings.Copy(data.references) }) }
+
+    fn SetReferences(self, value String) void { self.cell.Edit(fn(&data messageInfoData) void capture(value) { data.references = strings.Copy(value) }) }
+
+    fn Thread(self) String { cells.Read(self.cell, fn(data messageInfoData) String { strings.Copy(data.thread) }) }
+
+    fn SetThread(self, value String) void { self.cell.Edit(fn(&data messageInfoData) void capture(value) { data.thread = strings.Copy(value) }) }
+
+    fn Conv(self) String { cells.Read(self.cell, fn(data messageInfoData) String { strings.Copy(data.conv) }) }
+
+    fn SetConv(self, value String) void { self.cell.Edit(fn(&data messageInfoData) void capture(value) { data.conv = strings.Copy(value) }) }
+
+    fn Subject(self) String { cells.Read(self.cell, fn(data messageInfoData) String { strings.Copy(data.subject) }) }
+
+    fn SetSubject(self, value String) void { self.cell.Edit(fn(&data messageInfoData) void capture(value) { data.subject = strings.Copy(value) }) }
+
+    fn SenderName(self) String { cells.Read(self.cell, fn(data messageInfoData) String { strings.Copy(data.senderName) }) }
+
+    fn SetSenderName(self, value String) void { self.cell.Edit(fn(&data messageInfoData) void capture(value) { data.senderName = strings.Copy(value) }) }
+
+    fn SenderEmail(self) String { cells.Read(self.cell, fn(data messageInfoData) String { strings.Copy(data.senderEmail) }) }
+
+    fn SetSenderEmail(self, value String) void { self.cell.Edit(fn(&data messageInfoData) void capture(value) { data.senderEmail = strings.Copy(value) }) }
+
+    fn ToList(self) String { cells.Read(self.cell, fn(data messageInfoData) String { strings.Copy(data.toList) }) }
+
+    fn SetToList(self, value String) void { self.cell.Edit(fn(&data messageInfoData) void capture(value) { data.toList = strings.Copy(value) }) }
+
+    fn CcList(self) String { cells.Read(self.cell, fn(data messageInfoData) String { strings.Copy(data.ccList) }) }
+
+    fn SetCcList(self, value String) void { self.cell.Edit(fn(&data messageInfoData) void capture(value) { data.ccList = strings.Copy(value) }) }
+
+    fn Date(self) i64 { cells.Read(self.cell, fn(data messageInfoData) i64 { data.date }) }
+
+    fn SetDate(self, value i64) void { self.cell.Edit(fn(&data messageInfoData) void capture(value) { data.date = value }) }
+
+    fn Flags(self) i32 { cells.Read(self.cell, fn(data messageInfoData) i32 { data.flags }) }
+
+    fn SetFlags(self, value i32) void { self.cell.Edit(fn(&data messageInfoData) void capture(value) { data.flags = value }) }
+
+    fn Size(self) i64 { cells.Read(self.cell, fn(data messageInfoData) i64 { data.size }) }
+
+    fn SetSize(self, value i64) void { self.cell.Edit(fn(&data messageInfoData) void capture(value) { data.size = value }) }
+
+    fn HasAttachment(self) bool { cells.Read(self.cell, fn(data messageInfoData) bool { data.hasAttachment }) }
+
+    fn SetHasAttachment(self, value bool) void { self.cell.Edit(fn(&data messageInfoData) void capture(value) { data.hasAttachment = value }) }
+
+    fn Preview(self) String { cells.Read(self.cell, fn(data messageInfoData) String { strings.Copy(data.preview) }) }
+
+    fn SetPreview(self, value String) void { self.cell.Edit(fn(&data messageInfoData) void capture(value) { data.preview = strings.Copy(value) }) }
+
+    fn HasBody(self) bool { cells.Read(self.cell, fn(data messageInfoData) bool { data.hasBody }) }
+
+    fn SetHasBody(self, value bool) void { self.cell.Edit(fn(&data messageInfoData) void capture(value) { data.hasBody = value }) }
+
+    fn Keywords(self) String { cells.Read(self.cell, fn(data messageInfoData) String { strings.Copy(data.keywords) }) }
+
+    fn SetKeywords(self, value String) void { self.cell.Edit(fn(&data messageInfoData) void capture(value) { data.keywords = strings.Copy(value) }) }
+
+    fn Importance(self) i32 { cells.Read(self.cell, fn(data messageInfoData) i32 { data.importance }) }
+
+    fn SetImportance(self, value i32) void { self.cell.Edit(fn(&data messageInfoData) void capture(value) { data.importance = value }) }
+
+    fn Focus(self) i32 { cells.Read(self.cell, fn(data messageInfoData) i32 { data.focus }) }
+
+    fn SetFocus(self, value i32) void { self.cell.Edit(fn(&data messageInfoData) void capture(value) { data.focus = value }) }
+
+    fn Due(self) i64 { cells.Read(self.cell, fn(data messageInfoData) i64 { data.due }) }
+
+    fn SetDue(self, value i64) void { self.cell.Edit(fn(&data messageInfoData) void capture(value) { data.due = value }) }
+
+    fn ListUnsubscribe(self) String { cells.Read(self.cell, fn(data messageInfoData) String { strings.Copy(data.listUnsubscribe) }) }
+
+    fn SetListUnsubscribe(self, value String) void { self.cell.Edit(fn(&data messageInfoData) void capture(value) { data.listUnsubscribe = strings.Copy(value) }) }
+
+    fn ListId(self) String { cells.Read(self.cell, fn(data messageInfoData) String { strings.Copy(data.listId) }) }
+
+    fn SetListId(self, value String) void { self.cell.Edit(fn(&data messageInfoData) void capture(value) { data.listId = strings.Copy(value) }) }
+
+    fn ReceiptTo(self) String { cells.Read(self.cell, fn(data messageInfoData) String { strings.Copy(data.receiptTo) }) }
+
+    fn SetReceiptTo(self, value String) void { self.cell.Edit(fn(&data messageInfoData) void capture(value) { data.receiptTo = strings.Copy(value) }) }
+
+    fn ThreadCount(self) i32 { cells.Read(self.cell, fn(data messageInfoData) i32 { data.threadCount }) }
+
+    fn SetThreadCount(self, value i32) void { self.cell.Edit(fn(&data messageInfoData) void capture(value) { data.threadCount = value }) }
+
+    fn ThreadUnread(self) bool { cells.Read(self.cell, fn(data messageInfoData) bool { data.threadUnread }) }
+
+    fn SetThreadUnread(self, value bool) void { self.cell.Edit(fn(&data messageInfoData) void capture(value) { data.threadUnread = value }) }
+
+    fn ThreadFlagged(self) bool { cells.Read(self.cell, fn(data messageInfoData) bool { data.threadFlagged }) }
+
+    fn SetThreadFlagged(self, value bool) void { self.cell.Edit(fn(&data messageInfoData) void capture(value) { data.threadFlagged = value }) }
+
+    fn Participants(self) String { cells.Read(self.cell, fn(data messageInfoData) String { strings.Copy(data.participants) }) }
+
+    fn SetParticipants(self, value String) void { self.cell.Edit(fn(&data messageInfoData) void capture(value) { data.participants = strings.Copy(value) }) }
+
+    fn Unread(self) bool {
+        return (self.Flags() & 1) == 0
+    }
+
+    fn Flagged(self) bool {
+        return (self.Flags() & 2) != 0
+    }
+
+    fn Completed(self) bool {
+        return (self.Flags() & 64) != 0
+    }
+
+    fn Pinned(self) bool {
+        return (self.Flags() & 128) != 0
+    }
+
+    fn SenderDisplay(self) String {
+        return self.SenderName() if self.SenderName() != "" else self.SenderEmail()
+    }
+
+    fn Ident(self) String {
+        return self.Rid() if self.Rid() != "" else format.I64(self.Uid())
+    }
+
+    fn Categories(self) cells.List<String> {
+        var outv = cells.Texts()
+        for k in cells.Split(self.Keywords(), cells.CharText(31), 0).Items() {
+            if k != "" {
+                outv.Add(strings.Copy(k))
+            }
+        }
+        return outv.Copy()
+    }
+
+    fn HasCategory(self, name String) bool {
+        for k in self.Categories().Items() {
+            if values.Down(k) == values.Down(name) return true
+        }
+        return false
+    }
+}
+
+fn NoMessageInfo() MessageInfo { MessageInfo { cell = cells.NullCell<messageInfoData>() } }
+
+fn messageInfoFields() messageInfoData {
+
+    messageInfoData {
+        id = 0
+        folder = 0
+        account = ""
+        uid = 0
+        rid = ""
+        messageId = ""
+        inReplyTo = ""
+        references = ""
+        thread = ""
+        conv = ""
+        subject = ""
+        senderName = ""
+        senderEmail = ""
+        toList = ""
+        ccList = ""
+        date = 0
+        flags = 0
+        size = 0
+        hasAttachment = false
+        preview = ""
+        hasBody = false
+        keywords = ""
+        importance = 0
+        focus = -1
+        due = 0
+        listUnsubscribe = ""
+        listId = ""
+        receiptTo = ""
+        threadCount = 1
+        threadUnread = false
+        threadFlagged = false
+        participants = ""
+    }
+}
+
+fn freshMessageInfo() MessageInfo {
+
+    MessageInfo { cell = cells.NewCell(messageInfoFields()) }
+}
+
+fn NewMessageInfo() MessageInfo {
+    const made = freshMessageInfo()
+    made
+}
+
+struct outboxItemData {
+    id i64
+    account String
+    raw values.Octets
+    recipients String
+    sender String
+    sendAt i64
+    error String
+    subject String
+}
+
+struct OutboxItem implements cells.Handle<OutboxItem> {
+    cell cells.Cell<outboxItemData>
+
+    fn Clone(self) OutboxItem { OutboxItem { cell = self.cell.Clone() } }
+
+    fn Same(self, other OutboxItem) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) i64 { cells.Read(self.cell, fn(data outboxItemData) i64 { data.id }) }
+
+    fn SetIdValue(self, value i64) void { self.cell.Edit(fn(&data outboxItemData) void capture(value) { data.id = value }) }
+
+    fn Account(self) String { cells.Read(self.cell, fn(data outboxItemData) String { strings.Copy(data.account) }) }
+
+    fn SetAccount(self, value String) void { self.cell.Edit(fn(&data outboxItemData) void capture(value) { data.account = strings.Copy(value) }) }
+
+    fn Raw(self) values.Octets { cells.Read(self.cell, fn(data outboxItemData) values.Octets { data.raw.Clone() }) }
+
+    fn SetRaw(self, value values.Octets) void { self.cell.Edit(fn(&data outboxItemData) void capture(value) { data.raw = value.Clone() }) }
+
+    fn Recipients(self) String { cells.Read(self.cell, fn(data outboxItemData) String { strings.Copy(data.recipients) }) }
+
+    fn SetRecipients(self, value String) void { self.cell.Edit(fn(&data outboxItemData) void capture(value) { data.recipients = strings.Copy(value) }) }
+
+    fn Sender(self) String { cells.Read(self.cell, fn(data outboxItemData) String { strings.Copy(data.sender) }) }
+
+    fn SetSender(self, value String) void { self.cell.Edit(fn(&data outboxItemData) void capture(value) { data.sender = strings.Copy(value) }) }
+
+    fn SendAt(self) i64 { cells.Read(self.cell, fn(data outboxItemData) i64 { data.sendAt }) }
+
+    fn SetSendAt(self, value i64) void { self.cell.Edit(fn(&data outboxItemData) void capture(value) { data.sendAt = value }) }
+
+    fn Error(self) String { cells.Read(self.cell, fn(data outboxItemData) String { strings.Copy(data.error) }) }
+
+    fn SetError(self, value String) void { self.cell.Edit(fn(&data outboxItemData) void capture(value) { data.error = strings.Copy(value) }) }
+
+    fn Subject(self) String { cells.Read(self.cell, fn(data outboxItemData) String { strings.Copy(data.subject) }) }
+
+    fn SetSubject(self, value String) void { self.cell.Edit(fn(&data outboxItemData) void capture(value) { data.subject = strings.Copy(value) }) }
+}
+
+fn NoOutboxItem() OutboxItem { OutboxItem { cell = cells.NullCell<outboxItemData>() } }
+
+fn outboxItemFields() outboxItemData {
+
+    outboxItemData {
+        id = 0
+        account = ""
+        raw = values.NoOctets()
+        recipients = ""
+        sender = ""
+        sendAt = 0
+        error = ""
+        subject = ""
+    }
+}
+
+fn freshOutboxItem() OutboxItem {
+
+    OutboxItem { cell = cells.NewCell(outboxItemFields()) }
+}
+
+fn NewOutboxItem() OutboxItem {
+    const made = freshOutboxItem()
+    made
+}
+
+struct pendingOpData {
+    id i64
+    account String
+    kind String
+    folder String
+    uids String
+    arg String
+}
+
+struct PendingOp implements cells.Handle<PendingOp> {
+    cell cells.Cell<pendingOpData>
+
+    fn Clone(self) PendingOp { PendingOp { cell = self.cell.Clone() } }
+
+    fn Same(self, other PendingOp) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) i64 { cells.Read(self.cell, fn(data pendingOpData) i64 { data.id }) }
+
+    fn SetIdValue(self, value i64) void { self.cell.Edit(fn(&data pendingOpData) void capture(value) { data.id = value }) }
+
+    fn Account(self) String { cells.Read(self.cell, fn(data pendingOpData) String { strings.Copy(data.account) }) }
+
+    fn SetAccount(self, value String) void { self.cell.Edit(fn(&data pendingOpData) void capture(value) { data.account = strings.Copy(value) }) }
+
+    fn Kind(self) String { cells.Read(self.cell, fn(data pendingOpData) String { strings.Copy(data.kind) }) }
+
+    fn SetKind(self, value String) void { self.cell.Edit(fn(&data pendingOpData) void capture(value) { data.kind = strings.Copy(value) }) }
+
+    fn Folder(self) String { cells.Read(self.cell, fn(data pendingOpData) String { strings.Copy(data.folder) }) }
+
+    fn SetFolder(self, value String) void { self.cell.Edit(fn(&data pendingOpData) void capture(value) { data.folder = strings.Copy(value) }) }
+
+    fn Uids(self) String { cells.Read(self.cell, fn(data pendingOpData) String { strings.Copy(data.uids) }) }
+
+    fn SetUids(self, value String) void { self.cell.Edit(fn(&data pendingOpData) void capture(value) { data.uids = strings.Copy(value) }) }
+
+    fn Arg(self) String { cells.Read(self.cell, fn(data pendingOpData) String { strings.Copy(data.arg) }) }
+
+    fn SetArg(self, value String) void { self.cell.Edit(fn(&data pendingOpData) void capture(value) { data.arg = strings.Copy(value) }) }
+}
+
+fn NoPendingOp() PendingOp { PendingOp { cell = cells.NullCell<pendingOpData>() } }
+
+fn pendingOpFields() pendingOpData {
+
+    pendingOpData {
+        id = 0
+        account = ""
+        kind = ""
+        folder = ""
+        uids = ""
+        arg = ""
+    }
+}
+
+fn freshPendingOp() PendingOp {
+
+    PendingOp { cell = cells.NewCell(pendingOpFields()) }
+}
+
+fn NewPendingOp() PendingOp {
+    const made = freshPendingOp()
+    made
+}
+
+struct snoozeItemData {
+    id i64
+    account String
+    messageId String
+    until i64
+    origin String
+    subject String
+}
+
+struct SnoozeItem implements cells.Handle<SnoozeItem> {
+    cell cells.Cell<snoozeItemData>
+
+    fn Clone(self) SnoozeItem { SnoozeItem { cell = self.cell.Clone() } }
+
+    fn Same(self, other SnoozeItem) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) i64 { cells.Read(self.cell, fn(data snoozeItemData) i64 { data.id }) }
+
+    fn SetIdValue(self, value i64) void { self.cell.Edit(fn(&data snoozeItemData) void capture(value) { data.id = value }) }
+
+    fn Account(self) String { cells.Read(self.cell, fn(data snoozeItemData) String { strings.Copy(data.account) }) }
+
+    fn SetAccount(self, value String) void { self.cell.Edit(fn(&data snoozeItemData) void capture(value) { data.account = strings.Copy(value) }) }
+
+    fn MessageId(self) String { cells.Read(self.cell, fn(data snoozeItemData) String { strings.Copy(data.messageId) }) }
+
+    fn SetMessageId(self, value String) void { self.cell.Edit(fn(&data snoozeItemData) void capture(value) { data.messageId = strings.Copy(value) }) }
+
+    fn Until(self) i64 { cells.Read(self.cell, fn(data snoozeItemData) i64 { data.until }) }
+
+    fn SetUntil(self, value i64) void { self.cell.Edit(fn(&data snoozeItemData) void capture(value) { data.until = value }) }
+
+    fn Origin(self) String { cells.Read(self.cell, fn(data snoozeItemData) String { strings.Copy(data.origin) }) }
+
+    fn SetOrigin(self, value String) void { self.cell.Edit(fn(&data snoozeItemData) void capture(value) { data.origin = strings.Copy(value) }) }
+
+    fn Subject(self) String { cells.Read(self.cell, fn(data snoozeItemData) String { strings.Copy(data.subject) }) }
+
+    fn SetSubject(self, value String) void { self.cell.Edit(fn(&data snoozeItemData) void capture(value) { data.subject = strings.Copy(value) }) }
+}
+
+fn NoSnoozeItem() SnoozeItem { SnoozeItem { cell = cells.NullCell<snoozeItemData>() } }
+
+fn snoozeItemFields() snoozeItemData {
+
+    snoozeItemData {
+        id = 0
+        account = ""
+        messageId = ""
+        until = 0
+        origin = ""
+        subject = ""
+    }
+}
+
+fn freshSnoozeItem() SnoozeItem {
+
+    SnoozeItem { cell = cells.NewCell(snoozeItemFields()) }
+}
+
+fn NewSnoozeItem() SnoozeItem {
+    const made = freshSnoozeItem()
+    made
+}
+
+struct storeData {
+    db sqlite.Database
+    path String
+    changedEvent cells.Signal<String>
+    foldersChangedEvent cells.Signal<String>
+}
+
+struct Store implements cells.Handle<Store> {
+    cell cells.Cell<storeData>
+
+    fn Clone(self) Store { Store { cell = self.cell.Clone() } }
+
+    fn Same(self, other Store) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Db(self) sqlite.Database { cells.Read(self.cell, fn(data storeData) sqlite.Database { data.db.Clone() }) }
+
+    fn SetDb(self, value sqlite.Database) void { self.cell.Edit(fn(&data storeData) void capture(value) { data.db = value.Clone() }) }
+
+    fn Path(self) String { cells.Read(self.cell, fn(data storeData) String { strings.Copy(data.path) }) }
+
+    fn SetPath(self, value String) void { self.cell.Edit(fn(&data storeData) void capture(value) { data.path = strings.Copy(value) }) }
+
+    fn OnChanged(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data storeData) cells.Signal<String> { data.changedEvent.Clone() }).Connect($handler) }
+
+    fn EmitChanged(self, account String) void { cells.Read(self.cell, fn(data storeData) cells.Signal<String> { data.changedEvent.Clone() }).Emit(account) }
+
+    fn ForgetChanged(self, id u64) void { cells.Read(self.cell, fn(data storeData) cells.Signal<String> { data.changedEvent.Clone() }).Disconnect(id) }
+
+    fn OnFoldersChanged(self, $handler fn(String) void) u64 { cells.Read(self.cell, fn(data storeData) cells.Signal<String> { data.foldersChangedEvent.Clone() }).Connect($handler) }
+
+    fn EmitFoldersChanged(self, account String) void { cells.Read(self.cell, fn(data storeData) cells.Signal<String> { data.foldersChangedEvent.Clone() }).Emit(account) }
+
+    fn ForgetFoldersChanged(self, id u64) void { cells.Read(self.cell, fn(data storeData) cells.Signal<String> { data.foldersChangedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data storeData) cells.Signal<String> { data.changedEvent.Clone() }).Disconnect(id)
+        cells.Read(self.cell, fn(data storeData) cells.Signal<String> { data.foldersChangedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn AddColumn(self, table String, column String, decl String) void {
+        const st = self.Prepare("PRAGMA table_info(" + table + ")")
+        while st.Step() == sqlite.Row() {
+            if StoreText(st, 1) == column return
+        }
+        self.Exec("ALTER TABLE " + table + " ADD COLUMN " + column + " " + decl)
+    }
+
+    fn Exec(self, sql String) void {
+        var err Option<String> = .None
+        var problem = ""
+        const code = self.Db().ExecMessage(sql, &problem)
+        err = .Some(problem)
+        if code != sqlite.Ok() {
+            values.Warn("lettere sql: " + cells.Or(err, "") + " (" + sql + ")")
+        }
+    }
+
+    fn Prepare(self, sql String) sqlite.Statement {
+        var st = sqlite.NilStatement()
+        var made = sqlite.NilStatement()
+        const code = self.Db().PrepareV2(sql, &made)
+        st = made.Clone()
+        if code != sqlite.Ok() {
+            values.Warn("lettere sql: " + self.Db().Errmsg() + " (" + sql + ")")
+        }
+        return st
+    }
+
+    fn Begin(self) void {
+        self.Exec("BEGIN")
+    }
+
+    fn Commit(self) void {
+        self.Exec("COMMIT")
+    }
+
+    fn ReadFolder(self, st sqlite.Statement) Folder {
+        const f = NewFolder()
+        f.SetIdValue(st.ColumnInt64(0))
+        f.SetAccount(StoreText(st, 1))
+        f.SetPath(StoreText(st, 2))
+        f.SetName(StoreText(st, 3))
+        f.SetRole(StoreText(st, 4))
+        f.SetDelimiter(StoreText(st, 5))
+        f.SetUidvalidity(st.ColumnInt64(6))
+        f.SetUidnext(st.ColumnInt64(7))
+        f.SetModseq(st.ColumnInt64(8))
+        f.SetSyncState(StoreText(st, 9))
+        f.SetParent(StoreText(st, 10))
+        f.SetFavorite(st.ColumnInt(11) != 0)
+        f.SetLocal(st.ColumnInt(12) != 0)
+        f.SetShared(st.ColumnInt(13) != 0)
+        return f
+    }
+
+    fn RecentWith(self, emails cells.List<String>, limit i32) appcore.Variant {
+        const result = appcore.NewVariantBuilder("a(xsxb)")
+        if emails.Size() == 0 return result.End()
+        const where = cells.NewWriter()
+        for i in range(0, emails.Size(), 1) {
+            if i > 0 {
+                where.Append(" OR ")
+            }
+            where.Append("lower(sender_email) = ? OR lower(to_list) LIKE ? OR lower(cc_list) LIKE ?")
+        }
+        const sql = "SELECT id, subject, date, sender_email FROM messages WHERE " + where.Text() + " ORDER BY date DESC LIMIT " + format.I32(numeric.MaxInt(1, limit) * 3)
+        var st = sqlite.NilStatement()
+        var made = sqlite.NilStatement()
+        const code = self.Db().PrepareV2(sql, &made)
+        st = made.Clone()
+        if code != sqlite.Ok() return result.End()
+        var n = 1
+        for e in emails.Items() {
+            const low = values.Down(e)
+            const before = n
+            n += 1
+            discard st.BindText(before, low)
+            const before2 = n
+            n += 1
+            discard st.BindText(before2, "%" + low + "%")
+            const before3 = n
+            n += 1
+            discard st.BindText(before3, "%" + low + "%")
+        }
+        const seen = cells.TextSet()
+        var count = 0
+        while st.Step() == sqlite.Row() && count < limit {
+            const subject = cells.Or(st.ColumnText(1), "")
+            const date = st.ColumnInt64(2)
+            const sender = values.Down(cells.Or(st.ColumnText(3), ""))
+            var fromThem = false
+            for e2 in emails.Items() {
+                if values.Down(e2) == sender {
+                    fromThem = true
+                }
+            }
+            if !seen.Add(subject + format.I64(date)) continue
+            result.AddValue(appcore.VariantTuple(appcore.VariantsOf([appcore.VariantInt64(st.ColumnInt64(0)), appcore.VariantString(subject), appcore.VariantInt64(date), appcore.VariantBoolean(fromThem)])))
+            count += 1
+        }
+        return result.End()
+    }
+
+    fn Folders(self, account String) cells.List<Folder> {
+        const list = cells.Handles<Folder>()
+        const st = self.Prepare("SELECT " + StoreFolderCols() + " FROM folders WHERE account = ?")
+        discard st.BindText(1, account)
+        while st.Step() == sqlite.Row() {
+            list.Add(self.ReadFolder(st))
+        }
+        for f in list.Items() {
+            self.CountFolder(f)
+        }
+        list.Sort(fn(a Folder, b Folder) i32 {
+            if a.SortKey() != b.SortKey() return a.SortKey() - b.SortKey()
+            if a.Shared() != b.Shared() {
+                return 1 if a.Shared() else -1
+            }
+            return values.Collate(a.Path(), b.Path())
+        })
+        return list
+    }
+
+    fn Favorites(self) cells.List<Folder> {
+        const list = cells.Handles<Folder>()
+        const st = self.Prepare("SELECT " + StoreFolderCols() + " FROM folders WHERE favorite = 1 ORDER BY account, path")
+        while st.Step() == sqlite.Row() {
+            list.Add(self.ReadFolder(st))
+        }
+        for f in list.Items() {
+            self.CountFolder(f)
+        }
+        return list
+    }
+
+    fn Folder(self, id i64) Folder {
+        const st = self.Prepare("SELECT " + StoreFolderCols() + " FROM folders WHERE id = ?")
+        discard st.BindInt64(1, id)
+        if st.Step() != sqlite.Row() return NoFolder()
+        const f = self.ReadFolder(st)
+        self.CountFolder(f)
+        return f
+    }
+
+    fn FolderByRole(self, account String, role String) Folder {
+        for f in self.Folders(account).Items() {
+            if f.Role() == role return f
+        }
+        return NoFolder()
+    }
+
+    fn FolderByPath(self, account String, path String) Folder {
+        const st = self.Prepare("SELECT " + StoreFolderCols() + " FROM folders WHERE account = ? AND path = ?")
+        discard st.BindText(1, account)
+        discard st.BindText(2, path)
+        if st.Step() != sqlite.Row() return NoFolder()
+        return self.ReadFolder(st)
+    }
+
+    fn CountFolder(self, f Folder) void {
+        const st = self.Prepare("SELECT COUNT(*), SUM(CASE WHEN flags & 1 = 0 THEN 1 ELSE 0 END) FROM messages WHERE folder = ? AND (flags & 16) = 0")
+        discard st.BindInt64(1, f.IdValue())
+        if st.Step() == sqlite.Row() {
+            f.SetTotal(st.ColumnInt(0))
+            f.SetUnread(st.ColumnInt(1))
+        }
+    }
+
+    fn UpsertFolder(self, account String, path String, name String, role String, delim String, parent String, shared bool) Folder {
+        const existing = self.FolderByPath(account, path)
+        if !existing.IsNull() {
+            if existing.Role() != role || existing.Name() != name || existing.Parent() != parent || existing.Shared() != shared {
+                const up = self.Prepare("UPDATE folders SET role = ?, name = ?, delim = ?, parent = ?, shared = ? WHERE id = ?")
+                discard up.BindText(1, role)
+                discard up.BindText(2, name)
+                discard up.BindText(3, delim)
+                discard up.BindText(4, parent)
+                discard up.BindInt(5, 1 if shared else 0)
+                discard up.BindInt64(6, existing.IdValue())
+                discard up.Step()
+                existing.SetRole(strings.Copy(role))
+                existing.SetName(strings.Copy(name))
+                existing.SetParent(strings.Copy(parent))
+                existing.SetShared(shared)
+            }
+            return existing
+        }
+        const st = self.Prepare("INSERT INTO folders (account, path, name, role, delim, parent, shared) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        discard st.BindText(1, account)
+        discard st.BindText(2, path)
+        discard st.BindText(3, name)
+        discard st.BindText(4, role)
+        discard st.BindText(5, delim)
+        discard st.BindText(6, parent)
+        discard st.BindInt(7, 1 if shared else 0)
+        discard st.Step()
+        return self.FolderByPath(account, path)
+    }
+
+    fn LocalFolder(self, account String, path String, name String, role String) Folder {
+        const f = self.UpsertFolder(account, path, name, role, "/", "", false)
+        const st = self.Prepare("UPDATE folders SET local = 1 WHERE id = ?")
+        discard st.BindInt64(1, f.IdValue())
+        discard st.Step()
+        f.SetLocal(true)
+        return f
+    }
+
+    fn SetFavorite(self, id i64, on bool) void {
+        const st = self.Prepare("UPDATE folders SET favorite = ? WHERE id = ?")
+        discard st.BindInt(1, 1 if on else 0)
+        discard st.BindInt64(2, id)
+        discard st.Step()
+    }
+
+    fn RenameFolder(self, id i64, path String, name String, parent String) void {
+        const st = self.Prepare("UPDATE folders SET path = ?, name = ?, parent = ? WHERE id = ?")
+        discard st.BindText(1, path)
+        discard st.BindText(2, name)
+        discard st.BindText(3, parent)
+        discard st.BindInt64(4, id)
+        discard st.Step()
+    }
+
+    fn RemoveFolder(self, id i64) void {
+        const ids = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+        const q = self.Prepare("SELECT id FROM messages WHERE folder = ?")
+        discard q.BindInt64(1, id)
+        while q.Step() == sqlite.Row() {
+            ids.Add(q.ColumnInt64(0))
+        }
+        for mid in ids.Items() {
+            self.RemoveFts(mid)
+        }
+        const st = self.Prepare("DELETE FROM folders WHERE id = ?")
+        discard st.BindInt64(1, id)
+        discard st.Step()
+    }
+
+    fn SetFolderState(self, f Folder) void {
+        const st = self.Prepare("UPDATE folders SET uidvalidity = ?, uidnext = ?, modseq = ?, sync_state = ? WHERE id = ?")
+        discard st.BindInt64(1, f.Uidvalidity())
+        discard st.BindInt64(2, f.Uidnext())
+        discard st.BindInt64(3, f.Modseq())
+        discard st.BindText(4, f.SyncState())
+        discard st.BindInt64(5, f.IdValue())
+        discard st.Step()
+    }
+
+    fn ClearFolder(self, folderId i64) void {
+        const ids = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+        const q = self.Prepare("SELECT id FROM messages WHERE folder = ?")
+        discard q.BindInt64(1, folderId)
+        while q.Step() == sqlite.Row() {
+            ids.Add(q.ColumnInt64(0))
+        }
+        for mid in ids.Items() {
+            self.RemoveFts(mid)
+        }
+        const st = self.Prepare("DELETE FROM messages WHERE folder = ?")
+        discard st.BindInt64(1, folderId)
+        discard st.Step()
+    }
+
+    fn MaxUid(self, folderId i64) i64 {
+        const st = self.Prepare("SELECT MAX(uid) FROM messages WHERE folder = ?")
+        discard st.BindInt64(1, folderId)
+        return st.ColumnInt64(0) if st.Step() == sqlite.Row() else 0
+    }
+
+    fn UidFlags(self, folderId i64) cells.Map<i64, i32> {
+        const map = cells.LongMap<i32>(fn(value i32) i32 { value })
+        const st = self.Prepare("SELECT uid, flags FROM messages WHERE folder = ?")
+        discard st.BindInt64(1, folderId)
+        while st.Step() == sqlite.Row() {
+            map.Set(st.ColumnInt64(0), st.ColumnInt(1))
+        }
+        return map
+    }
+
+    fn RidMap(self, folderId i64) cells.Map<String, i64> {
+        const map = cells.TextMap<i64>(fn(value i64) i64 { value })
+        const st = self.Prepare("SELECT rid, id FROM messages WHERE folder = ?")
+        discard st.BindInt64(1, folderId)
+        while st.Step() == sqlite.Row() {
+            map.Set(StoreText(st, 0), st.ColumnInt64(1))
+        }
+        return map
+    }
+
+    fn IdForRid(self, folderId i64, rid String) i64 {
+        const st = self.Prepare("SELECT id FROM messages WHERE folder = ? AND rid = ?")
+        discard st.BindInt64(1, folderId)
+        discard st.BindText(2, rid)
+        return st.ColumnInt64(0) if st.Step() == sqlite.Row() else 0
+    }
+
+    fn InsertMessage(self, f Folder, uid i64, flags i32, size i64, header values.Octets, fallbackDate i64, rid String, conv String, keywords String) i64 {
+        const part = ParsePart(header, "1", 0)
+        const from = ParseAddresses(cells.Or(part.Header("From"), ""))
+        const to = ParseAddresses(cells.Or(part.Header("To"), ""))
+        const cc = ParseAddresses(cells.Or(part.Header("Cc"), ""))
+        const date = ParseDate(cells.Or(part.Header("Date"), ""))
+        const subject = part.DecodedHeader("Subject")
+        const mid = FirstId(cells.Or(part.Header("Message-ID"), ""))
+        const irt = FirstId(cells.Or(part.Header("In-Reply-To"), ""))
+        const refs = cells.Join(" ", ParseIds(cells.Or(part.Header("References"), "")))
+        const ctype = values.Down(cells.Or(part.Header("Content-Type"), ""))
+        const attach = strings.Contains(ctype, "multipart/mixed") || strings.Contains(ctype, "application/")
+        var unsub = cells.Strip(Unfold(cells.Or(part.Header("List-Unsubscribe"), "")))
+        const post = cells.Strip(cells.Or(part.Header("List-Unsubscribe-Post"), ""))
+        if unsub != "" && post != "" {
+            unsub += cells.CharText(31) + post
+        }
+        const listId = cells.Strip(Unfold(cells.Or(part.Header("List-Id"), "")))
+        const receipt = ParseAddresses(cells.Or(part.Header("Disposition-Notification-To"), ""))
+        const importance = ImportanceOf(part)
+        var focus = -1
+        if f.Role() == "inbox" && from.Size() > 0 {
+            focus = self.ClassifyFocus(from.At(0).Email(), part)
+        }
+        const st = self.Prepare("INSERT OR REPLACE INTO messages (folder, account, uid, message_id, in_reply_to, refs, thread, subject,\n                sender_name, sender_email, to_list, cc_list, date, flags, size, has_attach, rid, conv, keywords, importance, focus,\n                list_unsub, list_id, receipt_to) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        discard st.BindInt64(1, f.IdValue())
+        discard st.BindText(2, f.Account())
+        discard st.BindInt64(3, uid)
+        discard st.BindText(4, mid)
+        discard st.BindText(5, irt)
+        discard st.BindText(6, refs)
+        discard st.BindText(7, "c:" + conv if conv != "" else (strings.Copy(mid) if mid != "" else "#" + format.I64(uid)))
+        discard st.BindText(8, subject)
+        discard st.BindText(9, from.At(0).Name() if from.Size() > 0 else "")
+        discard st.BindText(10, from.At(0).Email() if from.Size() > 0 else "")
+        discard st.BindText(11, FormatAddresses(to))
+        discard st.BindText(12, FormatAddresses(cc))
+        discard st.BindInt64(13, date.ToUnix() if !date.IsNull() else fallbackDate)
+        discard st.BindInt(14, flags)
+        discard st.BindInt64(15, size)
+        discard st.BindInt(16, 1 if attach else 0)
+        discard st.BindText(17, strings.Copy(rid) if rid != "" else format.I64(uid))
+        discard st.BindText(18, conv)
+        discard st.BindText(19, keywords)
+        discard st.BindInt(20, importance)
+        discard st.BindInt(21, focus)
+        discard st.BindText(22, unsub)
+        discard st.BindText(23, listId)
+        discard st.BindText(24, receipt.At(0).Email() if receipt.Size() > 0 else "")
+        discard st.Step()
+        const id = self.Db().LastInsertRowid()
+        const fts = self.Prepare("INSERT INTO search (rowid, subject, sender, recipients, body) VALUES (?, ?, ?, ?, '')")
+        discard fts.BindInt64(1, id)
+        discard fts.BindText(2, subject)
+        discard fts.BindText(3, from.At(0).ToString() if from.Size() > 0 else "")
+        discard fts.BindText(4, DisplayAddresses(to) + " " + FormatAddresses(to) + " " + FormatAddresses(cc))
+        discard fts.Step()
+        if f.Role() == "sent" {
+            for a in to.Items() {
+                self.NoteAddress(a, date.ToUnix() if !date.IsNull() else fallbackDate, 3)
+            }
+            for a2 in cc.Items() {
+                self.NoteAddress(a2, date.ToUnix() if !date.IsNull() else fallbackDate, 2)
+            }
+        } else {
+            if from.Size() > 0 && f.Role() != "junk" {
+                self.NoteAddress(from.At(0), date.ToUnix() if !date.IsNull() else fallbackDate, 1)
+            }
+        }
+        return id
+    }
+
+    fn SenderFocus(self, email String) i32 {
+        const st = self.Prepare("SELECT focus FROM focus_senders WHERE email = ?")
+        discard st.BindText(1, values.Down(email))
+        return st.ColumnInt(0) if st.Step() == sqlite.Row() else -1
+    }
+
+    fn SetSenderFocus(self, email String, focus i32) void {
+        const st = self.Prepare("INSERT OR REPLACE INTO focus_senders (email, focus) VALUES (?, ?)")
+        discard st.BindText(1, values.Down(email))
+        discard st.BindInt(2, focus)
+        discard st.Step()
+        const up = self.Prepare("UPDATE messages SET focus = ? WHERE lower(sender_email) = ? AND folder IN (SELECT id FROM folders WHERE role = 'inbox')")
+        discard up.BindInt(1, focus)
+        discard up.BindText(2, values.Down(email))
+        discard up.Step()
+    }
+
+    fn ClassifyFocus(self, email String, header MimePart) i32 {
+        const forced = self.SenderFocus(email)
+        if forced >= 0 return forced
+        const e = values.Down(email)
+        const st = self.Prepare("SELECT uses FROM addresses WHERE email = ?")
+        discard st.BindText(1, e)
+        const uses = st.ColumnInt(0) if st.Step() == sqlite.Row() else 0
+        if uses >= 2 return 1
+        const prec = values.Down(cells.Or(header.Header("Precedence"), ""))
+        const auto = values.Down(cells.Or(header.Header("Auto-Submitted"), ""))
+        if !header.Header("List-Unsubscribe").IsNone() || !header.Header("List-Id").IsNone() return 0
+        if strings.Contains(prec, "bulk") || strings.Contains(prec, "list") || strings.Contains(prec, "junk") return 0
+        if auto != "" && auto != "no" return 0
+        const local = cells.Substring(e, 0, cells.IndexOfChar(e, 64, 0)) if strings.Contains(e, "@") else strings.Copy(e)
+        if strings.Contains(local, "noreply") || strings.Contains(local, "no-reply") || strings.Contains(local, "newsletter") || strings.Contains(local, "notification") || local == "news" || local == "marketing" return 0
+        return 1
+    }
+
+    fn SetFocus(self, id i64, focus i32) void {
+        const st = self.Prepare("UPDATE messages SET focus = ? WHERE id = ?")
+        discard st.BindInt(1, focus)
+        discard st.BindInt64(2, id)
+        discard st.Step()
+    }
+
+    fn RemoveFts(self, id i64) void {
+        const st = self.Prepare("DELETE FROM search WHERE rowid = ?")
+        discard st.BindInt64(1, id)
+        discard st.Step()
+    }
+
+    fn SetBody(self, id i64, raw values.Octets) void {
+        const msg = NewMimeMessage(raw)
+        const body = msg.BodyText()
+        const preview = StoreMakePreview(body)
+        const st = self.Prepare("UPDATE messages SET raw = ?, preview = ?, has_attach = ? WHERE id = ?")
+        discard st.BindBlob(1, raw.ToBytes())
+        discard st.BindText(2, preview)
+        discard st.BindInt(3, 1 if msg.Attachments().Size() > 0 else 0)
+        discard st.BindInt64(4, id)
+        discard st.Step()
+        const q = self.Prepare("SELECT subject, sender, recipients FROM search WHERE rowid = ?")
+        discard q.BindInt64(1, id)
+        var subject = ""
+        var sender = ""
+        var recipients = ""
+        if q.Step() == sqlite.Row() {
+            subject = StoreText(q, 0)
+            sender = StoreText(q, 1)
+            recipients = StoreText(q, 2)
+        }
+        self.RemoveFts(id)
+        const names = cells.NewWriter()
+        for a in msg.Attachments().Items() {
+            names.Append(" " + a.Filename())
+        }
+        const fts = self.Prepare("INSERT INTO search (rowid, subject, sender, recipients, body) VALUES (?, ?, ?, ?, ?)")
+        discard fts.BindInt64(1, id)
+        discard fts.BindText(2, subject)
+        discard fts.BindText(3, sender)
+        discard fts.BindText(4, recipients)
+        discard fts.BindText(5, body + names.Text())
+        discard fts.Step()
+    }
+
+    fn Body(self, id i64) values.Octets {
+        const st = self.Prepare("SELECT raw FROM messages WHERE id = ?")
+        discard st.BindInt64(1, id)
+        if st.Step() != sqlite.Row() return values.NoOctets()
+        const n = st.ColumnBytes(0)
+        if n == 0 || st.ColumnType(0) == sqlite.Null() return values.NoOctets()
+        const data = values.NewOctets(n)
+        data.Write(0, values.OctetsOfBytes(st.ColumnBlob(0)), 0, n)
+        return data.Copy()
+    }
+
+    fn MissingBodies(self, folderId i64, maxSize i64, limit i32) cells.List<i64> {
+        const list = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+        const st = self.Prepare("SELECT uid FROM messages WHERE folder = ? AND raw IS NULL AND size <= ? ORDER BY date DESC LIMIT ?")
+        discard st.BindInt64(1, folderId)
+        discard st.BindInt64(2, maxSize)
+        discard st.BindInt(3, limit)
+        while st.Step() == sqlite.Row() {
+            list.Add(st.ColumnInt64(0))
+        }
+        return list
+    }
+
+    fn MissingBodyMessages(self, folderId i64, maxSize i64, limit i32) cells.List<MessageInfo> {
+        const list = cells.Handles<MessageInfo>()
+        const st = self.Prepare("SELECT " + StoreMsgCols() + " FROM messages m WHERE m.folder = ? AND m.raw IS NULL AND m.size <= ? ORDER BY m.date DESC LIMIT ?")
+        discard st.BindInt64(1, folderId)
+        discard st.BindInt64(2, maxSize)
+        discard st.BindInt(3, limit)
+        while st.Step() == sqlite.Row() {
+            list.Add(self.ReadMessage(st))
+        }
+        return list
+    }
+
+    fn IdForUid(self, folderId i64, uid i64) i64 {
+        const st = self.Prepare("SELECT id FROM messages WHERE folder = ? AND uid = ?")
+        discard st.BindInt64(1, folderId)
+        discard st.BindInt64(2, uid)
+        return st.ColumnInt64(0) if st.Step() == sqlite.Row() else 0
+    }
+
+    fn SetFlags(self, folderId i64, uid i64, flags i32) void {
+        const st = self.Prepare("UPDATE messages SET flags = ? WHERE folder = ? AND uid = ?")
+        discard st.BindInt(1, flags)
+        discard st.BindInt64(2, folderId)
+        discard st.BindInt64(3, uid)
+        discard st.Step()
+    }
+
+    fn SetFlagsById(self, id i64, flags i32) void {
+        const st = self.Prepare("UPDATE messages SET flags = ? WHERE id = ?")
+        discard st.BindInt(1, flags)
+        discard st.BindInt64(2, id)
+        discard st.Step()
+    }
+
+    fn SetKeywords(self, id i64, keywords String) void {
+        const st = self.Prepare("UPDATE messages SET keywords = ? WHERE id = ?")
+        discard st.BindText(1, keywords)
+        discard st.BindInt64(2, id)
+        discard st.Step()
+    }
+
+    fn SetDue(self, id i64, due i64) void {
+        const st = self.Prepare("UPDATE messages SET due = ? WHERE id = ?")
+        discard st.BindInt64(1, due)
+        discard st.BindInt64(2, id)
+        discard st.Step()
+    }
+
+    fn SetState(self, id i64, flags i32, keywords String) void {
+        const st = self.Prepare("UPDATE messages SET flags = ?, keywords = ? WHERE id = ?")
+        discard st.BindInt(1, flags)
+        discard st.BindText(2, keywords)
+        discard st.BindInt64(3, id)
+        discard st.Step()
+    }
+
+    fn DeleteUid(self, folderId i64, uid i64) void {
+        const id = self.IdForUid(folderId, uid)
+        if id == 0 return
+        self.DeleteMessage(id)
+    }
+
+    fn DeleteMessage(self, id i64) void {
+        self.RemoveFts(id)
+        const st = self.Prepare("DELETE FROM messages WHERE id = ?")
+        discard st.BindInt64(1, id)
+        discard st.Step()
+    }
+
+    fn ReadMessage(self, st sqlite.Statement) MessageInfo {
+        const m = NewMessageInfo()
+        m.SetIdValue(st.ColumnInt64(0))
+        m.SetFolder(st.ColumnInt64(1))
+        m.SetAccount(StoreText(st, 2))
+        m.SetUid(st.ColumnInt64(3))
+        m.SetMessageId(StoreText(st, 4))
+        m.SetInReplyTo(StoreText(st, 5))
+        m.SetReferences(StoreText(st, 6))
+        m.SetThread(StoreText(st, 7))
+        m.SetSubject(StoreText(st, 8))
+        m.SetSenderName(StoreText(st, 9))
+        m.SetSenderEmail(StoreText(st, 10))
+        m.SetToList(StoreText(st, 11))
+        m.SetCcList(StoreText(st, 12))
+        m.SetDate(st.ColumnInt64(13))
+        m.SetFlags(st.ColumnInt(14))
+        m.SetSize(st.ColumnInt64(15))
+        m.SetHasAttachment(st.ColumnInt(16) != 0)
+        m.SetPreview(StoreText(st, 17))
+        m.SetHasBody(st.ColumnInt(18) != 0)
+        m.SetRid(StoreText(st, 19))
+        m.SetConv(StoreText(st, 20))
+        m.SetKeywords(StoreText(st, 21))
+        m.SetImportance(st.ColumnInt(22))
+        m.SetFocus(st.ColumnInt(23))
+        m.SetDue(st.ColumnInt64(24))
+        m.SetListUnsubscribe(StoreText(st, 25))
+        m.SetListId(StoreText(st, 26))
+        m.SetReceiptTo(StoreText(st, 27))
+        return m
+    }
+
+    fn Message(self, id i64) MessageInfo {
+        const st = self.Prepare("SELECT " + StoreMsgCols() + " FROM messages m WHERE m.id = ?")
+        discard st.BindInt64(1, id)
+        if st.Step() != sqlite.Row() return NoMessageInfo()
+        return self.ReadMessage(st)
+    }
+
+    fn MessageByMid(self, account String, messageId String) MessageInfo {
+        if messageId == "" return NoMessageInfo()
+        const st = self.Prepare("SELECT " + StoreMsgCols() + " FROM messages m WHERE m.account = ? AND m.message_id = ? ORDER BY m.raw IS NULL LIMIT 1")
+        discard st.BindText(1, account)
+        discard st.BindText(2, messageId)
+        if st.Step() != sqlite.Row() return NoMessageInfo()
+        return self.ReadMessage(st)
+    }
+
+    fn IdList(self, ids cells.List<i64>) String {
+        const parts = cells.Texts()
+        for i in ids.Items() {
+            parts.Add(format.I64(i))
+        }
+        if parts.Size() == 0 return "-1"
+        return cells.Join(",", parts.Copy())
+    }
+
+    fn FilterSql(self, o ListOptions) String {
+        const subject = o.Filter()
+        match subject {
+            Unread: {
+                return " AND (m.flags & 1) = 0"
+            }
+            Flagged: {
+                return " AND (m.flags & 2) != 0"
+            }
+            Attachments: {
+                return " AND m.has_attach = 1"
+            }
+            Focused: {
+                return " AND m.focus != 0"
+            }
+            Other: {
+                return " AND m.focus = 0"
+            }
+            Mentions: {
+                if o.Mention() == "" return " AND 0"
+                return " AND m.id IN (SELECT rowid FROM search WHERE search MATCH '" + values.Replaced(StoreFtsQuery("@" + o.Mention()), "'", "''") + "')"
+            }
+            _: {
+                return ""
+            }
+        }
+    }
+
+    fn List(self, folderIds cells.List<i64>, threaded bool, only cells.List<i64>, limit i32, options ListOptions) cells.List<MessageInfo> {
+        const found = options.Clone()
+        const o = found.Clone() if !found.IsNull() else NewListOptions()
+        if options.IsNull() {
+            o.SetLimit(limit)
+        }
+        const result = cells.Handles<MessageInfo>()
+        var sql = "SELECT " + StoreMsgCols() + (" FROM messages m WHERE m.folder IN (" + self.IdList(folderIds) + ") AND (m.flags & 16) = 0")
+        if !only.IsNull() {
+            sql += " AND m.id IN (" + self.IdList(only) + ")"
+        }
+        sql += self.FilterSql(o)
+        sql += StoreOrderBy(o) + (" LIMIT " + format.I32(o.Limit()))
+        const st = self.Prepare(sql)
+        const seen = cells.TextMap<MessageInfo>(fn(value MessageInfo) MessageInfo { value.Clone() })
+        while st.Step() == sqlite.Row() {
+            const m = self.ReadMessage(st)
+            if !threaded {
+                result.Add(m.Clone())
+                m.SetThreadUnread(m.Unread())
+                m.SetThreadFlagged(m.Flagged())
+                continue
+            }
+            const key = m.Account() + cells.CharText(1) + m.Thread()
+            const lead = values.ValueOr<MessageInfo>(seen.Get(key), NoMessageInfo())
+            if lead.IsNull() {
+                seen.Set(strings.Copy(key), m.Clone())
+                result.Add(m.Clone())
+                m.SetThreadUnread(m.Unread())
+                m.SetThreadFlagged(m.Flagged())
+                m.SetParticipants(m.SenderDisplay())
+                continue
+            }
+            if m.Unread() {
+                lead.SetThreadUnread(true)
+            }
+            if m.Flagged() {
+                lead.SetThreadFlagged(true)
+            }
+            if m.HasAttachment() {
+                lead.SetHasAttachment(true)
+            }
+            if !strings.Contains(lead.Participants(), m.SenderDisplay()) {
+                lead.SetParticipants(lead.Participants() + ", " + m.SenderDisplay())
+            }
+        }
+        if threaded && result.Size() > 0 {
+            const counts = cells.TextMap<i32>(fn(value i32) i32 { value })
+            const cq = self.Prepare("SELECT m.account, m.thread, COUNT(DISTINCT COALESCE(NULLIF(m.message_id, ''), m.id)) FROM messages m JOIN folders f ON f.id = m.folder WHERE f.role NOT IN ('trash', 'junk') AND (m.flags & 16) = 0 GROUP BY m.account, m.thread HAVING COUNT(*) > 1")
+            while cq.Step() == sqlite.Row() {
+                counts.Set(StoreText(cq, 0) + cells.CharText(1) + StoreText(cq, 1), cq.ColumnInt(2))
+            }
+            for m in result.Items() {
+                const key = m.Account() + cells.CharText(1) + m.Thread()
+                if counts.Has(key) {
+                    m.SetThreadCount(values.ValueOr<i32>(counts.Get(key), 0))
+                }
+            }
+        }
+        return result
+    }
+
+    fn Conversation(self, account String, thread String, includeTrash bool) cells.List<MessageInfo> {
+        const list = cells.Handles<MessageInfo>()
+        var sql = "SELECT " + StoreMsgCols() + " FROM messages m JOIN folders f ON f.id = m.folder WHERE m.account = ? AND m.thread = ? AND (m.flags & 16) = 0"
+        if !includeTrash {
+            sql += " AND f.role NOT IN ('trash', 'junk')"
+        }
+        sql += " ORDER BY m.date ASC"
+        const st = self.Prepare(sql)
+        discard st.BindText(1, account)
+        discard st.BindText(2, thread)
+        const byMid = cells.TextMap<MessageInfo>(fn(value MessageInfo) MessageInfo { value.Clone() })
+        while st.Step() == sqlite.Row() {
+            const m = self.ReadMessage(st)
+            if m.MessageId() != "" && byMid.Has(m.MessageId()) {
+                const prev = values.ValueOr<MessageInfo>(byMid.Get(m.MessageId()), NoMessageInfo())
+                if !prev.HasBody() && m.HasBody() {
+                    list.Set(list.IndexOf(prev), m.Clone())
+                    byMid.Set(m.MessageId(), m.Clone())
+                }
+                continue
+            }
+            if m.MessageId() != "" {
+                byMid.Set(m.MessageId(), m.Clone())
+            }
+            list.Add(m.Clone())
+        }
+        return list
+    }
+
+    fn Search(self, query String) cells.Set<i64> {
+        const set = cells.LongSet()
+        const fq = StoreFtsQuery(query)
+        if fq == "" return set
+        const st = self.Prepare("SELECT rowid FROM search WHERE search MATCH ? ORDER BY rank LIMIT 1000")
+        discard st.BindText(1, fq)
+        while st.Step() == sqlite.Row() {
+            discard set.Add(st.ColumnInt64(0))
+        }
+        return set
+    }
+
+    fn Query(self, q SearchQuery, folderIds cells.List<i64>, extra cells.List<i64>, limit i32) cells.List<MessageInfo> {
+        const list = cells.Handles<MessageInfo>()
+        const binds = cells.Texts()
+        const where = q.ToSql(binds)
+        var sql = "SELECT " + StoreMsgCols() + " FROM messages m JOIN folders f ON f.id = m.folder WHERE (m.flags & 16) = 0"
+        if !folderIds.IsNull() {
+            sql += " AND m.folder IN (" + self.IdList(folderIds) + ")"
+        } else {
+            sql += " AND f.role NOT IN ('trash', 'junk')"
+        }
+        if !extra.IsNull() && extra.Size() > 0 {
+            sql += " AND ((" + where + ") OR m.id IN (" + self.IdList(extra) + "))"
+        } else {
+            sql += " AND (" + where + ")"
+        }
+        sql += " ORDER BY m.date DESC LIMIT " + format.I32(limit)
+        const st = self.Prepare(sql)
+        for i in range(0, binds.Size(), 1) {
+            discard st.BindText(i + 1, binds.At(i))
+        }
+        const seen = cells.TextSet()
+        while st.Step() == sqlite.Row() {
+            const m = self.ReadMessage(st)
+            const key = m.Account() + cells.CharText(1) + (m.MessageId() if m.MessageId() != "" else format.I64(m.IdValue())) + cells.CharText(1) + format.I64(m.Folder())
+            if !seen.Add(strings.Copy(key)) continue
+            m.SetThreadUnread(m.Unread())
+            m.SetThreadFlagged(m.Flagged())
+            list.Add(m.Clone())
+        }
+        return list
+    }
+
+    fn Rethread(self, account String) void {
+        const current = cells.LongMap<String>(fn(value String) String { strings.Copy(value) })
+        const groups = NewThreader().Group(StoreThreadInputs(self.Db(), account, current))
+        self.ApplyThreads(groups, current)
+    }
+
+    fn RethreadAsync(self, account String) void {
+        const path = self.Path()
+        const name = strings.Copy(account)
+        const found = fibers.InWorker<Option<col.Vec<threadLink>>>(fn() Option<col.Vec<threadLink>> capture($path, $name) { threadLinks(path, name) })
+        const links = found else {
+            self.Rethread(account)
+            return
+        }
+        const current = cells.LongMap<String>(fn(value String) String { strings.Copy(value) })
+        const groups = cells.LongMap<String>(fn(value String) String { strings.Copy(value) })
+        links.Each(fn(index i32, link threadLink) void capture(current, groups) {
+            discard index
+            if link.known { current.Set(link.id, strings.Copy(link.current)) }
+            if link.grouped { groups.Set(link.id, strings.Copy(link.group)) }
+        })
+        self.ApplyThreads(groups, current)
+    }
+
+    fn ApplyThreads(self, groups cells.Map<i64, String>, current cells.Map<i64, String>) void {
+        const up = self.Prepare("UPDATE messages SET thread = ? WHERE id = ? AND thread = ?")
+        self.Begin()
+        for key in groups.Keys().Items() {
+            const entry = groups.At(key)
+            if !current.Has(key) || cells.IsText(current.Get(key), entry) continue
+            discard up.Reset()
+            discard up.BindText(1, entry)
+            discard up.BindInt64(2, key)
+            discard up.BindOptionalText(3, current.Get(key))
+            discard up.Step()
+        }
+        self.Commit()
+    }
+
+    fn NoteAddress(self, a Address, whenValue i64, weight i32) void {
+        if a.Email() == "" || !strings.Contains(a.Email(), "@") return
+        const st = self.Prepare("INSERT INTO addresses (email, name, uses, last) VALUES (?, ?, ?, ?)\n                ON CONFLICT(email) DO UPDATE SET uses = uses + excluded.uses, last = MAX(last, excluded.last), name = CASE WHEN excluded.name != '' THEN excluded.name ELSE name END")
+        discard st.BindText(1, values.Down(a.Email()))
+        discard st.BindText(2, a.Name())
+        discard st.BindInt(3, weight)
+        discard st.BindInt64(4, whenValue)
+        discard st.Step()
+    }
+
+    fn Suggest(self, prefix String, limit i32) cells.List<Address> {
+        const list = cells.Handles<Address>()
+        const p = values.Down(cells.Strip(prefix))
+        if p == "" return list
+        const st = self.Prepare("SELECT email, name FROM addresses WHERE email LIKE ? ESCAPE '\\' OR lower(name) LIKE ? ESCAPE '\\' OR lower(name) LIKE ? ESCAPE '\\' ORDER BY uses DESC, last DESC LIMIT ?")
+        const esc = values.Replaced(values.Replaced(values.Replaced(p, "\\", "\\\\"), "%", "\\%"), "_", "\\_")
+        discard st.BindText(1, esc + "%")
+        discard st.BindText(2, esc + "%")
+        discard st.BindText(3, "% " + esc + "%")
+        discard st.BindInt(4, limit)
+        while st.Step() == sqlite.Row() {
+            list.Add(NewAddress(StoreText(st, 1), StoreText(st, 0)))
+        }
+        return list
+    }
+
+    fn ForgetAddress(self, email String) void {
+        const st = self.Prepare("DELETE FROM addresses WHERE email = ?")
+        discard st.BindText(1, values.Down(email))
+        discard st.Step()
+    }
+
+    fn AddOutbox(self, account String, raw values.Octets, recipients String, sender String, sendAt i64, subject String) i64 {
+        const st = self.Prepare("INSERT INTO outbox (account, raw, recipients, sender, send_at, subject) VALUES (?, ?, ?, ?, ?, ?)")
+        discard st.BindText(1, account)
+        discard st.BindBlob(2, raw.ToBytes())
+        discard st.BindText(3, recipients)
+        discard st.BindText(4, sender)
+        discard st.BindInt64(5, sendAt)
+        discard st.BindText(6, subject)
+        discard st.Step()
+        return self.Db().LastInsertRowid()
+    }
+
+    fn Outbox(self, account Option<String>) cells.List<OutboxItem> {
+        const list = cells.Handles<OutboxItem>()
+        const st = self.Prepare("SELECT id, account, raw, recipients, sender, send_at, error, subject FROM outbox ORDER BY send_at")
+        while st.Step() == sqlite.Row() {
+            const o = NewOutboxItem()
+            o.SetIdValue(st.ColumnInt64(0))
+            o.SetAccount(StoreText(st, 1))
+            const n = st.ColumnBytes(2)
+            o.SetRaw(values.NewOctets(n))
+            if n > 0 {
+                o.Raw().Write(0, values.OctetsOfBytes(st.ColumnBlob(2)), 0, n)
+            }
+            o.SetRecipients(StoreText(st, 3))
+            o.SetSender(StoreText(st, 4))
+            o.SetSendAt(st.ColumnInt64(5))
+            o.SetError(StoreText(st, 6))
+            o.SetSubject(StoreText(st, 7))
+            if account.IsNone() || cells.IsText(account, o.Account()) {
+                list.Add(o.Clone())
+            }
+        }
+        return list
+    }
+
+    fn RemoveOutbox(self, id i64) void {
+        const st = self.Prepare("DELETE FROM outbox WHERE id = ?")
+        discard st.BindInt64(1, id)
+        discard st.Step()
+    }
+
+    fn SetOutboxError(self, id i64, error String, retryAt i64) void {
+        const st = self.Prepare("UPDATE outbox SET error = ?, send_at = ? WHERE id = ?")
+        discard st.BindText(1, error)
+        discard st.BindInt64(2, retryAt)
+        discard st.BindInt64(3, id)
+        discard st.Step()
+    }
+
+    fn SetOutboxTime(self, id i64, sendAt i64) void {
+        const st = self.Prepare("UPDATE outbox SET send_at = ?, error = '' WHERE id = ?")
+        discard st.BindInt64(1, sendAt)
+        discard st.BindInt64(2, id)
+        discard st.Step()
+    }
+
+    fn AddOp(self, account String, kind String, folder String, uids String, arg String) void {
+        const st = self.Prepare("INSERT INTO ops (account, kind, folder, uids, arg) VALUES (?, ?, ?, ?, ?)")
+        discard st.BindText(1, account)
+        discard st.BindText(2, kind)
+        discard st.BindText(3, folder)
+        discard st.BindText(4, uids)
+        discard st.BindText(5, arg)
+        discard st.Step()
+    }
+
+    fn Ops(self, account String) cells.List<PendingOp> {
+        const list = cells.Handles<PendingOp>()
+        const st = self.Prepare("SELECT id, account, kind, folder, uids, arg FROM ops WHERE account = ? ORDER BY id")
+        discard st.BindText(1, account)
+        while st.Step() == sqlite.Row() {
+            const o = NewPendingOp()
+            o.SetIdValue(st.ColumnInt64(0))
+            o.SetAccount(StoreText(st, 1))
+            o.SetKind(StoreText(st, 2))
+            o.SetFolder(StoreText(st, 3))
+            o.SetUids(StoreText(st, 4))
+            o.SetArg(StoreText(st, 5))
+            list.Add(o.Clone())
+        }
+        return list
+    }
+
+    fn RemoveOp(self, id i64) void {
+        const st = self.Prepare("DELETE FROM ops WHERE id = ?")
+        discard st.BindInt64(1, id)
+        discard st.Step()
+    }
+
+    fn GetValue(self, account String, key String) Option<String> {
+        const st = self.Prepare("SELECT value FROM kv WHERE account = ? AND key = ?")
+        discard st.BindText(1, account)
+        discard st.BindText(2, key)
+        if st.Step() != sqlite.Row() return .None
+        return .Some(StoreText(st, 0))
+    }
+
+    fn SetValue(self, account String, key String, valueValue Option<String>) void {
+        if valueValue.IsNone() {
+            const d = self.Prepare("DELETE FROM kv WHERE account = ? AND key = ?")
+            discard d.BindText(1, account)
+            discard d.BindText(2, key)
+            discard d.Step()
+            return
+        }
+        const st = self.Prepare("INSERT OR REPLACE INTO kv (account, key, value) VALUES (?, ?, ?)")
+        discard st.BindText(1, account)
+        discard st.BindText(2, key)
+        discard st.BindOptionalText(3, valueValue)
+        discard st.Step()
+    }
+
+    fn AddSnooze(self, account String, messageId String, until i64, origin String, subject String) i64 {
+        const st = self.Prepare("INSERT INTO snoozes (account, message_id, until, origin, subject) VALUES (?, ?, ?, ?, ?)")
+        discard st.BindText(1, account)
+        discard st.BindText(2, messageId)
+        discard st.BindInt64(3, until)
+        discard st.BindText(4, origin)
+        discard st.BindText(5, subject)
+        discard st.Step()
+        return self.Db().LastInsertRowid()
+    }
+
+    fn Snoozes(self) cells.List<SnoozeItem> {
+        const list = cells.Handles<SnoozeItem>()
+        const st = self.Prepare("SELECT id, account, message_id, until, origin, subject FROM snoozes ORDER BY until")
+        while st.Step() == sqlite.Row() {
+            const s = NewSnoozeItem()
+            s.SetIdValue(st.ColumnInt64(0))
+            s.SetAccount(StoreText(st, 1))
+            s.SetMessageId(StoreText(st, 2))
+            s.SetUntil(st.ColumnInt64(3))
+            s.SetOrigin(StoreText(st, 4))
+            s.SetSubject(StoreText(st, 5))
+            list.Add(s.Clone())
+        }
+        return list
+    }
+
+    fn RemoveSnooze(self, id i64) void {
+        const st = self.Prepare("DELETE FROM snoozes WHERE id = ?")
+        discard st.BindInt64(1, id)
+        discard st.Step()
+    }
+
+    fn LearnTokens(self, tokens cells.List<String>, junk bool, delta i32) void {
+        const st = self.Prepare("INSERT INTO junk_tokens (token, bad) VALUES (?, ?) ON CONFLICT(token) DO UPDATE SET bad = MAX(0, bad + excluded.bad)" if junk else "INSERT INTO junk_tokens (token, good) VALUES (?, ?) ON CONFLICT(token) DO UPDATE SET good = MAX(0, good + excluded.good)")
+        self.Begin()
+        for t in tokens.Items() {
+            discard st.Reset()
+            discard st.BindText(1, t)
+            discard st.BindInt(2, delta)
+            discard st.Step()
+        }
+        self.Commit()
+        const key = "junk-bad" if junk else "junk-good"
+        const n = numeric.ParseInt64(cells.Or(self.GetValue("", key), "0")) + i64.From(delta)
+        self.SetValue("", key, .Some(format.I64(values.MaxLong(0, n))))
+    }
+
+    fn TokenCounts(self, token String, &good i32, &bad i32) void {
+        const st = self.Prepare("SELECT good, bad FROM junk_tokens WHERE token = ?")
+        discard st.BindText(1, token)
+        good = 0
+        bad = 0
+        if st.Step() == sqlite.Row() {
+            good = st.ColumnInt(0)
+            bad = st.ColumnInt(1)
+        }
+    }
+
+    fn TotalBytes(self, account String) i64 {
+        const st = self.Prepare("SELECT COALESCE(SUM(size), 0) FROM messages WHERE account = ?")
+        discard st.BindText(1, account)
+        return st.ColumnInt64(0) if st.Step() == sqlite.Row() else 0
+    }
+
+    fn BySender(self, account String, folderId i64, email String) cells.List<MessageInfo> {
+        const list = cells.Handles<MessageInfo>()
+        const st = self.Prepare("SELECT " + StoreMsgCols() + " FROM messages m WHERE m.account = ? AND m.folder = ? AND lower(m.sender_email) = ? AND (m.flags & 16) = 0 ORDER BY m.date DESC")
+        discard st.BindText(1, account)
+        discard st.BindInt64(2, folderId)
+        discard st.BindText(3, values.Down(email))
+        while st.Step() == sqlite.Row() {
+            list.Add(self.ReadMessage(st))
+        }
+        return list
+    }
+
+    fn FolderMessages(self, folderId i64) cells.List<MessageInfo> {
+        const list = cells.Handles<MessageInfo>()
+        const st = self.Prepare("SELECT " + StoreMsgCols() + " FROM messages m WHERE m.folder = ? AND (m.flags & 16) = 0 ORDER BY m.date ASC")
+        discard st.BindInt64(1, folderId)
+        while st.Step() == sqlite.Row() {
+            list.Add(self.ReadMessage(st))
+        }
+        return list
+    }
+
+    fn UnreadInboxes(self) i32 {
+        const st = self.Prepare("SELECT COUNT(*) FROM messages m JOIN folders f ON f.id = m.folder WHERE f.role = 'inbox' AND (m.flags & ?) = 0")
+        discard st.BindInt(1, ((1 | 16) | 256) | 8)
+        return st.ColumnInt(0) if st.Step() == sqlite.Row() else 0
+    }
+
+    fn DueMessages(self, before i64) cells.List<MessageInfo> {
+        const list = cells.Handles<MessageInfo>()
+        const st = self.Prepare("SELECT " + StoreMsgCols() + " FROM messages m WHERE m.due > 0 AND m.due <= ? AND (m.flags & 2) != 0 AND (m.flags & 64) = 0")
+        discard st.BindInt64(1, before)
+        while st.Step() == sqlite.Row() {
+            list.Add(self.ReadMessage(st))
+        }
+        return list
+    }
+
+    fn RemoveAccount(self, account String) void {
+        const fl = self.Folders(account)
+        for f in fl.Items() {
+            self.RemoveFolder(f.IdValue())
+        }
+        const st = self.Prepare("DELETE FROM ops WHERE account = ?")
+        discard st.BindText(1, account)
+        discard st.Step()
+        const ob = self.Prepare("DELETE FROM outbox WHERE account = ?")
+        discard ob.BindText(1, account)
+        discard ob.Step()
+        const kv = self.Prepare("DELETE FROM kv WHERE account = ?")
+        discard kv.BindText(1, account)
+        discard kv.Step()
+        const sn = self.Prepare("DELETE FROM snoozes WHERE account = ?")
+        discard sn.BindText(1, account)
+        discard sn.Step()
+    }
+
+    fn FolderChain(self, all cells.List<Folder>, f Folder) String {
+        const names = cells.Texts()
+        const seen = cells.TextSet()
+        var cur = f.Clone()
+        while !cur.IsNull() && seen.Add(cur.Path()) {
+            names.Insert(0, values.Down(cur.Name()))
+            var up = NoFolder()
+            if cur.Parent() != "" {
+                for o in all.Items() {
+                    if o.Path() == cur.Parent() {
+                        up = o.Clone()
+                    }
+                }
+            }
+            cur = up.Clone()
+        }
+        return cells.Join("/", names.Copy())
+    }
+
+    fn BeginProtocolSwitch(self, account String) void {
+        const all = self.Folders(account)
+        const lines = cells.Texts()
+        const earlier = cells.Or(self.GetValue(account, "folder-remap"), "")
+        if earlier != "" {
+            lines.Add(strings.Copy(earlier))
+        }
+        const keep = cells.Texts()
+        const kept = cells.Or(self.GetValue(account, "message-keep"), "")
+        if kept != "" {
+            keep.Add(strings.Copy(kept))
+        }
+        const st = self.Prepare("SELECT m.message_id, m.flags, m.due FROM messages m JOIN folders f ON f.id = m.folder WHERE m.account = ? AND f.local = 0 AND m.message_id != '' AND ((m.flags & ?) != 0 OR m.due > 0)")
+        discard st.BindText(1, account)
+        discard st.BindInt(2, (128 | 4) | 32)
+        while st.Step() == sqlite.Row() {
+            keep.Add(StoreText(st, 0) + "\t" + format.I32(st.ColumnInt(1) & ((128 | 4) | 32)) + "\t" + format.I64(st.ColumnInt64(2)))
+        }
+        self.Begin()
+        for f in all.Items() {
+            if f.Local() continue
+            if earlier == "" {
+                lines.Add(f.Path() + "\t" + f.Role() + "\t" + self.FolderChain(all, f) + "\t" + format.I32(1 if f.Favorite() else 0))
+            }
+            self.RemoveFolder(f.IdValue())
+        }
+        if lines.Size() > 0 {
+            self.SetValue(account, "folder-remap", .Some(cells.Join("\n", lines.Copy())))
+        }
+        if keep.Size() > 0 {
+            self.SetValue(account, "message-keep", .Some(cells.Join("\n", keep.Copy())))
+        }
+        self.Commit()
+    }
+
+    fn FinishProtocolSwitch(self, account String) cells.Map<String, String> {
+        const moved = cells.TextTable()
+        const saved = cells.Or(self.GetValue(account, "folder-remap"), "")
+        if saved == "" return moved
+        const all = self.Folders(account)
+        const byRole = cells.TextMap<Folder>(fn(value Folder) Folder { value.Clone() })
+        const byChain = cells.TextMap<Folder>(fn(value Folder) Folder { value.Clone() })
+        var remote = 0
+        for f in all.Items() {
+            if f.Local() continue
+            remote += 1
+            if f.Role() != "" && !byRole.Has(f.Role()) {
+                byRole.Set(f.Role(), f.Clone())
+            }
+            const chain = self.FolderChain(all, f)
+            if !byChain.Has(chain) {
+                byChain.Set(strings.Copy(chain), f.Clone())
+            }
+        }
+        if remote == 0 return moved
+        self.Begin()
+        for line in cells.Split(saved, "\n", 0).Items() {
+            const p = cells.Split(line, "\t", 0)
+            if p.Size() < 4 continue
+            var hit = values.ValueOr<Folder>(byRole.Get(p.At(1)), NoFolder()) if p.At(1) != "" else NoFolder()
+            if hit.IsNull() {
+                hit = values.ValueOr<Folder>(byChain.Get(p.At(2)), NoFolder())
+            }
+            if hit.IsNull() continue
+            moved.Set(p.At(0), hit.Path())
+            if p.At(3) == "1" {
+                self.SetFavorite(hit.IdValue(), true)
+            }
+            const up = self.Prepare("UPDATE snoozes SET origin = ? WHERE account = ? AND origin = ?")
+            discard up.BindText(1, hit.Path())
+            discard up.BindText(2, account)
+            discard up.BindText(3, p.At(0))
+            discard up.Step()
+        }
+        self.SetValue(account, "folder-remap", .None)
+        self.Commit()
+        return moved
+    }
+
+    fn RestoreMessageState(self, account String) void {
+        const saved = cells.Or(self.GetValue(account, "message-keep"), "")
+        if saved == "" return
+        const left = cells.Texts()
+        self.Begin()
+        for line in cells.Split(saved, "\n", 0).Items() {
+            const p = cells.Split(line, "\t", 0)
+            if p.Size() < 3 continue
+            const st = self.Prepare("UPDATE messages SET flags = flags | ?, due = CASE WHEN ? > 0 THEN ? ELSE due END WHERE account = ? AND message_id = ?")
+            const due = numeric.ParseInt64(p.At(2))
+            discard st.BindInt(1, numeric.ParseInt(p.At(1)))
+            discard st.BindInt64(2, due)
+            discard st.BindInt64(3, due)
+            discard st.BindText(4, account)
+            discard st.BindText(5, p.At(0))
+            discard st.Step()
+            if self.Db().Changes() == 0 {
+                left.Add(strings.Copy(line))
+            }
+        }
+        self.SetValue(account, "message-keep", .Some(cells.Join("\n", left.Copy())) if left.Size() > 0 else .None)
+        self.Commit()
+    }
+
+    fn CacheBytes(self) i64 {
+        const st = self.Prepare("SELECT COALESCE(SUM(LENGTH(raw)), 0) FROM messages")
+        return st.ColumnInt64(0) if st.Step() == sqlite.Row() else 0
+    }
+
+    fn Prune(self, limitBytes i64) void {
+        var total = self.CacheBytes()
+        if total <= limitBytes return
+        const st = self.Prepare("SELECT m.id, LENGTH(m.raw) FROM messages m JOIN folders f ON f.id = m.folder WHERE m.raw IS NOT NULL AND f.local = 0 ORDER BY m.date ASC")
+        const drop = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+        while st.Step() == sqlite.Row() && total > limitBytes {
+            drop.Add(st.ColumnInt64(0))
+            total -= st.ColumnInt64(1)
+        }
+        self.Begin()
+        const up = self.Prepare("UPDATE messages SET raw = NULL WHERE id = ?")
+        for id in drop.Items() {
+            discard up.Reset()
+            discard up.BindInt64(1, id)
+            discard up.Step()
+        }
+        self.Commit()
+    }
+}
+
+fn NoStore() Store { Store { cell = cells.NullCell<storeData>() } }
+
+fn storeFields() storeData {
+
+    storeData {
+        db = sqlite.NilDatabase()
+        path = ""
+        changedEvent = cells.NewSignal<String>()
+        foldersChangedEvent = cells.NewSignal<String>()
+    }
+}
+
+fn freshStore() Store {
+
+    Store { cell = cells.NewCell(storeFields()) }
+}
+
+fn NewStore(path String) Result<Store, values.Fault> {
+    const made = freshStore()
+    made.SetPath(strings.Copy(path))
+    discard values.MakeDirectories(values.DirectoryName(path))
+    var made2 = sqlite.NilDatabase()
+    const code = sqlite.OpenV2(path, &made2, sqlite.OpenReadWrite() | sqlite.OpenCreate(), "")
+    made.SetDb(made2.Clone())
+    if code != sqlite.Ok() {
+        return .Err(values.NewFault("GLib.IOError.FAILED", "Cannot open " + path))
+    }
+    discard gio.Chmod(path, 384)
+    made.Exec("PRAGMA journal_mode=WAL")
+    made.Exec("PRAGMA synchronous=NORMAL")
+    made.Exec("PRAGMA foreign_keys=ON")
+    made.Exec("CREATE TABLE IF NOT EXISTS folders (\n                id INTEGER PRIMARY KEY, account TEXT NOT NULL, path TEXT NOT NULL, name TEXT, role TEXT, delim TEXT,\n                uidvalidity INTEGER DEFAULT 0, uidnext INTEGER DEFAULT 0, modseq INTEGER DEFAULT 0,\n                UNIQUE(account, path))")
+    made.Exec("CREATE TABLE IF NOT EXISTS messages (\n                id INTEGER PRIMARY KEY, folder INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE, account TEXT NOT NULL,\n                uid INTEGER NOT NULL, message_id TEXT, in_reply_to TEXT, refs TEXT, thread TEXT, subject TEXT,\n                sender_name TEXT, sender_email TEXT, to_list TEXT, cc_list TEXT, date INTEGER, flags INTEGER DEFAULT 0,\n                size INTEGER DEFAULT 0, has_attach INTEGER DEFAULT 0, preview TEXT DEFAULT '', raw BLOB,\n                UNIQUE(folder, uid))")
+    made.AddColumn("folders", "sync_state", "TEXT DEFAULT ''")
+    made.AddColumn("folders", "parent", "TEXT DEFAULT ''")
+    made.AddColumn("folders", "favorite", "INTEGER DEFAULT 0")
+    made.AddColumn("folders", "local", "INTEGER DEFAULT 0")
+    made.AddColumn("folders", "shared", "INTEGER DEFAULT 0")
+    made.AddColumn("messages", "rid", "TEXT DEFAULT ''")
+    made.AddColumn("messages", "conv", "TEXT DEFAULT ''")
+    made.AddColumn("messages", "keywords", "TEXT DEFAULT ''")
+    made.AddColumn("messages", "importance", "INTEGER DEFAULT 0")
+    made.AddColumn("messages", "focus", "INTEGER DEFAULT -1")
+    made.AddColumn("messages", "due", "INTEGER DEFAULT 0")
+    made.AddColumn("messages", "list_unsub", "TEXT DEFAULT ''")
+    made.AddColumn("messages", "list_id", "TEXT DEFAULT ''")
+    made.AddColumn("messages", "receipt_to", "TEXT DEFAULT ''")
+    made.Exec("CREATE INDEX IF NOT EXISTS messages_thread ON messages(account, thread)")
+    made.Exec("CREATE INDEX IF NOT EXISTS messages_date ON messages(folder, date)")
+    made.Exec("CREATE INDEX IF NOT EXISTS messages_mid ON messages(account, message_id)")
+    made.Exec("CREATE INDEX IF NOT EXISTS messages_rid ON messages(folder, rid)")
+    made.Exec("CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(subject, sender, recipients, body, tokenize='unicode61 remove_diacritics 2')")
+    made.Exec("CREATE TABLE IF NOT EXISTS addresses (email TEXT PRIMARY KEY, name TEXT, uses INTEGER DEFAULT 0, last INTEGER DEFAULT 0)")
+    made.Exec("CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY, account TEXT, raw BLOB, recipients TEXT, sender TEXT, send_at INTEGER, error TEXT DEFAULT '')")
+    made.AddColumn("outbox", "subject", "TEXT DEFAULT ''")
+    made.Exec("CREATE TABLE IF NOT EXISTS ops (id INTEGER PRIMARY KEY, account TEXT, kind TEXT, folder TEXT, uids TEXT, arg TEXT)")
+    made.Exec("CREATE TABLE IF NOT EXISTS kv (account TEXT NOT NULL, key TEXT NOT NULL, value TEXT, PRIMARY KEY(account, key))")
+    made.Exec("CREATE TABLE IF NOT EXISTS snoozes (id INTEGER PRIMARY KEY, account TEXT, message_id TEXT, until INTEGER, origin TEXT, subject TEXT)")
+    made.Exec("CREATE TABLE IF NOT EXISTS focus_senders (email TEXT PRIMARY KEY, focus INTEGER)")
+    made.Exec("CREATE TABLE IF NOT EXISTS junk_tokens (token TEXT PRIMARY KEY, good INTEGER DEFAULT 0, bad INTEGER DEFAULT 0)")
+    .Ok(made)
+}
+
+fn StoreFolderCols() String { "id, account, path, name, role, delim, uidvalidity, uidnext, modseq, sync_state, parent, favorite, local, shared" }
+
+fn StoreMsgCols() String { "m.id, m.folder, m.account, m.uid, m.message_id, m.in_reply_to, m.refs, m.thread, m.subject, m.sender_name, m.sender_email, m.to_list, m.cc_list, m.date, m.flags, m.size, m.has_attach, m.preview, m.raw IS NOT NULL, m.rid, m.conv, m.keywords, m.importance, m.focus, m.due, m.list_unsub, m.list_id, m.receipt_to" }
+
+fn StoreText(st sqlite.Statement, colValue i32) String {
+    const s = st.ColumnText(colValue)
+    return cells.Or(s, "")
+}
+
+fn StoreFlagsFrom(list cells.List<String>) i32 {
+    var f = 0
+    for s in list.Items() {
+        const subject = values.Down(s)
+        if subject == "\\seen" {
+            f = f | 1
+        }
+        if subject == "\\flagged" {
+            f = f | 2
+        }
+        if subject == "\\answered" {
+            f = f | 4
+        }
+        if subject == "\\draft" {
+            f = f | 8
+        }
+        if subject == "\\deleted" {
+            f = f | 16
+        }
+        if subject == "$forwarded" {
+            f = f | 32
+        }
+        if subject == "$completed" {
+            f = f | 64
+        }
+        if subject == "$pinned" {
+            f = f | 128
+        }
+        if subject == "$junk" || subject == "junk" {
+            f = f | 256
+        }
+        if subject == "$notjunk" || subject == "nonjunk" {
+            f = f | 512
+        }
+        if subject == "$mdnsent" {
+            f = f | 1024
+        }
+    }
+    return f
+}
+
+fn StoreKeywordsFrom(list cells.List<String>) String {
+    const parts = cells.Texts()
+    for s in list.Items() {
+        if strings.StartsWith(s, "\\") || strings.StartsWith(s, "$") continue
+        const low = values.Down(s)
+        if low == "junk" || low == "nonjunk" || low == "notjunk" continue
+        const name = ToCategory(s)
+        if name != "" && !parts.Contains(name) {
+            parts.Add(strings.Copy(name))
+        }
+    }
+    return cells.Join(cells.CharText(31), parts.Copy())
+}
+
+fn StoreMakePreview(body String) String {
+    const sb = cells.NewWriter()
+    var chars = 0
+    var space = false
+    var i = 0
+    var c u32 = 0
+    while chars < 200 && cells.NextChar(body, &i, &c) {
+        if c == 13 || c == 10 || c == 9 || c == 32 {
+            space = chars > 0
+            continue
+        }
+        if space {
+            sb.AppendChar(32)
+            chars += 1
+            space = false
+            if chars >= 200 break
+        }
+        sb.AppendChar(c)
+        chars += 1
+    }
+    return sb.Text()
+}
+
+fn StoreOrderBy(o ListOptions) String {
+    const dir = "ASC" if o.Ascending() else "DESC"
+    var key Option<String> = .None
+    const subject = o.Sort()
+    match subject {
+        Sender: {
+            key = .Some("lower(CASE WHEN m.sender_name != '' THEN m.sender_name ELSE m.sender_email END) " + ("ASC" if o.Ascending() else "DESC") + ", m.date DESC")
+        }
+        Subject: {
+            key = .Some("lower(m.subject) " + dir + ", m.date DESC")
+        }
+        Size: {
+            key = .Some("m.size " + dir)
+        }
+        Flagged: {
+            key = .Some("(m.flags & 2) " + dir + ", m.date DESC")
+        }
+        Unread: {
+            key = .Some("(m.flags & 1) " + ("DESC" if o.Ascending() else "ASC") + ", m.date DESC")
+        }
+        _: {
+            key = .Some("m.date " + dir)
+        }
+    }
+    return " ORDER BY (m.flags & 128) DESC, " + cells.OrEmpty(key)
+}
+
+fn StoreFtsQuery(q String) String {
+    const parts = cells.Texts()
+    for raw in cells.Split(q, " ", 0).Items() {
+        const t = values.Replaced(cells.Strip(raw), "\"", "")
+        if t == "" continue
+        parts.Add("\"" + t + "\"*")
+    }
+    return cells.Join(" ", parts.Copy())
+}
+
+struct threadLink {
+    id i64
+    known bool
+    current String
+    grouped bool
+    group String
+}
+
+/// Reads the messages of an account over a connection of its own and works out their threads.
+fn threadLinks(path String, account String) Option<col.Vec<threadLink>> {
+    const background = sinty.EnterBackgroundWork()
+    const links = readThreadLinks(path, account)
+    background.Finish()
+    links
+}
+
+fn readThreadLinks(path String, account String) Option<col.Vec<threadLink>> {
+    var reading = sqlite.NilDatabase()
+    if sqlite.OpenV2(path, &reading, sqlite.OpenReadOnly(), "") != sqlite.Ok() return .None
+    discard reading.BusyTimeout(5000)
+    const current = cells.LongMap<String>(fn(value String) String { strings.Copy(value) })
+    const groups = NewThreader().Group(StoreThreadInputs(reading, account, current))
+    var links = col.NewVec<threadLink>()
+    for id in groups.Keys().Items() {
+        const held = current.Get(id)
+        links.Push(threadLink { id = id known = held.IsSome() current = cells.OrEmpty(held) grouped = true group = groups.At(id) })
+    }
+    .Some(links)
+}
+
+fn StoreThreadInputs(d sqlite.Database, account String, current cells.Map<i64, String>) cells.List<ThreadInput> {
+    const inputs = cells.Handles<ThreadInput>()
+    var st = sqlite.NilStatement()
+    var made = sqlite.NilStatement()
+    const code = d.PrepareV2("SELECT id, message_id, in_reply_to, refs, thread, conv FROM messages WHERE account = ?", &made)
+    st = made.Clone()
+    discard st.BindText(1, account)
+    while st.Step() == sqlite.Row() {
+        const id = st.ColumnInt64(0)
+        const input = NewThreadInput(id, StoreText(st, 1), StoreText(st, 2), StoreText(st, 3))
+        input.SetConv(StoreText(st, 5))
+        inputs.Add(input.Clone())
+        current.Set(id, StoreText(st, 4))
+    }
+    return inputs
+}
+
+fn ToKeyword(category String) String {
+    const sb = cells.NewWriter()
+    var c u32 = 0
+    var i = 0
+    const clean = cells.Strip(category)
+    while cells.NextChar(clean, &i, &c) {
+        if c == 32 {
+            sb.AppendChar(95)
+        } else {
+            if c == 40 || c == 41 || c == 123 || c == 125 || c == 34 || c == 92 || c == 93 || c == 37 || c == 42 || c < 0x21 {
+                sb.AppendChar(95)
+            } else {
+                sb.AppendChar(c)
+            }
+        }
+    }
+    return Encode(sb.Text())
+}
+
+fn ToCategory(keyword String) String {
+    return values.Replaced(Decode(keyword), "_", " ")
+}

@@ -1,0 +1,1320 @@
+package lettere
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.text as strings
+
+struct pstPropData {
+    id u16
+    typeValue u16
+    value values.Octets
+}
+
+struct PstProp implements cells.Handle<PstProp> {
+    cell cells.Cell<pstPropData>
+
+    fn Clone(self) PstProp { PstProp { cell = self.cell.Clone() } }
+
+    fn Same(self, other PstProp) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn IdValue(self) u16 { cells.Read(self.cell, fn(data pstPropData) u16 { data.id }) }
+
+    fn SetIdValue(self, value u16) void { self.cell.Edit(fn(&data pstPropData) void capture(value) { data.id = value }) }
+
+    fn Type(self) u16 { cells.Read(self.cell, fn(data pstPropData) u16 { data.typeValue }) }
+
+    fn SetType(self, value u16) void { self.cell.Edit(fn(&data pstPropData) void capture(value) { data.typeValue = value }) }
+
+    fn Value(self) values.Octets { cells.Read(self.cell, fn(data pstPropData) values.Octets { data.value.Clone() }) }
+
+    fn SetValue(self, value values.Octets) void { self.cell.Edit(fn(&data pstPropData) void capture(value) { data.value = value.Clone() }) }
+}
+
+fn NoPstProp() PstProp { PstProp { cell = cells.NullCell<pstPropData>() } }
+
+fn pstPropFields() pstPropData {
+
+    pstPropData {
+        id = 0
+        typeValue = 0
+        value = values.NoOctets()
+    }
+}
+
+fn freshPstProp() PstProp {
+
+    PstProp { cell = cells.NewCell(pstPropFields()) }
+}
+
+fn NewPstProp(id u16, typeValue u16, valueValue values.Octets) PstProp {
+    const made = freshPstProp()
+    made.SetIdValue(id)
+    made.SetType(typeValue)
+    made.SetValue(valueValue.Copy())
+    made
+}
+
+struct pstExportFolderData {
+    name String
+    messages cells.List<values.Octets>
+    flags cells.List<i32>
+    children cells.List<PstExportFolder>
+}
+
+struct PstExportFolder implements cells.Handle<PstExportFolder> {
+    cell cells.Cell<pstExportFolderData>
+
+    fn Clone(self) PstExportFolder { PstExportFolder { cell = self.cell.Clone() } }
+
+    fn Same(self, other PstExportFolder) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data pstExportFolderData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data pstExportFolderData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Messages(self) cells.List<values.Octets> { cells.Read(self.cell, fn(data pstExportFolderData) cells.List<values.Octets> { data.messages.Clone() }) }
+
+    fn SetMessages(self, value cells.List<values.Octets>) void { self.cell.Edit(fn(&data pstExportFolderData) void capture(value) { data.messages = value.Clone() }) }
+
+    fn Flags(self) cells.List<i32> { cells.Read(self.cell, fn(data pstExportFolderData) cells.List<i32> { data.flags.Clone() }) }
+
+    fn SetFlags(self, value cells.List<i32>) void { self.cell.Edit(fn(&data pstExportFolderData) void capture(value) { data.flags = value.Clone() }) }
+
+    fn Children(self) cells.List<PstExportFolder> { cells.Read(self.cell, fn(data pstExportFolderData) cells.List<PstExportFolder> { data.children.Clone() }) }
+
+    fn SetChildren(self, value cells.List<PstExportFolder>) void { self.cell.Edit(fn(&data pstExportFolderData) void capture(value) { data.children = value.Clone() }) }
+
+    fn Add(self, raw values.Octets, f i32) void {
+        self.Messages().Add(raw.Copy())
+        self.Flags().Add(f)
+    }
+}
+
+fn NoPstExportFolder() PstExportFolder { PstExportFolder { cell = cells.NullCell<pstExportFolderData>() } }
+
+fn pstExportFolderFields() pstExportFolderData {
+
+    pstExportFolderData {
+        name = ""
+        messages = octetsList()
+        flags = cells.Ints()
+        children = cells.Handles<PstExportFolder>()
+    }
+}
+
+fn freshPstExportFolder() PstExportFolder {
+
+    PstExportFolder { cell = cells.NewCell(pstExportFolderFields()) }
+}
+
+fn NewPstExportFolder(name String) PstExportFolder {
+    const made = freshPstExportFolder()
+    made.SetName(strings.Copy(name))
+    made
+}
+
+struct heapData {
+    items cells.List<values.Octets>
+    client u8
+    used i32
+}
+
+struct Heap implements cells.Handle<Heap> {
+    cell cells.Cell<heapData>
+
+    fn Clone(self) Heap { Heap { cell = self.cell.Clone() } }
+
+    fn Same(self, other Heap) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Items(self) cells.List<values.Octets> { cells.Read(self.cell, fn(data heapData) cells.List<values.Octets> { data.items.Clone() }) }
+
+    fn SetItems(self, value cells.List<values.Octets>) void { self.cell.Edit(fn(&data heapData) void capture(value) { data.items = value.Clone() }) }
+
+    fn Client(self) u8 { cells.Read(self.cell, fn(data heapData) u8 { data.client }) }
+
+    fn SetClient(self, value u8) void { self.cell.Edit(fn(&data heapData) void capture(value) { data.client = value }) }
+
+    fn Used(self) i32 { cells.Read(self.cell, fn(data heapData) i32 { data.used }) }
+
+    fn SetUsed(self, value i32) void { self.cell.Edit(fn(&data heapData) void capture(value) { data.used = value }) }
+
+    fn Alloc(self, d values.Octets) u32 {
+        self.Items().Add(d.Copy())
+        self.SetUsed(self.Used() + (d.Size() + d.Size() % 2 + 2))
+        return values.UintOfI32(values.ShlI32(self.Items().Size(), 5))
+    }
+
+    fn Build(self, root u32) values.Octets {
+        var size = 12
+        for it in self.Items().Items() {
+            size += it.Size() + it.Size() % 2
+        }
+        const map = size
+        const b = values.NewOctets(map + 4 + (self.Items().Size() + 1) * 2)
+        b.Set(2, 0xEC)
+        b.Set(3, self.Client())
+        PstWriterP32(b, 4, root)
+        PstWriterP16(b, 0, values.UintOfI32(map))
+        PstWriterP16(b, map, values.UintOfI32(self.Items().Size()))
+        PstWriterP16(b, map + 2, 0)
+        var o = 12
+        var i = 0
+        while i < self.Items().Size() {
+            PstWriterP16(b, map + 4 + i * 2, values.UintOfI32(o))
+            const d = self.Items().At(i).Copy()
+            b.Write(o, d, 0, d.Size())
+            o += d.Size() + d.Size() % 2
+            i += 1
+        }
+        PstWriterP16(b, map + 4 + self.Items().Size() * 2, values.UintOfI32(o))
+        return b.Copy()
+    }
+}
+
+fn NoHeap() Heap { Heap { cell = cells.NullCell<heapData>() } }
+
+fn heapFields() heapData {
+
+    heapData {
+        items = octetsList()
+        client = 0
+        used = 12
+    }
+}
+
+fn freshHeap() Heap {
+
+    Heap { cell = cells.NewCell(heapFields()) }
+}
+
+fn NewHeap(client u8) Heap {
+    const made = freshHeap()
+    made.SetClient(client)
+    made
+}
+
+struct subnodeSetData {
+    nids cells.List<u32>
+    data cells.List<u64>
+    subs cells.List<u64>
+    next u32
+}
+
+struct SubnodeSet implements cells.Handle<SubnodeSet> {
+    cell cells.Cell<subnodeSetData>
+
+    fn Clone(self) SubnodeSet { SubnodeSet { cell = self.cell.Clone() } }
+
+    fn Same(self, other SubnodeSet) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Nids(self) cells.List<u32> { cells.Read(self.cell, fn(data subnodeSetData) cells.List<u32> { data.nids.Clone() }) }
+
+    fn SetNids(self, value cells.List<u32>) void { self.cell.Edit(fn(&data subnodeSetData) void capture(value) { data.nids = value.Clone() }) }
+
+    fn Data(self) cells.List<u64> { cells.Read(self.cell, fn(data subnodeSetData) cells.List<u64> { data.data.Clone() }) }
+
+    fn SetData(self, value cells.List<u64>) void { self.cell.Edit(fn(&data subnodeSetData) void capture(value) { data.data = value.Clone() }) }
+
+    fn Subs(self) cells.List<u64> { cells.Read(self.cell, fn(data subnodeSetData) cells.List<u64> { data.subs.Clone() }) }
+
+    fn SetSubs(self, value cells.List<u64>) void { self.cell.Edit(fn(&data subnodeSetData) void capture(value) { data.subs = value.Clone() }) }
+
+    fn Next(self) u32 { cells.Read(self.cell, fn(data subnodeSetData) u32 { data.next }) }
+
+    fn SetNext(self, value u32) void { self.cell.Edit(fn(&data subnodeSetData) void capture(value) { data.next = value }) }
+
+    fn Add(self, d u64, s u64, typeValue u32) u32 {
+        const before = self.Next()
+        self.SetNext(values.AddU32(self.Next(), 1))
+        const nid = values.ShlU32(before, 5) | typeValue
+        self.Nids().Add(nid)
+        self.Data().Add(d)
+        self.Subs().Add(s)
+        return nid
+    }
+
+    fn AddFixed(self, nid u32, d u64, s u64) void {
+        self.Nids().Add(nid)
+        self.Data().Add(d)
+        self.Subs().Add(s)
+    }
+}
+
+fn NoSubnodeSet() SubnodeSet { SubnodeSet { cell = cells.NullCell<subnodeSetData>() } }
+
+fn subnodeSetFields() subnodeSetData {
+
+    subnodeSetData {
+        nids = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+        data = cells.NewList<u64>(fn(value u64) u64 { value }, fn(left u64, right u64) bool { left == right })
+        subs = cells.NewList<u64>(fn(value u64) u64 { value }, fn(left u64, right u64) bool { left == right })
+        next = 0x1000
+    }
+}
+
+fn freshSubnodeSet() SubnodeSet {
+
+    SubnodeSet { cell = cells.NewCell(subnodeSetFields()) }
+}
+
+fn NewSubnodeSet() SubnodeSet {
+    const made = freshSubnodeSet()
+    made
+}
+
+struct columnData {
+    tag u32
+    size i32
+    offset i32
+    bit i32
+}
+
+struct Column implements cells.Handle<Column> {
+    cell cells.Cell<columnData>
+
+    fn Clone(self) Column { Column { cell = self.cell.Clone() } }
+
+    fn Same(self, other Column) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Tag(self) u32 { cells.Read(self.cell, fn(data columnData) u32 { data.tag }) }
+
+    fn SetTag(self, value u32) void { self.cell.Edit(fn(&data columnData) void capture(value) { data.tag = value }) }
+
+    fn Size(self) i32 { cells.Read(self.cell, fn(data columnData) i32 { data.size }) }
+
+    fn SetSize(self, value i32) void { self.cell.Edit(fn(&data columnData) void capture(value) { data.size = value }) }
+
+    fn Offset(self) i32 { cells.Read(self.cell, fn(data columnData) i32 { data.offset }) }
+
+    fn SetOffset(self, value i32) void { self.cell.Edit(fn(&data columnData) void capture(value) { data.offset = value }) }
+
+    fn Bit(self) i32 { cells.Read(self.cell, fn(data columnData) i32 { data.bit }) }
+
+    fn SetBit(self, value i32) void { self.cell.Edit(fn(&data columnData) void capture(value) { data.bit = value }) }
+}
+
+fn NoColumn() Column { Column { cell = cells.NullCell<columnData>() } }
+
+fn columnFields() columnData {
+
+    columnData {
+        tag = 0
+        size = 0
+        offset = 0
+        bit = 0
+    }
+}
+
+fn freshColumn() Column {
+
+    Column { cell = cells.NewCell(columnFields()) }
+}
+
+fn NewColumn(tag u32, size i32) Column {
+    const made = freshColumn()
+    made.SetTag(tag)
+    made.SetSize(size)
+    made
+}
+
+struct pstWriterData {
+    body values.Octets
+    nextBid u64
+    nextPageBid u64
+    nextNid cells.List<u32>
+    bbtBid cells.List<u64>
+    bbtIb cells.List<u64>
+    bbtCb cells.List<i32>
+    nbtNid cells.List<u32>
+    nbtData cells.List<u64>
+    nbtSub cells.List<u64>
+    nbtParent cells.List<u32>
+    recordKey values.Octets
+    nbtRootBid u64
+    bbtRootBid u64
+}
+
+struct PstWriter implements cells.Handle<PstWriter> {
+    cell cells.Cell<pstWriterData>
+
+    fn Clone(self) PstWriter { PstWriter { cell = self.cell.Clone() } }
+
+    fn Same(self, other PstWriter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Body(self) values.Octets { cells.Read(self.cell, fn(data pstWriterData) values.Octets { data.body.Clone() }) }
+
+    fn SetBody(self, value values.Octets) void { self.cell.Edit(fn(&data pstWriterData) void capture(value) { data.body = value.Clone() }) }
+
+    fn NextBid(self) u64 { cells.Read(self.cell, fn(data pstWriterData) u64 { data.nextBid }) }
+
+    fn SetNextBid(self, value u64) void { self.cell.Edit(fn(&data pstWriterData) void capture(value) { data.nextBid = value }) }
+
+    fn NextPageBid(self) u64 { cells.Read(self.cell, fn(data pstWriterData) u64 { data.nextPageBid }) }
+
+    fn SetNextPageBid(self, value u64) void { self.cell.Edit(fn(&data pstWriterData) void capture(value) { data.nextPageBid = value }) }
+
+    fn NextNid(self) cells.List<u32> { cells.Read(self.cell, fn(data pstWriterData) cells.List<u32> { data.nextNid.Clone() }) }
+
+    fn SetNextNid(self, value cells.List<u32>) void { self.cell.Edit(fn(&data pstWriterData) void capture(value) { data.nextNid = value.Clone() }) }
+
+    fn BbtBid(self) cells.List<u64> { cells.Read(self.cell, fn(data pstWriterData) cells.List<u64> { data.bbtBid.Clone() }) }
+
+    fn SetBbtBid(self, value cells.List<u64>) void { self.cell.Edit(fn(&data pstWriterData) void capture(value) { data.bbtBid = value.Clone() }) }
+
+    fn BbtIb(self) cells.List<u64> { cells.Read(self.cell, fn(data pstWriterData) cells.List<u64> { data.bbtIb.Clone() }) }
+
+    fn SetBbtIb(self, value cells.List<u64>) void { self.cell.Edit(fn(&data pstWriterData) void capture(value) { data.bbtIb = value.Clone() }) }
+
+    fn BbtCb(self) cells.List<i32> { cells.Read(self.cell, fn(data pstWriterData) cells.List<i32> { data.bbtCb.Clone() }) }
+
+    fn SetBbtCb(self, value cells.List<i32>) void { self.cell.Edit(fn(&data pstWriterData) void capture(value) { data.bbtCb = value.Clone() }) }
+
+    fn NbtNid(self) cells.List<u32> { cells.Read(self.cell, fn(data pstWriterData) cells.List<u32> { data.nbtNid.Clone() }) }
+
+    fn SetNbtNid(self, value cells.List<u32>) void { self.cell.Edit(fn(&data pstWriterData) void capture(value) { data.nbtNid = value.Clone() }) }
+
+    fn NbtData(self) cells.List<u64> { cells.Read(self.cell, fn(data pstWriterData) cells.List<u64> { data.nbtData.Clone() }) }
+
+    fn SetNbtData(self, value cells.List<u64>) void { self.cell.Edit(fn(&data pstWriterData) void capture(value) { data.nbtData = value.Clone() }) }
+
+    fn NbtSub(self) cells.List<u64> { cells.Read(self.cell, fn(data pstWriterData) cells.List<u64> { data.nbtSub.Clone() }) }
+
+    fn SetNbtSub(self, value cells.List<u64>) void { self.cell.Edit(fn(&data pstWriterData) void capture(value) { data.nbtSub = value.Clone() }) }
+
+    fn NbtParent(self) cells.List<u32> { cells.Read(self.cell, fn(data pstWriterData) cells.List<u32> { data.nbtParent.Clone() }) }
+
+    fn SetNbtParent(self, value cells.List<u32>) void { self.cell.Edit(fn(&data pstWriterData) void capture(value) { data.nbtParent = value.Clone() }) }
+
+    fn RecordKey(self) values.Octets { cells.Read(self.cell, fn(data pstWriterData) values.Octets { data.recordKey.Clone() }) }
+
+    fn SetRecordKey(self, value values.Octets) void { self.cell.Edit(fn(&data pstWriterData) void capture(value) { data.recordKey = value.Clone() }) }
+
+    fn NbtRootBid(self) u64 { cells.Read(self.cell, fn(data pstWriterData) u64 { data.nbtRootBid }) }
+
+    fn SetNbtRootBid(self, value u64) void { self.cell.Edit(fn(&data pstWriterData) void capture(value) { data.nbtRootBid = value }) }
+
+    fn BbtRootBid(self) u64 { cells.Read(self.cell, fn(data pstWriterData) u64 { data.bbtRootBid }) }
+
+    fn SetBbtRootBid(self, value u64) void { self.cell.Edit(fn(&data pstWriterData) void capture(value) { data.bbtRootBid = value }) }
+
+    fn NewNid(self, typeValue u32) u32 {
+        const before = self.NextNid().At(values.IntOfU32(typeValue))
+        self.NextNid().Set(values.IntOfU32(typeValue), values.AddU32(self.NextNid().At(values.IntOfU32(typeValue)), 1))
+        const idx = before
+        return values.ShlU32(idx, 5) | typeValue
+    }
+
+    fn OffsetNow(self) u64 {
+        return values.AddU64(PstWriterDataStart(), values.UlongOfI32(self.Body().Size()))
+    }
+
+    fn WriteBlock(self, data values.Octets, internalBlock bool) u64 {
+        var bid = self.NextBid()
+        self.SetNextBid(values.AddU64(self.NextBid(), 4))
+        if internalBlock {
+            bid = bid | 2
+        }
+        const ib = self.OffsetNow()
+        const total = (data.Size() + 16 + 63) / 64 * 64
+        const blk = values.NewOctets(total)
+        blk.Write(0, data, 0, data.Size())
+        const t = total - 16
+        PstWriterP16(blk, t, values.UintOfI32(data.Size()))
+        PstWriterP16(blk, t + 2, u32.From(PstWriterSig(ib, bid)))
+        PstWriterP32(blk, t + 4, PstWriterCrc(data, data.Size()))
+        PstWriterP64(blk, t + 8, bid)
+        self.Body().AddAll(blk)
+        self.BbtBid().Add(bid)
+        self.BbtIb().Add(ib)
+        self.BbtCb().Add(data.Size())
+        return bid
+    }
+
+    fn WriteData(self, data values.Octets) u64 {
+        if data.Size() <= PstWriterBlockMax() return self.WriteBlock(data, false)
+        const bids = cells.NewList<u64>(fn(value u64) u64 { value }, fn(left u64, right u64) bool { left == right })
+        var o = 0
+        while o < data.Size() {
+            bids.Add(self.WriteBlock(data.Slice(o, numeric.MinInt(data.Size(), o + PstWriterBlockMax())), false))
+            o += PstWriterBlockMax()
+        }
+        const per = (PstWriterBlockMax() - 8) / 8
+        if bids.Size() <= per return self.Xblock(bids, 1, data.Size())
+        const xs = cells.NewList<u64>(fn(value u64) u64 { value }, fn(left u64, right u64) bool { left == right })
+        var i = 0
+        while i < bids.Size() {
+            const slice = cells.NewList<u64>(fn(value u64) u64 { value }, fn(left u64, right u64) bool { left == right })
+            var total = 0
+            var k = i
+            while k < numeric.MinInt(bids.Size(), i + per) {
+                slice.Add(bids.At(k))
+                total += numeric.MinInt(PstWriterBlockMax(), data.Size() - k * PstWriterBlockMax())
+                k += 1
+            }
+            xs.Add(self.Xblock(slice, 1, total))
+            i += per
+        }
+        return self.Xblock(xs, 2, data.Size())
+    }
+
+    fn Xblock(self, bids cells.List<u64>, level i32, total i32) u64 {
+        const b = values.NewOctets(8 + bids.Size() * 8)
+        b.Set(0, 1)
+        b.Set(1, values.ByteOfI32(level))
+        PstWriterP16(b, 2, values.UintOfI32(bids.Size()))
+        PstWriterP32(b, 4, values.UintOfI32(total))
+        for i in range(0, bids.Size(), 1) {
+            PstWriterP64(b, 8 + i * 8, bids.At(i))
+        }
+        return self.WriteBlock(b, true)
+    }
+
+    fn Node(self, nid u32, data u64, sub u64, parent u32) void {
+        self.NbtNid().Add(nid)
+        self.NbtData().Add(data)
+        self.NbtSub().Add(sub)
+        self.NbtParent().Add(parent)
+    }
+
+    fn WriteSubnodes(self, set SubnodeSet) u64 {
+        if set.Nids().Size() == 0 return 0
+        const order = cells.Ints()
+        for i in range(0, set.Nids().Size(), 1) {
+            order.Add(i)
+        }
+        order.Sort(fn(a i32, b i32) i32 capture(set) {
+            -1 if set.Nids().At(a) < set.Nids().At(b) else (1 if set.Nids().At(a) > set.Nids().At(b) else 0)
+        })
+        const per = (PstWriterBlockMax() - 8) / 24
+        const sls = cells.NewList<u64>(fn(value u64) u64 { value }, fn(left u64, right u64) bool { left == right })
+        const firsts = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+        var i = 0
+        while i < order.Size() {
+            const n = numeric.MinInt(per, order.Size() - i)
+            const b = values.NewOctets(8 + n * 24)
+            b.Set(0, 2)
+            b.Set(1, 0)
+            PstWriterP16(b, 2, values.UintOfI32(n))
+            for k in range(0, n, 1) {
+                const idx = order.At(i + k)
+                PstWriterP64(b, 8 + k * 24, u64.From(set.Nids().At(idx)))
+                PstWriterP64(b, 8 + k * 24 + 8, set.Data().At(idx))
+                PstWriterP64(b, 8 + k * 24 + 16, set.Subs().At(idx))
+            }
+            firsts.Add(set.Nids().At(order.At(i)))
+            sls.Add(self.WriteBlock(b, true))
+            i += per
+        }
+        if sls.Size() == 1 return sls.At(0)
+        const si = values.NewOctets(8 + sls.Size() * 16)
+        si.Set(0, 2)
+        si.Set(1, 1)
+        PstWriterP16(si, 2, values.UintOfI32(sls.Size()))
+        for k in range(0, sls.Size(), 1) {
+            PstWriterP64(si, 8 + k * 16, u64.From(firsts.At(k)))
+            PstWriterP64(si, 8 + k * 16 + 8, sls.At(k))
+        }
+        return self.WriteBlock(si, true)
+    }
+
+    fn ValueHnid(self, heap Heap, subs SubnodeSet, v values.Octets) u32 {
+        if v.Size() == 0 return 0
+        if v.Size() <= PstWriterHeapItemMax() - 64 && heap.Used() + v.Size() < 6000 return heap.Alloc(v)
+        return subs.Add(self.WriteData(v), 0, 0x1F)
+    }
+
+    fn Bth(self, heap Heap, records cells.List<values.Octets>, keySize i32, dataSize i32) u32 {
+        const rec = keySize + dataSize
+        var leaves = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+        var leafKeys = octetsList()
+        const per = (PstWriterHeapItemMax() - 64) / rec
+        var i = 0
+        while i < records.Size() {
+            const b = values.NewOctets(0)
+            var k = i
+            while k < numeric.MinInt(records.Size(), i + per) {
+                b.AddAll(records.At(k))
+                k += 1
+            }
+            leafKeys.Add(records.At(i).Slice(0, keySize))
+            leaves.Add(heap.Alloc(b))
+            i += per
+        }
+        var levels = 0
+        while leaves.Size() > 1 {
+            levels += 1
+            const up = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+            const upKeys = octetsList()
+            const iper = (PstWriterHeapItemMax() - 64) / (keySize + 4)
+            var i2 = 0
+            while i2 < leaves.Size() {
+                const b = values.NewOctets(0)
+                var k = i2
+                while k < numeric.MinInt(leaves.Size(), i2 + iper) {
+                    b.AddAll(leafKeys.At(k))
+                    const h = values.NewOctets(4)
+                    PstWriterP32(h, 0, leaves.At(k))
+                    b.AddAll(h)
+                    k += 1
+                }
+                upKeys.Add(leafKeys.At(i2))
+                up.Add(heap.Alloc(b))
+                i2 += iper
+            }
+            leaves = up.Clone()
+            leafKeys = upKeys.Clone()
+        }
+        const hdr = values.NewOctets(8)
+        hdr.Set(0, 0xB5)
+        hdr.Set(1, values.ByteOfI32(keySize))
+        hdr.Set(2, values.ByteOfI32(dataSize))
+        hdr.Set(3, values.ByteOfI32(levels))
+        PstWriterP32(hdr, 4, leaves.At(0) if records.Size() > 0 else 0)
+        return heap.Alloc(hdr)
+    }
+
+    fn WritePc(self, nid u32, parent u32, props cells.List<PstProp>, extra SubnodeSet, &dataBid u64, &subBid u64) void {
+        const heap = NewHeap(0xBC)
+        const found = extra.Clone()
+        const subs = found.Clone() if !found.IsNull() else NewSubnodeSet()
+        props.Sort(fn(a PstProp, b PstProp) i32 {
+            -1 if i32.From(a.IdValue()) < i32.From(b.IdValue()) else (1 if i32.From(a.IdValue()) > i32.From(b.IdValue()) else 0)
+        })
+        const recs = octetsList()
+        for p in props.Items() {
+            const r = values.NewOctets(8)
+            PstWriterP16(r, 0, u32.From(p.IdValue()))
+            PstWriterP16(r, 2, u32.From(p.Type()))
+            if PstWriterFixedType(p.Type()) {
+                var i = 0
+                while i < 4 && i < p.Value().Size() {
+                    r.Set(4 + i, p.Value().At(i))
+                    i += 1
+                }
+            } else {
+                PstWriterP32(r, 4, self.ValueHnid(heap, subs, p.Value()))
+            }
+            recs.Add(r.Copy())
+        }
+        const root = self.Bth(heap, recs, 2, 6)
+        dataBid = self.WriteBlock(heap.Build(root), false)
+        subBid = self.WriteSubnodes(subs)
+        if nid != 0 {
+            self.Node(nid, dataBid, subBid, parent)
+        }
+    }
+
+    fn WriteTc(self, nid u32, tags cells.List<u32>, rows cells.List<cells.Map<u32, values.Octets>>, rowIds cells.List<u32>, &dataBid u64, &subBid u64) void {
+        const cols = cells.Handles<Column>()
+        cols.Add(NewColumn(0x67F20003, 4))
+        cols.Add(NewColumn(0x67F30003, 4))
+        for t in tags.Items() {
+            const typeValue = values.UshortOfU32(t & 0xFFFF)
+            const size = 8 if i32.From(typeValue) == 0x0014 || i32.From(typeValue) == 0x0040 else (1 if i32.From(typeValue) == 0x000B else (2 if i32.From(typeValue) == 0x0002 else 4))
+            cols.Add(NewColumn(t, size))
+        }
+        var off = 0
+        const ordered = cells.Handles<Column>()
+        ordered.Add(cols.At(0))
+        ordered.Add(cols.At(1))
+        for want in cells.IntsOf([8, 4, 2, 1]).Items() {
+            for i in range(2, cols.Size(), 1) {
+                if cols.At(i).Size() == want {
+                    ordered.Add(cols.At(i))
+                }
+            }
+        }
+        var end4 = 0
+        var end2 = 0
+        var end1 = 0
+        for c in ordered.Items() {
+            c.SetOffset(off)
+            off += c.Size()
+            if c.Size() >= 4 {
+                end4 = off
+            }
+            if c.Size() >= 2 {
+                end2 = off
+            }
+            end1 = off
+        }
+        for i in range(0, cols.Size(), 1) {
+            cols.At(i).SetBit(i)
+        }
+        const ceb = (cols.Size() + 7) / 8
+        const rowSize = end1 + ceb
+        const heap = NewHeap(0x7C)
+        const subs = NewSubnodeSet()
+        const matrix = values.NewOctets(0)
+        const indexRecs = octetsList()
+        for r in range(0, rows.Size(), 1) {
+            const row = values.NewOctets(rowSize)
+            PstWriterP32(row, cols.At(0).Offset(), rowIds.At(r))
+            PstWriterP32(row, cols.At(1).Offset(), 1)
+            row.Set(end1, values.ByteOfI32(i32.From(row.At(end1)) | 0x80))
+            row.Set(end1, values.ByteOfI32(i32.From(row.At(end1)) | 0x40))
+            for c2 in cols.Items() {
+                if c2.Tag() == 0x67F20003 || c2.Tag() == 0x67F30003 continue
+                const v = values.ValueOr<values.Octets>(rows.At(r).Get(c2.Tag()), values.NoOctets())
+                if v.IsNull() continue
+                const typeValue = values.UshortOfU32(c2.Tag() & 0xFFFF)
+                const d = v.Copy()
+                if PstWriterFixedType(typeValue) || i32.From(typeValue) == 0x0014 || i32.From(typeValue) == 0x0040 {
+                    var i = 0
+                    while i < c2.Size() && i < d.Size() {
+                        row.Set(c2.Offset() + i, d.At(i))
+                        i += 1
+                    }
+                } else {
+                    PstWriterP32(row, c2.Offset(), self.ValueHnid(heap, subs, d))
+                }
+                row.Set(end1 + c2.Bit() / 8, values.ByteOfI32(i32.From(row.At(end1 + c2.Bit() / 8)) | i32.From(values.ByteOfI32(0x80 >> (c2.Bit() % 8)))))
+            }
+            matrix.AddAll(row)
+            const ir = values.NewOctets(8)
+            PstWriterP32(ir, 0, rowIds.At(r))
+            PstWriterP32(ir, 4, values.UintOfI32(r))
+            indexRecs.Add(ir.Copy())
+        }
+        indexRecs.Sort(fn(a values.Octets, b values.Octets) i32 {
+            const x = U32(a, 0)
+            const y = U32(b, 0)
+            return -1 if x < y else (1 if x > y else 0)
+        })
+        const indexHid = self.Bth(heap, indexRecs, 4, 4)
+        var rowsHnid u32 = 0
+        if matrix.Size() > 0 {
+            if matrix.Size() <= PstWriterHeapItemMax() - 64 && heap.Used() + matrix.Size() < 6000 {
+                rowsHnid = heap.Alloc(matrix)
+            } else {
+                const per = PstWriterBlockMax() / rowSize
+                const blocks = cells.NewList<u64>(fn(value u64) u64 { value }, fn(left u64, right u64) bool { left == right })
+                var r = 0
+                while r < rows.Size() {
+                    const n = numeric.MinInt(per, rows.Size() - r)
+                    blocks.Add(self.WriteBlock(matrix.Slice(r * rowSize, (r + n) * rowSize), false))
+                    r += per
+                }
+                const data = blocks.At(0) if blocks.Size() == 1 else self.Xblock(blocks, 1, matrix.Size())
+                rowsHnid = subs.Add(data, 0, 0x1F)
+            }
+        }
+        const info = values.NewOctets(22 + cols.Size() * 8)
+        info.Set(0, 0x7C)
+        info.Set(1, values.ByteOfI32(cols.Size()))
+        PstWriterP16(info, 2, values.UintOfI32(end4))
+        PstWriterP16(info, 4, values.UintOfI32(end2))
+        PstWriterP16(info, 6, values.UintOfI32(end1))
+        PstWriterP16(info, 8, values.UintOfI32(rowSize))
+        PstWriterP32(info, 10, indexHid)
+        PstWriterP32(info, 14, rowsHnid)
+        PstWriterP32(info, 18, 0)
+        const sorted = cells.Handles<Column>()
+        sorted.AddAll(cols)
+        sorted.Sort(fn(a Column, b Column) i32 {
+            -1 if a.Tag() < b.Tag() else (1 if a.Tag() > b.Tag() else 0)
+        })
+        for i in range(0, sorted.Size(), 1) {
+            PstWriterP32(info, 22 + i * 8, sorted.At(i).Tag())
+            PstWriterP16(info, 22 + i * 8 + 4, values.UintOfI32(sorted.At(i).Offset()))
+            info.Set(22 + i * 8 + 6, values.ByteOfI32(sorted.At(i).Size()))
+            info.Set(22 + i * 8 + 7, values.ByteOfI32(sorted.At(i).Bit()))
+        }
+        const root = heap.Alloc(info)
+        dataBid = self.WriteBlock(heap.Build(root), false)
+        subBid = self.WriteSubnodes(subs)
+        if nid != 0 {
+            self.Node(nid, dataBid, subBid, 0)
+        }
+    }
+
+    fn EntryId(self, nid u32) values.Octets {
+        const b = values.NewOctets(24)
+        b.Write(4, self.RecordKey(), 0, 16)
+        PstWriterP32(b, 20, nid)
+        return b.Copy()
+    }
+
+    fn FolderProps(self, p cells.List<PstProp>, name String, count i32, unread i32, subfolders bool) void {
+        p.Add(NewPstProp(DisplayName(), 0x001F, PstWriterUstr(name)))
+        p.Add(NewPstProp(ContentCount(), 0x0003, PstWriterI32(count)))
+        p.Add(NewPstProp(ContentUnread(), 0x0003, PstWriterI32(unread)))
+        p.Add(NewPstProp(0x360A, 0x000B, values.OctetsOfInts([i32.From(1 if subfolders else 0)])))
+        p.Add(NewPstProp(ContainerClass(), 0x001F, PstWriterUstr("IPF.Note")))
+    }
+
+    fn FolderRow(self, name String, count i32, unread i32, subfolders bool) cells.Map<u32, values.Octets> {
+        const m = cells.UintMap<values.Octets>(fn(value values.Octets) values.Octets { value.Clone() })
+        m.Set(0x3001001F, PstWriterUstr(name))
+        m.Set(0x36020003, PstWriterI32(count))
+        m.Set(0x36030003, PstWriterI32(unread))
+        m.Set(0x360A000B, values.OctetsOfInts([i32.From(1 if subfolders else 0)]))
+        m.Set(0x3613001F, PstWriterUstr("IPF.Note"))
+        return m
+    }
+
+    fn WriteMessage(self, raw values.Octets, flags i32, folder u32, &row cells.Map<u32, values.Octets>) u32 {
+        const msg = NewMimeMessage(raw)
+        const nid = self.NewNid(0x04)
+        const props = cells.Handles<PstProp>()
+        const subs = NewSubnodeSet()
+        props.Add(NewPstProp(MessageClass(), 0x001F, PstWriterUstr("IPM.Note")))
+        props.Add(NewPstProp(Subject(), 0x001F, PstWriterUstr(msg.Subject())))
+        const from = msg.From()
+        const sname = (from.At(0).Name() if from.At(0).Name() != "" else from.At(0).Email()) if from.Size() > 0 else ""
+        const semail = from.At(0).Email() if from.Size() > 0 else ""
+        props.Add(NewPstProp(SenderName(), 0x001F, PstWriterUstr(sname)))
+        props.Add(NewPstProp(SenderEmail(), 0x001F, PstWriterUstr(semail)))
+        props.Add(NewPstProp(SenderAddrtype(), 0x001F, PstWriterUstr("SMTP")))
+        props.Add(NewPstProp(SentReprName(), 0x001F, PstWriterUstr(sname)))
+        props.Add(NewPstProp(SentReprEmail(), 0x001F, PstWriterUstr(semail)))
+        props.Add(NewPstProp(DisplayTo(), 0x001F, PstWriterUstr(DisplayAddresses(msg.To()))))
+        props.Add(NewPstProp(DisplayCc(), 0x001F, PstWriterUstr(DisplayAddresses(msg.Cc()))))
+        const d = msg.Date()
+        const t = d.ToUnix() if !d.IsNull() else platform.DateTimeNowUtc().ToUnix()
+        props.Add(NewPstProp(DeliveryTime(), 0x0040, PstWriterFtime(t)))
+        props.Add(NewPstProp(ClientSubmitTime(), 0x0040, PstWriterFtime(t)))
+        var mflags = 1 if (flags & 1) != 0 else 0
+        if msg.Attachments().Size() > 0 {
+            mflags = mflags | 0x10
+        }
+        props.Add(NewPstProp(MessageFlags(), 0x0003, PstWriterI32(mflags)))
+        props.Add(NewPstProp(MessageSize(), 0x0003, PstWriterI32(raw.Size())))
+        props.Add(NewPstProp(Importance(), 0x0003, PstWriterI32(ImportanceOf(msg.Root()) + 1)))
+        if (flags & 2) != 0 {
+            props.Add(NewPstProp(FlagStatus(), 0x0003, PstWriterI32(1 if (flags & 64) != 0 else 2)))
+        }
+        props.Add(NewPstProp(Body(), 0x001F, PstWriterUstr(msg.BodyText())))
+        if msg.TextHtml() != "" {
+            props.Add(NewPstProp(Html(), 0x0102, values.OctetsOfText(msg.TextHtml())))
+        }
+        if msg.MessageId() != "" {
+            props.Add(NewPstProp(InternetMessageId(), 0x001F, PstWriterUstr("<" + msg.MessageId() + ">")))
+        }
+        if msg.InReplyTo() != "" {
+            props.Add(NewPstProp(InReplyTo(), 0x001F, PstWriterUstr("<" + msg.InReplyTo() + ">")))
+        }
+        const s = BytesToString(raw)
+        const hend = cells.IndexOf(s, "\r\n\r\n", 0)
+        if hend > 0 {
+            props.Add(NewPstProp(TransportHeaders(), 0x001F, PstWriterUstr(cells.Substring(s, 0, hend + 2))))
+        }
+        const rrows = cells.Handles<cells.Map<u32, values.Octets>>()
+        const rids = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+        var ri u32 = 0
+        for kind in cells.IntsOf([1, 2]).Items() {
+            for a in (msg.To() if kind == 1 else msg.Cc()).Items() {
+                const r = cells.UintMap<values.Octets>(fn(value values.Octets) values.Octets { value.Clone() })
+                r.Set(0x0C150003, PstWriterI32(kind))
+                r.Set(0x3001001F, PstWriterUstr(a.Name() if a.Name() != "" else a.Email()))
+                r.Set(0x3002001F, PstWriterUstr("SMTP"))
+                r.Set(0x3003001F, PstWriterUstr(a.Email()))
+                r.Set(0x39FE001F, PstWriterUstr(a.Email()))
+                rrows.Add(r.Clone())
+                const before = ri
+                ri = values.AddU32(ri, 1)
+                rids.Add(before)
+            }
+        }
+        var rdata u64 = 0
+        var rsub u64 = 0
+        const items = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+        items.Add(0x0C150003)
+        items.Add(0x3001001F)
+        items.Add(0x3002001F)
+        items.Add(0x3003001F)
+        items.Add(0x39FE001F)
+        self.WriteTc(0, items, rrows, rids, &rdata, &rsub)
+        subs.AddFixed(0x692, rdata, rsub)
+        if msg.Attachments().Size() > 0 {
+            const arows = cells.Handles<cells.Map<u32, values.Octets>>()
+            const aids = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+            for a in msg.Attachments().Items() {
+                const ap = cells.Handles<PstProp>()
+                ap.Add(NewPstProp(AttachMethod(), 0x0003, PstWriterI32(1)))
+                ap.Add(NewPstProp(AttachFilename(), 0x001F, PstWriterUstr(a.Filename())))
+                ap.Add(NewPstProp(AttachLongFilename(), 0x001F, PstWriterUstr(a.Filename())))
+                ap.Add(NewPstProp(DisplayName(), 0x001F, PstWriterUstr(a.Filename())))
+                ap.Add(NewPstProp(AttachMime(), 0x001F, PstWriterUstr(a.ContentType())))
+                ap.Add(NewPstProp(0x0E20, 0x0003, PstWriterI32(a.Data().Size())))
+                ap.Add(NewPstProp(AttachData(), 0x0102, a.Data()))
+                if a.ContentId() != "" {
+                    ap.Add(NewPstProp(AttachContentId(), 0x001F, PstWriterUstr(a.ContentId())))
+                }
+                var adata u64 = 0
+                var asub u64 = 0
+                self.WritePc(0, 0, ap, NoSubnodeSet(), &adata, &asub)
+                const anid = subs.Add(adata, asub, 0x05)
+                const ar = cells.UintMap<values.Octets>(fn(value values.Octets) values.Octets { value.Clone() })
+                ar.Set(0x37050003, PstWriterI32(1))
+                ar.Set(0x3707001F, PstWriterUstr(a.Filename()))
+                ar.Set(0x0E200003, PstWriterI32(a.Data().Size()))
+                arows.Add(ar.Clone())
+                aids.Add(anid)
+            }
+            var adata2 u64 = 0
+            var asub2 u64 = 0
+            const items2 = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+            items2.Add(0x37050003)
+            items2.Add(0x3707001F)
+            items2.Add(0x0E200003)
+            self.WriteTc(0, items2, arows, aids, &adata2, &asub2)
+            subs.AddFixed(0x671, adata2, asub2)
+        }
+        var data u64 = 0
+        var sub u64 = 0
+        self.WritePc(nid, folder, props, subs, &data, &sub)
+        row = cells.UintMap<values.Octets>(fn(value values.Octets) values.Octets { value.Clone() })
+        row.Set(0x0037001F, PstWriterUstr(msg.Subject()))
+        row.Set(0x0C1A001F, PstWriterUstr(sname))
+        row.Set(0x0E060040, PstWriterFtime(t))
+        row.Set(0x0E070003, PstWriterI32(mflags))
+        row.Set(0x0E080003, PstWriterI32(raw.Size()))
+        row.Set(0x00170003, PstWriterI32(ImportanceOf(msg.Root()) + 1))
+        row.Set(0x001A001F, PstWriterUstr("IPM.Note"))
+        row.Set(0x0E04001F, PstWriterUstr(DisplayAddresses(msg.To())))
+        return nid
+    }
+
+    fn WriteFolder(self, f PstExportFolder, parent u32, forcedNid u32) u32 {
+        const nid = forcedNid if forcedNid != 0 else self.NewNid(0x02)
+        const crow = cells.Handles<cells.Map<u32, values.Octets>>()
+        const cids = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+        var unread = 0
+        var i = 0
+        while i < f.Messages().Size() {
+            var row = cells.NullMap<u32, values.Octets>()
+            const m = self.WriteMessage(f.Messages().At(i), f.Flags().At(i), nid, &row)
+            crow.Add(row.Clone())
+            cids.Add(m)
+            if (f.Flags().At(i) & 1) == 0 {
+                unread += 1
+            }
+            i += 1
+        }
+        const hrows = cells.Handles<cells.Map<u32, values.Octets>>()
+        const hids = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+        for c in f.Children().Items() {
+            const cid = self.WriteFolder(c, nid, 0)
+            hrows.Add(self.FolderRow(c.Name(), c.Messages().Size(), 0, c.Children().Size() > 0))
+            hids.Add(cid)
+        }
+        var d u64 = 0
+        var s u64 = 0
+        const props = cells.Handles<PstProp>()
+        self.FolderProps(props, f.Name(), f.Messages().Size(), unread, f.Children().Size() > 0)
+        self.WritePc(nid, parent, props, NoSubnodeSet(), &d, &s)
+        self.WriteTc((nid & 0xFFFFFFE0) | 0x0D, PstWriterHierTags(), hrows, hids, &d, &s)
+        self.WriteTc((nid & 0xFFFFFFE0) | 0x0E, PstWriterContentTags(), crow, cids, &d, &s)
+        self.WriteTc((nid & 0xFFFFFFE0) | 0x0F, PstWriterContentTags(), cells.Handles<cells.Map<u32, values.Octets>>(), cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right }), &d, &s)
+        return nid
+    }
+
+    fn WriteBtree(self, nbt bool) u64 {
+        const count = self.NbtNid().Size() if nbt else self.BbtBid().Size()
+        const order = cells.Ints()
+        for i in range(0, count, 1) {
+            order.Add(i)
+        }
+        if nbt {
+            order.Sort(fn(a i32, b i32) i32 capture(self) {
+                -1 if self.NbtNid().At(a) < self.NbtNid().At(b) else (1 if self.NbtNid().At(a) > self.NbtNid().At(b) else 0)
+            })
+        } else {
+            order.Sort(fn(a i32, b i32) i32 capture(self) {
+                -1 if self.BbtBid().At(a) < self.BbtBid().At(b) else (1 if self.BbtBid().At(a) > self.BbtBid().At(b) else 0)
+            })
+        }
+        const esize = 32 if nbt else 24
+        const per = 488 / esize
+        var keys = cells.NewList<u64>(fn(value u64) u64 { value }, fn(left u64, right u64) bool { left == right })
+        var pages = cells.NewList<u64>(fn(value u64) u64 { value }, fn(left u64, right u64) bool { left == right })
+        var pageBids = cells.NewList<u64>(fn(value u64) u64 { value }, fn(left u64, right u64) bool { left == right })
+        var i = 0
+        while i < order.Size() || i == 0 && order.Size() == 0 {
+            const p = values.NewOctets(512)
+            const n = numeric.MinInt(per, order.Size() - i)
+            for k in range(0, n, 1) {
+                const idx = order.At(i + k)
+                const o = k * esize
+                if nbt {
+                    PstWriterP64(p, o, u64.From(self.NbtNid().At(idx)))
+                    PstWriterP64(p, o + 8, self.NbtData().At(idx))
+                    PstWriterP64(p, o + 16, self.NbtSub().At(idx))
+                    PstWriterP32(p, o + 24, self.NbtParent().At(idx))
+                } else {
+                    PstWriterP64(p, o, self.BbtBid().At(idx))
+                    PstWriterP64(p, o + 8, self.BbtIb().At(idx))
+                    PstWriterP16(p, o + 16, values.UintOfI32(self.BbtCb().At(idx)))
+                    PstWriterP16(p, o + 18, 2)
+                }
+            }
+            p.Set(488, values.ByteOfI32(n))
+            p.Set(489, values.ByteOfI32(per))
+            p.Set(490, values.ByteOfI32(esize))
+            p.Set(491, 0)
+            var bid u64 = 0
+            const ib = self.Page(p, nbt, &bid)
+            keys.Add((u64.From(self.NbtNid().At(order.At(i))) if nbt else self.BbtBid().At(order.At(i))) if n > 0 else 0)
+            pages.Add(ib)
+            pageBids.Add(bid)
+            if order.Size() == 0 break
+            i += per
+        }
+        var level = 0
+        while pages.Size() > 1 {
+            level += 1
+            const nk = cells.NewList<u64>(fn(value u64) u64 { value }, fn(left u64, right u64) bool { left == right })
+            const np = cells.NewList<u64>(fn(value u64) u64 { value }, fn(left u64, right u64) bool { left == right })
+            const nb = cells.NewList<u64>(fn(value u64) u64 { value }, fn(left u64, right u64) bool { left == right })
+            for i2 in range(0, pages.Size(), 20) {
+                const p = values.NewOctets(512)
+                const n = numeric.MinInt(20, pages.Size() - i2)
+                for k in range(0, n, 1) {
+                    PstWriterP64(p, k * 24, keys.At(i2 + k))
+                    PstWriterP64(p, k * 24 + 8, pageBids.At(i2 + k))
+                    PstWriterP64(p, k * 24 + 16, pages.At(i2 + k))
+                }
+                p.Set(488, values.ByteOfI32(n))
+                p.Set(489, 20)
+                p.Set(490, 24)
+                p.Set(491, values.ByteOfI32(level))
+                var bid u64 = 0
+                const ib = self.Page(p, nbt, &bid)
+                nk.Add(keys.At(i2))
+                np.Add(ib)
+                nb.Add(bid)
+            }
+            keys = nk.Clone()
+            pages = np.Clone()
+            pageBids = nb.Clone()
+        }
+        self.SetNbtRootBid(pageBids.At(0))
+        if !nbt {
+            self.SetBbtRootBid(pageBids.At(0))
+        }
+        return pages.At(0)
+    }
+
+    fn Page(self, p values.Octets, nbt bool, &bid u64) u64 {
+        while self.OffsetNow() % 512 != 0 {
+            self.Body().AddAll(values.OctetsOfInts([0]))
+        }
+        const ib = self.OffsetNow()
+        bid = self.NextPageBid()
+        self.SetNextPageBid(values.AddU64(self.NextPageBid(), 4))
+        p.Set(496, 0x81 if nbt else 0x80)
+        p.Set(497, 0x81 if nbt else 0x80)
+        PstWriterP16(p, 498, u32.From(PstWriterSig(ib, bid)))
+        PstWriterP32(p, 500, PstWriterCrc(p, 496))
+        PstWriterP64(p, 504, bid)
+        self.Body().AddAll(p)
+        return ib
+    }
+
+    fn WritePcNode(self, nid u32, props cells.List<PstProp>) void {
+        var d u64 = 0
+        var s u64 = 0
+        self.WritePc(nid, 0, props, NoSubnodeSet(), &d, &s)
+    }
+
+    fn Build(self, top PstExportFolder) Result<values.Octets, values.Fault> {
+        const store = cells.Handles<PstProp>()
+        store.Add(NewPstProp(0x0FF9, 0x0102, self.RecordKey()))
+        store.Add(NewPstProp(DisplayName(), 0x001F, PstWriterUstr(top.Name())))
+        store.Add(NewPstProp(IpmSubtreeEntryid(), 0x0102, self.EntryId(0x8022)))
+        store.Add(NewPstProp(0x35E3, 0x0102, self.EntryId(0x8062)))
+        store.Add(NewPstProp(0x35E7, 0x0102, self.EntryId(0x8042)))
+        store.Add(NewPstProp(0x340D, 0x0003, PstWriterI32(0x00040000)))
+        self.WritePcNode(0x21, store)
+        const names = cells.Handles<PstProp>()
+        names.Add(NewPstProp(0x0001, 0x0003, PstWriterI32(251)))
+        names.Add(NewPstProp(0x0002, 0x0102, values.OctetsOfInts([0x08, 0x20, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46])))
+        names.Add(NewPstProp(0x0003, 0x0102, values.OctetsOfInts([0x02, 0x85, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00])))
+        names.Add(NewPstProp(0x0004, 0x0102, values.OctetsOfInts([0x00, 0x00, 0x00, 0x00])))
+        self.WritePcNode(0x61, names)
+        var d u64 = 0
+        var s u64 = 0
+        const root = cells.Handles<PstProp>()
+        self.FolderProps(root, "", 0, 0, true)
+        self.WritePc(0x122, 0x122, root, NoSubnodeSet(), &d, &s)
+        const rh = cells.Handles<cells.Map<u32, values.Octets>>()
+        const rid = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+        rh.Add(self.FolderRow(i18n.TrIn("singularity-lettere", "Top of Outlook data file"), 0, 0, true))
+        rid.Add(0x8022)
+        rh.Add(self.FolderRow(i18n.TrIn("singularity-lettere", "Search Root"), 0, 0, false))
+        rid.Add(0x8042)
+        self.WriteTc(0x12D, PstWriterHierTags(), rh, rid, &d, &s)
+        self.WriteTc(0x12E, PstWriterContentTags(), cells.Handles<cells.Map<u32, values.Octets>>(), cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right }), &d, &s)
+        self.WriteTc(0x12F, PstWriterContentTags(), cells.Handles<cells.Map<u32, values.Octets>>(), cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right }), &d, &s)
+        const search = cells.Handles<PstProp>()
+        self.FolderProps(search, i18n.TrIn("singularity-lettere", "Search Root"), 0, 0, false)
+        self.WritePc(0x8042, 0x122, search, NoSubnodeSet(), &d, &s)
+        self.WriteTc(0x804D, PstWriterHierTags(), cells.Handles<cells.Map<u32, values.Octets>>(), cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right }), &d, &s)
+        self.WriteTc(0x804E, PstWriterContentTags(), cells.Handles<cells.Map<u32, values.Octets>>(), cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right }), &d, &s)
+        const ipm = NewPstExportFolder(i18n.TrIn("singularity-lettere", "Top of Outlook data file"))
+        const deleted = NewPstExportFolder(i18n.TrIn("singularity-lettere", "Deleted Items"))
+        var hasDeleted = false
+        for c in top.Children().Items() {
+            if c.Name() == deleted.Name() {
+                hasDeleted = true
+            }
+        }
+        if !hasDeleted {
+            ipm.Children().Add(deleted.Clone())
+        }
+        ipm.Children().AddAll(top.Children())
+        if top.Messages().Size() > 0 {
+            const loose = NewPstExportFolder(top.Name())
+            loose.Messages().AddAll(top.Messages())
+            loose.Flags().AddAll(top.Flags())
+            ipm.Children().Add(loose.Clone())
+        }
+        discard self.WriteFolder(ipm, 0x122, 0x8022)
+        const nbt = self.WriteBtree(true)
+        const nbtBid = self.NbtRootBid()
+        const bbt = self.WriteBtree(false)
+        while self.OffsetNow() % 512 != 0 {
+            self.Body().AddAll(values.OctetsOfInts([0]))
+        }
+        const eof = self.OffsetNow()
+        const file = values.NewOctets(values.IntOfU64(PstWriterDataStart()))
+        PstWriterP32(file, 0, 0x4E444221)
+        PstWriterP16(file, 8, 0x4D53)
+        PstWriterP16(file, 10, 23)
+        PstWriterP16(file, 12, 19)
+        file.Set(14, 1)
+        file.Set(15, 1)
+        PstWriterP64(file, 32, self.NextPageBid())
+        PstWriterP32(file, 40, 1)
+        for i in range(0, 32, 1) {
+            PstWriterP32(file, 44 + i * 4, self.NextNid().At(i))
+        }
+        PstWriterP64(file, 184, eof)
+        PstWriterP64(file, 192, 0x4400)
+        PstWriterP64(file, 216, nbtBid)
+        PstWriterP64(file, 224, nbt)
+        PstWriterP64(file, 232, self.BbtRootBid())
+        PstWriterP64(file, 240, bbt)
+        file.Set(248, 0)
+        for i in range(256, 512, 1) {
+            file.Set(i, 0xFF)
+        }
+        file.Set(512, 0x80)
+        file.Set(513, 0)
+        PstWriterP64(file, 516, self.NextBid())
+        PstWriterP32(file, 4, PstWriterCrc(file.Slice(8, 8 + 471), 471))
+        PstWriterP32(file, 524, PstWriterCrc(file.Slice(8, 8 + 516), 516))
+        const amap = values.NewOctets(512)
+        for i in range(0, 496, 1) {
+            amap.Set(i, 0xFF)
+        }
+        amap.Set(496, 0x84)
+        amap.Set(497, 0x84)
+        PstWriterP32(amap, 500, PstWriterCrc(amap, 496))
+        PstWriterP64(amap, 504, 0x4400)
+        file.Write(0x4400, amap, 0, 512)
+        const outb = values.NewOctets(0)
+        outb.AddAll(file)
+        outb.AddAll(self.Body())
+        return .Ok(outb.Clone())
+    }
+}
+
+fn NoPstWriter() PstWriter { PstWriter { cell = cells.NullCell<pstWriterData>() } }
+
+fn pstWriterFields() pstWriterData {
+    const items = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+    items.Resize(32, 0)
+    pstWriterData {
+        body = values.NewOctets(0)
+        nextBid = 4
+        nextPageBid = 4
+        nextNid = items.Clone()
+        bbtBid = cells.NewList<u64>(fn(value u64) u64 { value }, fn(left u64, right u64) bool { left == right })
+        bbtIb = cells.NewList<u64>(fn(value u64) u64 { value }, fn(left u64, right u64) bool { left == right })
+        bbtCb = cells.Ints()
+        nbtNid = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+        nbtData = cells.NewList<u64>(fn(value u64) u64 { value }, fn(left u64, right u64) bool { left == right })
+        nbtSub = cells.NewList<u64>(fn(value u64) u64 { value }, fn(left u64, right u64) bool { left == right })
+        nbtParent = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+        recordKey = values.NewOctets(16)
+        nbtRootBid = 0
+        bbtRootBid = 0
+    }
+}
+
+fn freshPstWriter() PstWriter {
+
+    PstWriter { cell = cells.NewCell(pstWriterFields()) }
+}
+
+fn NewPstWriter() PstWriter {
+    const made = freshPstWriter()
+    for i in range(0, 16, 1) {
+        made.RecordKey().Set(i, values.ByteOfI32(values.RandomBetween(0, 256)))
+    }
+    for i in range(0, 32, 1) {
+        made.NextNid().Set(i, 0x410)
+    }
+    made
+}
+
+fn PstWriterBlockMax() i32 { 8176 }
+
+fn PstWriterHeapItemMax() i32 { 3580 }
+
+fn PstWriterDataStart() u64 { 0x4600 }
+
+@threadlocal
+var pstWriterCrcTableKept cells.List<u32> = cells.NullList<u32>()
+
+fn PstWriterCrcTable() cells.List<u32> { pstWriterCrcTableKept.With(fn(value cells.List<u32>) cells.List<u32> { value.Clone() }) }
+
+fn SetPstWriterCrcTable(fresh cells.List<u32>) void {
+    pstWriterCrcTableKept.Edit(fn(&value cells.List<u32>) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn pstWriterHierTagsKeptMade() cells.List<u32> {
+    const items = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+    items.Add(0x3001001F)
+    items.Add(0x36020003)
+    items.Add(0x36030003)
+    items.Add(0x360A000B)
+    items.Add(0x3613001F)
+    items.Clone()
+}
+
+@threadlocal
+var pstWriterHierTagsKept cells.List<u32> = pstWriterHierTagsKeptMade()
+
+fn PstWriterHierTags() cells.List<u32> { pstWriterHierTagsKept.With(fn(value cells.List<u32>) cells.List<u32> { value.Clone() }) }
+
+fn SetPstWriterHierTags(fresh cells.List<u32>) void {
+    pstWriterHierTagsKept.Edit(fn(&value cells.List<u32>) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn pstWriterContentTagsKeptMade() cells.List<u32> {
+    const items = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+    items.Add(0x0037001F)
+    items.Add(0x0C1A001F)
+    items.Add(0x0E060040)
+    items.Add(0x0E070003)
+    items.Add(0x0E080003)
+    items.Add(0x00170003)
+    items.Add(0x001A001F)
+    items.Add(0x0E04001F)
+    items.Clone()
+}
+
+@threadlocal
+var pstWriterContentTagsKept cells.List<u32> = pstWriterContentTagsKeptMade()
+
+fn PstWriterContentTags() cells.List<u32> { pstWriterContentTagsKept.With(fn(value cells.List<u32>) cells.List<u32> { value.Clone() }) }
+
+fn SetPstWriterContentTags(fresh cells.List<u32>) void {
+    pstWriterContentTagsKept.Edit(fn(&value cells.List<u32>) void capture(fresh) { value = fresh.Clone() })
+}
+
+fn PstWriterCrc(d values.Octets, len i32) u32 {
+    if PstWriterCrcTable().IsNull() {
+        const items = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+        items.Resize(256, 0)
+        SetPstWriterCrcTable(items.Clone())
+        var i u32 = 0
+        while i < 256 {
+            var c = i
+            for k in range(0, 8, 1) {
+                c = u32.From(0xEDB88320) ^ (c >> 1) if (c & 1) != 0 else c >> 1
+            }
+            PstWriterCrcTable().Set(values.IntOfU32(i), c)
+            i = values.AddU32(i, 1)
+        }
+    }
+    var c u32 = 0
+    for i in range(0, len, 1) {
+        c = PstWriterCrcTable().At(values.IntOfU32((c ^ u32.From(d.At(i))) & 0xFF)) ^ (c >> 8)
+    }
+    return c
+}
+
+fn PstWriterSig(ib u64, bid u64) u16 {
+    const v = ib ^ bid
+    return values.UshortOfI32(i32.From(values.UshortOfU64(v >> 16)) ^ i32.From(values.UshortOfU64(v)))
+}
+
+fn PstWriterP16(b values.Octets, o i32, v u32) void {
+    b.Set(o, values.ByteOfU32(v))
+    b.Set(o + 1, values.ByteOfU32(v >> 8))
+}
+
+fn PstWriterP32(b values.Octets, o i32, v u32) void {
+    b.Set(o, values.ByteOfU32(v))
+    b.Set(o + 1, values.ByteOfU32(v >> 8))
+    b.Set(o + 2, values.ByteOfU32(v >> 16))
+    b.Set(o + 3, values.ByteOfU32(v >> 24))
+}
+
+fn PstWriterP64(b values.Octets, o i32, v u64) void {
+    PstWriterP32(b, o, values.UintOfU64(v))
+    PstWriterP32(b, o + 4, values.UintOfU64(v >> 32))
+}
+
+fn PstWriterFixedType(t u16) bool {
+    return i32.From(t) == 0x0002 || i32.From(t) == 0x0003 || i32.From(t) == 0x000B || i32.From(t) == 0x0004 || i32.From(t) == 0x000A
+}
+
+fn PstWriterUstr(s String) values.Octets {
+    const b = values.NewOctets(0)
+    var c u32 = 0
+    var i = 0
+    while cells.NextChar(s, &i, &c) {
+        if c >= 0x10000 {
+            const v = values.SubU32(c, 0x10000)
+            const hi = values.AddU32(u32.From(0xD800), v >> 10)
+            const lo = values.AddU32(u32.From(0xDC00), v & 0x3FF)
+            b.AddAll(values.OctetsOfInts([i32.From(values.ByteOfU32(hi)), i32.From(values.ByteOfU32(hi >> 8)), i32.From(values.ByteOfU32(lo)), i32.From(values.ByteOfU32(lo >> 8))]))
+        } else {
+            b.AddAll(values.OctetsOfInts([i32.From(values.ByteOfU32(c)), i32.From(values.ByteOfU32(c >> 8))]))
+        }
+    }
+    return b.Clone()
+}
+
+fn PstWriterI32(v i32) values.Octets {
+    return values.OctetsOfInts([i32.From(values.ByteOfI32(v)), i32.From(values.ByteOfI32(v >> 8)), i32.From(values.ByteOfI32(v >> 16)), i32.From(values.ByteOfI32(v >> 24))])
+}
+
+fn PstWriterFtime(t i64) values.Octets {
+    const ft = values.AddU64(values.MulU64(values.UlongOfI64(t), 10000000), 116444736000000000)
+    const b = values.NewOctets(8)
+    PstWriterP64(b, 0, ft)
+    return b.Copy()
+}

@@ -1,0 +1,982 @@
+package lettere
+
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.numeric
+import sinty.platform
+import sinty.values
+import std.format
+import std.text as strings
+
+struct ruleConditionData {
+    field String
+    op String
+    value String
+}
+
+struct RuleCondition implements cells.Handle<RuleCondition> {
+    cell cells.Cell<ruleConditionData>
+
+    fn Clone(self) RuleCondition { RuleCondition { cell = self.cell.Clone() } }
+
+    fn Same(self, other RuleCondition) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Field(self) String { cells.Read(self.cell, fn(data ruleConditionData) String { strings.Copy(data.field) }) }
+
+    fn SetField(self, value String) void { self.cell.Edit(fn(&data ruleConditionData) void capture(value) { data.field = strings.Copy(value) }) }
+
+    fn Op(self) String { cells.Read(self.cell, fn(data ruleConditionData) String { strings.Copy(data.op) }) }
+
+    fn SetOp(self, value String) void { self.cell.Edit(fn(&data ruleConditionData) void capture(value) { data.op = strings.Copy(value) }) }
+
+    fn Value(self) String { cells.Read(self.cell, fn(data ruleConditionData) String { strings.Copy(data.value) }) }
+
+    fn SetValue(self, value String) void { self.cell.Edit(fn(&data ruleConditionData) void capture(value) { data.value = strings.Copy(value) }) }
+}
+
+fn NoRuleCondition() RuleCondition { RuleCondition { cell = cells.NullCell<ruleConditionData>() } }
+
+fn ruleConditionFields() ruleConditionData {
+
+    ruleConditionData {
+        field = "from"
+        op = "contains"
+        value = ""
+    }
+}
+
+fn freshRuleCondition() RuleCondition {
+
+    RuleCondition { cell = cells.NewCell(ruleConditionFields()) }
+}
+
+fn NewRuleCondition(field String, op String, valueValue String) RuleCondition {
+    const made = freshRuleCondition()
+    made.SetField(strings.Copy(field))
+    made.SetOp(strings.Copy(op))
+    made.SetValue(strings.Copy(valueValue))
+    made
+}
+
+struct ruleActionData {
+    kind String
+    value String
+}
+
+struct RuleAction implements cells.Handle<RuleAction> {
+    cell cells.Cell<ruleActionData>
+
+    fn Clone(self) RuleAction { RuleAction { cell = self.cell.Clone() } }
+
+    fn Same(self, other RuleAction) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Kind(self) String { cells.Read(self.cell, fn(data ruleActionData) String { strings.Copy(data.kind) }) }
+
+    fn SetKind(self, value String) void { self.cell.Edit(fn(&data ruleActionData) void capture(value) { data.kind = strings.Copy(value) }) }
+
+    fn Value(self) String { cells.Read(self.cell, fn(data ruleActionData) String { strings.Copy(data.value) }) }
+
+    fn SetValue(self, value String) void { self.cell.Edit(fn(&data ruleActionData) void capture(value) { data.value = strings.Copy(value) }) }
+}
+
+fn NoRuleAction() RuleAction { RuleAction { cell = cells.NullCell<ruleActionData>() } }
+
+fn ruleActionFields() ruleActionData {
+
+    ruleActionData {
+        kind = "move"
+        value = ""
+    }
+}
+
+fn freshRuleAction() RuleAction {
+
+    RuleAction { cell = cells.NewCell(ruleActionFields()) }
+}
+
+fn NewRuleAction(kind String, valueValue String) RuleAction {
+    const made = freshRuleAction()
+    made.SetKind(strings.Copy(kind))
+    made.SetValue(strings.Copy(valueValue))
+    made
+}
+
+struct ruleData {
+    conditions cells.List<RuleCondition>
+    actions cells.List<RuleAction>
+    id String
+    name String
+    enabled bool
+    matchAll bool
+    stop bool
+    onServer bool
+    account String
+}
+
+struct Rule implements cells.Handle<Rule> {
+    cell cells.Cell<ruleData>
+
+    fn Clone(self) Rule { Rule { cell = self.cell.Clone() } }
+
+    fn Same(self, other Rule) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Conditions(self) cells.List<RuleCondition> { cells.Read(self.cell, fn(data ruleData) cells.List<RuleCondition> { data.conditions.Clone() }) }
+
+    fn SetConditions(self, value cells.List<RuleCondition>) void { self.cell.Edit(fn(&data ruleData) void capture(value) { data.conditions = value.Clone() }) }
+
+    fn Actions(self) cells.List<RuleAction> { cells.Read(self.cell, fn(data ruleData) cells.List<RuleAction> { data.actions.Clone() }) }
+
+    fn SetActions(self, value cells.List<RuleAction>) void { self.cell.Edit(fn(&data ruleData) void capture(value) { data.actions = value.Clone() }) }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data ruleData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data ruleData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data ruleData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data ruleData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Enabled(self) bool { cells.Read(self.cell, fn(data ruleData) bool { data.enabled }) }
+
+    fn SetEnabled(self, value bool) void { self.cell.Edit(fn(&data ruleData) void capture(value) { data.enabled = value }) }
+
+    fn MatchAll(self) bool { cells.Read(self.cell, fn(data ruleData) bool { data.matchAll }) }
+
+    fn SetMatchAll(self, value bool) void { self.cell.Edit(fn(&data ruleData) void capture(value) { data.matchAll = value }) }
+
+    fn Stop(self) bool { cells.Read(self.cell, fn(data ruleData) bool { data.stop }) }
+
+    fn SetStop(self, value bool) void { self.cell.Edit(fn(&data ruleData) void capture(value) { data.stop = value }) }
+
+    fn OnServer(self) bool { cells.Read(self.cell, fn(data ruleData) bool { data.onServer }) }
+
+    fn SetOnServer(self, value bool) void { self.cell.Edit(fn(&data ruleData) void capture(value) { data.onServer = value }) }
+
+    fn Account(self) String { cells.Read(self.cell, fn(data ruleData) String { strings.Copy(data.account) }) }
+
+    fn SetAccount(self, value String) void { self.cell.Edit(fn(&data ruleData) void capture(value) { data.account = strings.Copy(value) }) }
+
+    fn ToJson(self) jsondoc.Node {
+        const b = jsondoc.NewBuilder()
+        b.BeginObject()
+        b.SetMemberName("id")
+        b.AddStringValue(self.IdValue())
+        b.SetMemberName("name")
+        b.AddStringValue(self.Name())
+        b.SetMemberName("enabled")
+        b.AddBooleanValue(self.Enabled())
+        b.SetMemberName("match-all")
+        b.AddBooleanValue(self.MatchAll())
+        b.SetMemberName("stop")
+        b.AddBooleanValue(self.Stop())
+        b.SetMemberName("on-server")
+        b.AddBooleanValue(self.OnServer())
+        b.SetMemberName("account")
+        b.AddStringValue(self.Account())
+        b.SetMemberName("conditions")
+        b.BeginArray()
+        for c in self.Conditions().Items() {
+            b.BeginObject()
+            b.SetMemberName("field")
+            b.AddStringValue(c.Field())
+            b.SetMemberName("op")
+            b.AddStringValue(c.Op())
+            b.SetMemberName("value")
+            b.AddStringValue(c.Value())
+            b.EndObject()
+        }
+        b.EndArray()
+        b.SetMemberName("actions")
+        b.BeginArray()
+        for a in self.Actions().Items() {
+            b.BeginObject()
+            b.SetMemberName("kind")
+            b.AddStringValue(a.Kind())
+            b.SetMemberName("value")
+            b.AddStringValue(a.Value())
+            b.EndObject()
+        }
+        b.EndArray()
+        b.EndObject()
+        return b.GetRoot()
+    }
+
+    fn Test(self, c RuleCondition, m MessageInfo, mime MimeMessage) bool {
+        const subject = c.Field()
+        if subject == "has-attachment" return m.HasAttachment() == (c.Value() != "false")
+        if subject == "importance" {
+            return c.Value() == "high" && m.Importance() > 0 || c.Value() == "low" && m.Importance() < 0 || c.Value() == "normal" && m.Importance() == 0
+        }
+        if subject == "size-larger" return m.Size() > SearchQueryParseSize(c.Value())
+        if subject == "size-smaller" return m.Size() < SearchQueryParseSize(c.Value())
+        if subject == "all" return true
+        return RuleTestText(c.Op(), RuleFieldText(c.Field(), m, mime), c.Value())
+    }
+
+    fn Matches(self, m MessageInfo, mime MimeMessage) bool {
+        if !self.Enabled() return false
+        if self.Account() != "" && self.Account() != m.Account() return false
+        if self.Conditions().Size() == 0 return true
+        for c in self.Conditions().Items() {
+            const ok = self.Test(c, m, mime)
+            if self.MatchAll() && !ok return false
+            if !self.MatchAll() && ok return true
+        }
+        return self.MatchAll()
+    }
+
+    fn NeedsBody(self) bool {
+        for c in self.Conditions().Items() {
+            if c.Field() == "body" || strings.StartsWith(c.Field(), "header:") return true
+        }
+        return false
+    }
+
+    fn Describe(self) String {
+        const parts = cells.Texts()
+        for c in self.Conditions().Items() {
+            parts.Add(RuleStoreFieldLabel(c.Field()) + " " + c.Value())
+        }
+        const acts = cells.Texts()
+        for a in self.Actions().Items() {
+            acts.Add(RuleStoreActionLabel(a.Kind()) + (" " + a.Value() if a.Value() != "" else ""))
+        }
+        return cells.Join(i18n.TrIn("singularity-lettere", " and ") if self.MatchAll() else i18n.TrIn("singularity-lettere", " or "), parts.Copy()) + ": " + cells.Join(", ", acts.Copy())
+    }
+}
+
+fn NoRule() Rule { Rule { cell = cells.NullCell<ruleData>() } }
+
+fn ruleFields() ruleData {
+
+    ruleData {
+        conditions = cells.Handles<RuleCondition>()
+        actions = cells.Handles<RuleAction>()
+        id = ""
+        name = ""
+        enabled = true
+        matchAll = true
+        stop = false
+        onServer = false
+        account = ""
+    }
+}
+
+fn freshRule() Rule {
+
+    Rule { cell = cells.NewCell(ruleFields()) }
+}
+
+fn NewRule() Rule {
+    const made = freshRule()
+    made
+}
+
+fn RuleS(o jsondoc.Object, k String) String {
+    return o.GetStringMember(k) if o.HasMember(k) else ""
+}
+
+fn RuleFromJson(o jsondoc.Object) Rule {
+    const r = NewRule()
+    r.SetIdValue(RuleS(o, "id"))
+    r.SetName(RuleS(o, "name"))
+    r.SetEnabled(!o.HasMember("enabled") || o.GetBooleanMember("enabled"))
+    r.SetMatchAll(!o.HasMember("match-all") || o.GetBooleanMember("match-all"))
+    r.SetStop(o.HasMember("stop") && o.GetBooleanMember("stop"))
+    r.SetOnServer(o.HasMember("on-server") && o.GetBooleanMember("on-server"))
+    r.SetAccount(RuleS(o, "account"))
+    if o.HasMember("conditions") {
+        for n in o.GetArrayMember("conditions").GetElements().Items() {
+            const c = n.GetObject()
+            r.Conditions().Add(NewRuleCondition(RuleS(c, "field"), RuleS(c, "op"), RuleS(c, "value")))
+        }
+    }
+    if o.HasMember("actions") {
+        for n in o.GetArrayMember("actions").GetElements().Items() {
+            const a = n.GetObject()
+            r.Actions().Add(NewRuleAction(RuleS(a, "kind"), RuleS(a, "value")))
+        }
+    }
+    return r
+}
+
+fn RuleFieldText(field String, m MessageInfo, mime MimeMessage) String {
+    if field == "from" return m.SenderName() + " <" + m.SenderEmail() + ">"
+    if field == "to" return m.ToList()
+    if field == "cc" return m.CcList()
+    if field == "recipients" return m.ToList() + ", " + m.CcList()
+    if field == "subject" return m.Subject()
+    if field == "body" {
+        return mime.BodyText() if !mime.IsNull() else m.Preview()
+    }
+    if field == "list-id" return m.ListId()
+    if field == "account" return m.Account()
+    if strings.StartsWith(field, "header:") && !mime.IsNull() {
+        const name = cells.Substring(field, 7, -1)
+        return mime.Root().DecodedHeader(name)
+    }
+    return ""
+}
+
+fn RuleTestText(op String, hay String, valueValue String) bool {
+    const h = values.Down(hay)
+    const v = values.Down(valueValue)
+    if op == "is" return cells.Strip(h) == cells.Strip(v)
+    if op == "not-contains" return !strings.Contains(h, v)
+    if op == "starts" return strings.StartsWith(h, v)
+    if op == "ends" return strings.EndsWith(h, v)
+    if op == "regex" {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = platform.NewRegex(valueValue, 1) else fault {
+                failure = .Some(fault)
+                break
+            }
+            return got.Match(hay).Matches()
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("GLib.RegexError") {
+                    const e = raised.Clone()
+                    return false
+                } else {
+                }
+            }
+            None: {}
+        }
+    }
+    if op != "is" && op != "not-contains" && op != "starts" && op != "ends" && op != "regex" {
+        return strings.Contains(h, v)
+    }
+    panic("not reached")
+}
+
+struct quickStepData {
+    actions cells.List<RuleAction>
+    id String
+    name String
+}
+
+struct QuickStep implements cells.Handle<QuickStep> {
+    cell cells.Cell<quickStepData>
+
+    fn Clone(self) QuickStep { QuickStep { cell = self.cell.Clone() } }
+
+    fn Same(self, other QuickStep) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Actions(self) cells.List<RuleAction> { cells.Read(self.cell, fn(data quickStepData) cells.List<RuleAction> { data.actions.Clone() }) }
+
+    fn SetActions(self, value cells.List<RuleAction>) void { self.cell.Edit(fn(&data quickStepData) void capture(value) { data.actions = value.Clone() }) }
+
+    fn IdValue(self) String { cells.Read(self.cell, fn(data quickStepData) String { strings.Copy(data.id) }) }
+
+    fn SetIdValue(self, value String) void { self.cell.Edit(fn(&data quickStepData) void capture(value) { data.id = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data quickStepData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data quickStepData) void capture(value) { data.name = strings.Copy(value) }) }
+}
+
+fn NoQuickStep() QuickStep { QuickStep { cell = cells.NullCell<quickStepData>() } }
+
+fn quickStepFields() quickStepData {
+
+    quickStepData {
+        actions = cells.Handles<RuleAction>()
+        id = ""
+        name = ""
+    }
+}
+
+fn freshQuickStep() QuickStep {
+
+    QuickStep { cell = cells.NewCell(quickStepFields()) }
+}
+
+fn NewQuickStep() QuickStep {
+    const made = freshQuickStep()
+    made
+}
+
+struct ruleStoreData {
+    rules cells.List<Rule>
+    steps cells.List<QuickStep>
+    path String
+    changedEvent cells.Signal<bool>
+}
+
+struct RuleStore implements cells.Handle<RuleStore> {
+    cell cells.Cell<ruleStoreData>
+
+    fn Clone(self) RuleStore { RuleStore { cell = self.cell.Clone() } }
+
+    fn Same(self, other RuleStore) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Rules(self) cells.List<Rule> { cells.Read(self.cell, fn(data ruleStoreData) cells.List<Rule> { data.rules.Clone() }) }
+
+    fn SetRules(self, value cells.List<Rule>) void { self.cell.Edit(fn(&data ruleStoreData) void capture(value) { data.rules = value.Clone() }) }
+
+    fn Steps(self) cells.List<QuickStep> { cells.Read(self.cell, fn(data ruleStoreData) cells.List<QuickStep> { data.steps.Clone() }) }
+
+    fn SetSteps(self, value cells.List<QuickStep>) void { self.cell.Edit(fn(&data ruleStoreData) void capture(value) { data.steps = value.Clone() }) }
+
+    fn Path(self) String { cells.Read(self.cell, fn(data ruleStoreData) String { strings.Copy(data.path) }) }
+
+    fn SetPath(self, value String) void { self.cell.Edit(fn(&data ruleStoreData) void capture(value) { data.path = strings.Copy(value) }) }
+
+    fn OnChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data ruleStoreData) cells.Signal<bool> { data.changedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitChanged(self) void { cells.Read(self.cell, fn(data ruleStoreData) cells.Signal<bool> { data.changedEvent.Clone() }).Emit(true) }
+
+    fn ForgetChanged(self, id u64) void { cells.Read(self.cell, fn(data ruleStoreData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data ruleStoreData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Load(self) void {
+        self.Rules().Clear()
+        self.Steps().Clear()
+        if !values.FileExists(self.Path()) {
+            self.DefaultSteps()
+            return
+        }
+        var failure Option<values.Fault> = .None
+        while true {
+            const p = jsondoc.NewParser()
+            const got = p.LoadFromFile(self.Path()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const o = p.GetRoot().GetObject()
+            if o.HasMember("rules") {
+                for n in o.GetArrayMember("rules").GetElements().Items() {
+                    self.Rules().Add(RuleFromJson(n.GetObject()))
+                }
+            }
+            if o.HasMember("quick-steps") {
+                for n in o.GetArrayMember("quick-steps").GetElements().Items() {
+                    const so = n.GetObject()
+                    const q = NewQuickStep()
+                    q.SetIdValue(so.GetStringMember("id"))
+                    q.SetName(so.GetStringMember("name"))
+                    for an in so.GetArrayMember("actions").GetElements().Items() {
+                        const ao = an.GetObject()
+                        q.Actions().Add(NewRuleAction(ao.GetStringMember("kind"), ao.GetStringMember("value") if ao.HasMember("value") else ""))
+                    }
+                    self.Steps().Add(q.Clone())
+                }
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("lettere: rules: " + e.Message)
+            }
+            None: {}
+        }
+    }
+
+    fn DefaultSteps(self) void {
+        const done = NewQuickStep()
+        done.SetIdValue("done")
+        done.SetName(i18n.TrIn("singularity-lettere", "Done"))
+        done.Actions().Add(NewRuleAction("read", ""))
+        done.Actions().Add(NewRuleAction("archive", ""))
+        self.Steps().Add(done.Clone())
+        const later = NewQuickStep()
+        later.SetIdValue("later")
+        later.SetName(i18n.TrIn("singularity-lettere", "Deal With Later"))
+        later.Actions().Add(NewRuleAction("flag", ""))
+        later.Actions().Add(NewRuleAction("snooze", ""))
+        self.Steps().Add(later.Clone())
+    }
+
+    fn RemapFolders(self, account String, moved cells.Map<String, String>) bool {
+        var changed = false
+        for r in self.Rules().Items() {
+            if (r.Account() == "" || r.Account() == account) && RuleStoreRemapActions(r.Actions(), moved) {
+                changed = true
+            }
+        }
+        for s in self.Steps().Items() {
+            if RuleStoreRemapActions(s.Actions(), moved) {
+                changed = true
+            }
+        }
+        if changed {
+            self.Save()
+            self.EmitChanged()
+        }
+        return changed
+    }
+
+    fn Save(self) void {
+        const b = jsondoc.NewBuilder()
+        b.BeginObject()
+        b.SetMemberName("rules")
+        b.BeginArray()
+        for r in self.Rules().Items() {
+            b.AddValue(r.ToJson())
+        }
+        b.EndArray()
+        b.SetMemberName("quick-steps")
+        b.BeginArray()
+        for q in self.Steps().Items() {
+            b.BeginObject()
+            b.SetMemberName("id")
+            b.AddStringValue(q.IdValue())
+            b.SetMemberName("name")
+            b.AddStringValue(q.Name())
+            b.SetMemberName("actions")
+            b.BeginArray()
+            for a in q.Actions().Items() {
+                b.BeginObject()
+                b.SetMemberName("kind")
+                b.AddStringValue(a.Kind())
+                b.SetMemberName("value")
+                b.AddStringValue(a.Value())
+                b.EndObject()
+            }
+            b.EndArray()
+            b.EndObject()
+        }
+        b.EndArray()
+        b.EndObject()
+        const g = jsondoc.NewGenerator()
+        g.SetPretty(true)
+        g.SetRoot(b.GetRoot())
+        var failure Option<values.Fault> = .None
+        while true {
+            discard values.MakeDirectories(values.DirectoryName(self.Path()))
+            const done = values.WriteFile(self.Path(), values.OctetsOfText(g.ToData())) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("lettere: rules: " + e.Message)
+            }
+            None: {}
+        }
+        self.EmitChanged()
+    }
+
+    fn Find(self, id String) Rule {
+        for r in self.Rules().Items() {
+            if r.IdValue() == id return r
+        }
+        return NoRule()
+    }
+
+    fn Add(self, r Rule) void {
+        if r.IdValue() == "" {
+            r.SetIdValue(cells.Substring(values.NewUuid(), 0, 8))
+        }
+        self.Rules().Add(r.Clone())
+        self.Save()
+    }
+
+    fn Remove(self, r Rule) void {
+        discard self.Rules().Remove(r)
+        self.Save()
+    }
+
+    fn Evaluate(self, m MessageInfo, mime MimeMessage, clientOnly bool) cells.List<RuleAction> {
+        const result = cells.Handles<RuleAction>()
+        for r in self.Rules().Items() {
+            if clientOnly && r.OnServer() continue
+            if !r.Matches(m, mime) continue
+            result.AddAll(r.Actions())
+            if r.Stop() break
+        }
+        return result
+    }
+
+    fn AnyNeedsBody(self) bool {
+        for r in self.Rules().Items() {
+            if r.Enabled() && r.NeedsBody() return true
+        }
+        return false
+    }
+
+    fn ToSieve(self, accountId String, folderPaths cells.Map<String, String>) String {
+        const sb = cells.NewWriter()
+        const req = cells.TextSet().Ordered(cells.CompareTexts)
+        for r in self.Rules().Items() {
+            if !r.Enabled() || !r.OnServer() continue
+            if r.Account() != "" && r.Account() != accountId continue
+            const tests = cells.Texts()
+            for c in r.Conditions().Items() {
+                const t = RuleStoreSieveTest(c, req)
+                if !t.IsNone() {
+                    tests.Add(cells.OrEmpty(t))
+                }
+            }
+            const acts = cells.Texts()
+            for a in r.Actions().Items() {
+                const s = RuleStoreSieveAction(a, folderPaths, req)
+                if !s.IsNone() {
+                    acts.Add(cells.OrEmpty(s))
+                }
+            }
+            if acts.Size() == 0 continue
+            if r.Stop() {
+                acts.Add("stop;")
+            }
+            var cond Option<String> = .Some("true")
+            if tests.Size() == 1 {
+                cond = .Some(tests.At(0))
+            } else {
+                if tests.Size() > 1 {
+                    cond = .Some(("allof" if r.MatchAll() else "anyof") + " (" + cells.Join(", ", tests.Copy()) + ")")
+                }
+            }
+            sb.Append("if " + cells.OrEmpty(cond) + " {\n    " + cells.Join("\n    ", acts.Copy()) + "\n}\n")
+        }
+        if sb.Len() == 0 return ""
+        const q = cells.Texts()
+        for r2 in req.Keys().Items() {
+            q.Add(SieveScriptStr(r2))
+        }
+        return ("require [" + cells.Join(", ", q.Copy()) + "];\n" if q.Size() > 0 else "") + sb.Text()
+    }
+}
+
+fn NoRuleStore() RuleStore { RuleStore { cell = cells.NullCell<ruleStoreData>() } }
+
+fn ruleStoreFields() ruleStoreData {
+
+    ruleStoreData {
+        rules = cells.Handles<Rule>()
+        steps = cells.Handles<QuickStep>()
+        path = ""
+        changedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshRuleStore() RuleStore {
+
+    RuleStore { cell = cells.NewCell(ruleStoreFields()) }
+}
+
+fn NewRuleStore(dir String) RuleStore {
+    const made = freshRuleStore()
+    made.SetPath(values.JoinPath([strings.Copy(dir), "rules.json"]))
+    made.Load()
+    made
+}
+
+fn RuleStoreFieldLabel(field String) String {
+    if field == "from" return i18n.TrIn("singularity-lettere", "From")
+    if field == "to" return i18n.TrIn("singularity-lettere", "To")
+    if field == "cc" return i18n.TrIn("singularity-lettere", "Cc")
+    if field == "recipients" return i18n.TrIn("singularity-lettere", "To or Cc")
+    if field == "subject" return i18n.TrIn("singularity-lettere", "Subject")
+    if field == "body" return i18n.TrIn("singularity-lettere", "Message")
+    if field == "list-id" return i18n.TrIn("singularity-lettere", "Mailing List")
+    if field == "has-attachment" return i18n.TrIn("singularity-lettere", "Has Attachments")
+    if field == "importance" return i18n.TrIn("singularity-lettere", "Importance")
+    if field == "size-larger" return i18n.TrIn("singularity-lettere", "Larger Than")
+    if field == "size-smaller" return i18n.TrIn("singularity-lettere", "Smaller Than")
+    if field == "all" return i18n.TrIn("singularity-lettere", "Every Message")
+    if strings.StartsWith(field, "header:") return cells.Substring(field, 7, -1)
+    return strings.Copy(field)
+}
+
+fn RuleStoreActionLabel(kind String) String {
+    if kind == "move" return i18n.TrIn("singularity-lettere", "Move to")
+    if kind == "copy" return i18n.TrIn("singularity-lettere", "Copy to")
+    if kind == "read" return i18n.TrIn("singularity-lettere", "Mark as Read")
+    if kind == "flag" return i18n.TrIn("singularity-lettere", "Flag")
+    if kind == "category" return i18n.TrIn("singularity-lettere", "Category")
+    if kind == "delete" return i18n.TrIn("singularity-lettere", "Delete")
+    if kind == "junk" return i18n.TrIn("singularity-lettere", "Move to Junk")
+    if kind == "forward" return i18n.TrIn("singularity-lettere", "Forward to")
+    if kind == "redirect" return i18n.TrIn("singularity-lettere", "Redirect to")
+    if kind == "reply" return i18n.TrIn("singularity-lettere", "Reply with Template")
+    if kind == "pin" return i18n.TrIn("singularity-lettere", "Pin")
+    if kind == "archive" return i18n.TrIn("singularity-lettere", "Archive")
+    if kind == "other" return i18n.TrIn("singularity-lettere", "Move to Other")
+    if kind == "focused" return i18n.TrIn("singularity-lettere", "Move to Focused")
+    if kind == "unread" return i18n.TrIn("singularity-lettere", "Mark as Unread")
+    if kind == "snooze" return i18n.TrIn("singularity-lettere", "Snooze Until Tomorrow")
+    if kind == "task" return i18n.TrIn("singularity-lettere", "Add to Tasks")
+    return strings.Copy(kind)
+}
+
+fn RuleStoreFieldIds() cells.List<String> {
+    return cells.TextsOf(["from", "to", "cc", "recipients", "subject", "body", "list-id", "has-attachment", "importance", "size-larger", "size-smaller", "all"])
+}
+
+fn RuleStoreActionIds() cells.List<String> {
+    return cells.TextsOf(["move", "copy", "archive", "read", "unread", "flag", "pin", "category", "delete", "junk", "other", "focused", "forward", "redirect", "reply", "snooze", "task"])
+}
+
+fn RuleStoreRemapActions(actions cells.List<RuleAction>, moved cells.Map<String, String>) bool {
+    var changed = false
+    for a in actions.Items() {
+        if (a.Kind() == "move" || a.Kind() == "copy") && moved.Has(a.Value()) {
+            a.SetValue(cells.OrEmpty(moved.Get(a.Value())))
+            changed = true
+        }
+    }
+    return changed
+}
+
+fn RuleStoreMatchTag(op String) String {
+    if op == "is" return ":is"
+    if op == "regex" return ":regex"
+    return ":contains"
+}
+
+fn RuleStoreSieveTest(c RuleCondition, req cells.Set<String>) Option<String> {
+    var valueValue = c.Value()
+    if c.Op() == "starts" {
+        valueValue = valueValue + "*"
+    }
+    if c.Op() == "ends" {
+        valueValue = "*" + valueValue
+    }
+    const tag = ":matches" if c.Op() == "starts" || c.Op() == "ends" else RuleStoreMatchTag(c.Op())
+    if c.Op() == "regex" {
+        discard req.Add("regex")
+    }
+    var t Option<String> = .None
+    const subject = c.Field()
+    if subject == "from" {
+        t = .Some("address " + tag + " \"from\" " + SieveScriptStr(valueValue))
+    }
+    if subject == "to" {
+        t = .Some("address " + tag + " \"to\" " + SieveScriptStr(valueValue))
+    }
+    if subject == "cc" {
+        t = .Some("address " + tag + " \"cc\" " + SieveScriptStr(valueValue))
+    }
+    if subject == "recipients" {
+        t = .Some("address " + tag + " [\"to\", \"cc\"] " + SieveScriptStr(valueValue))
+    }
+    if subject == "subject" {
+        t = .Some("header " + tag + " \"subject\" " + SieveScriptStr(valueValue))
+    }
+    if subject == "list-id" {
+        t = .Some("header " + tag + " \"list-id\" " + SieveScriptStr(valueValue))
+    }
+    if subject == "body" {
+        discard req.Add("body")
+        t = .Some("body :text " + tag + " " + SieveScriptStr(valueValue))
+    }
+    if subject == "size-larger" {
+        t = .Some("size :over " + format.I64(SearchQueryParseSize(c.Value())))
+    }
+    if subject == "size-smaller" {
+        t = .Some("size :under " + format.I64(SearchQueryParseSize(c.Value())))
+    }
+    if subject == "has-attachment" {
+        t = .Some("header :contains \"content-type\" \"multipart/mixed\"")
+    }
+    if subject == "importance" {
+        t = .Some("anyof (header :is \"importance\" \"high\", header :matches \"x-priority\" \"1*\")") if c.Value() == "high" else .Some("header :is \"importance\" " + SieveScriptStr(c.Value()))
+    }
+    if subject == "all" {
+        t = .Some("true")
+    }
+    if t.IsNone() && strings.StartsWith(c.Field(), "header:") {
+        t = .Some("header " + tag + " " + SieveScriptStr(cells.Substring(c.Field(), 7, -1)) + " " + SieveScriptStr(valueValue))
+    }
+    if !t.IsNone() && c.Op() == "not-contains" {
+        t = .Some("not " + cells.OrEmpty(t))
+    }
+    return t
+}
+
+fn RuleStoreSieveAction(a RuleAction, folders cells.Map<String, String>, req cells.Set<String>) Option<String> {
+    const subject = a.Kind()
+    if subject == "move" || subject == "archive" || subject == "junk" || subject == "delete" {
+        const key = a.Value() if a.Kind() == "move" else ("role:archive" if a.Kind() == "archive" else ("role:junk" if a.Kind() == "junk" else "role:trash"))
+        var path = folders.Get(key)
+        if path.IsNone() {
+            path = .Some(a.Value())
+        }
+        if path.IsNone() || cells.IsText(path, "") return .None
+        discard req.Add("fileinto")
+        return .Some("fileinto " + SieveScriptStr(cells.OrEmpty(path)) + ";")
+    }
+    if subject == "copy" {
+        const path = cells.Or(folders.Get(a.Value()), a.Value())
+        discard req.Add("fileinto")
+        discard req.Add("copy")
+        return .Some("fileinto :copy " + SieveScriptStr(path) + ";")
+    }
+    if subject == "read" {
+        discard req.Add("imap4flags")
+        return .Some("addflag \"\\\\Seen\";")
+    }
+    if subject == "flag" {
+        discard req.Add("imap4flags")
+        return .Some("addflag \"\\\\Flagged\";")
+    }
+    if subject == "pin" {
+        discard req.Add("imap4flags")
+        return .Some("addflag \"$Pinned\";")
+    }
+    if subject == "category" {
+        discard req.Add("imap4flags")
+        return .Some("addflag " + SieveScriptStr(ToKeyword(a.Value())) + ";")
+    }
+    if subject == "forward" {
+        discard req.Add("copy")
+        return .Some("redirect :copy " + SieveScriptStr(a.Value()) + ";")
+    }
+    if subject == "redirect" return .Some("redirect " + SieveScriptStr(a.Value()) + ";")
+    return .None
+}
+
+struct junkFilterData {
+    store Store
+}
+
+struct JunkFilter implements cells.Handle<JunkFilter> {
+    cell cells.Cell<junkFilterData>
+
+    fn Clone(self) JunkFilter { JunkFilter { cell = self.cell.Clone() } }
+
+    fn Same(self, other JunkFilter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Store(self) Store { cells.Read(self.cell, fn(data junkFilterData) Store { data.store.Clone() }) }
+
+    fn SetStore(self, value Store) void { self.cell.Edit(fn(&data junkFilterData) void capture(value) { data.store = value.Clone() }) }
+
+    fn Trained(self) bool {
+        return numeric.ParseInt64(cells.Or(self.Store().GetValue("", "junk-bad"), "0")) >= 3 && numeric.ParseInt64(cells.Or(self.Store().GetValue("", "junk-good"), "0")) >= 3
+    }
+
+    fn Train(self, m MessageInfo, body String, junk bool) void {
+        self.Store().LearnTokens(JunkFilterTokens(m, body).Keys(), junk, 1)
+    }
+
+    fn Untrain(self, m MessageInfo, body String, junk bool) void {
+        self.Store().LearnTokens(JunkFilterTokens(m, body).Keys(), junk, -1)
+    }
+
+    fn Score(self, m MessageInfo, body String) f64 {
+        const ngood = numeric.Max(1.0, values.ParseReal(cells.Or(self.Store().GetValue("", "junk-good"), "0")))
+        const nbad = numeric.Max(1.0, values.ParseReal(cells.Or(self.Store().GetValue("", "junk-bad"), "0")))
+        const probs = cells.Reals()
+        for t in JunkFilterTokens(m, body).Keys().Items() {
+            var g = 0
+            var b = 0
+            self.Store().TokenCounts(t, &g, &b)
+            if g + b == 0 continue
+            const pb = f64.From(b) / nbad
+            const pg = f64.From(g) / ngood
+            var p = pb / (pb + pg)
+            const n = f64.From(g + b)
+            p = (0.5 * 1.0 + n * p) / (1.0 + n)
+            probs.Add(numeric.Min(0.99, numeric.Max(0.01, p)))
+        }
+        if probs.Size() == 0 return 0.5
+        probs.Sort(fn(a f64, b f64) i32 {
+            const da = numeric.Abs(a - 0.5)
+            const db = numeric.Abs(b - 0.5)
+            return -1 if da > db else (1 if da < db else 0)
+        })
+        var lnSpam = 0.0
+        var lnHam = 0.0
+        const used = numeric.MinInt(15, probs.Size())
+        for i in range(0, used, 1) {
+            lnSpam += numeric.Log(probs.At(i))
+            lnHam += numeric.Log(1.0 - probs.At(i))
+        }
+        return 1.0 / (1.0 + numeric.Exp(lnHam - lnSpam))
+    }
+}
+
+fn NoJunkFilter() JunkFilter { JunkFilter { cell = cells.NullCell<junkFilterData>() } }
+
+fn junkFilterFields() junkFilterData {
+
+    junkFilterData {
+        store = NoStore()
+    }
+}
+
+fn freshJunkFilter() JunkFilter {
+
+    JunkFilter { cell = cells.NewCell(junkFilterFields()) }
+}
+
+fn NewJunkFilter(store Store) JunkFilter {
+    const made = freshJunkFilter()
+    made.SetStore(store.Clone())
+    made
+}
+
+fn JunkFilterTokens(m MessageInfo, body String) cells.Set<String> {
+    const set = cells.TextSet()
+    JunkFilterAddWords(set, m.Subject(), "s:")
+    JunkFilterAddWords(set, body, "")
+    const email = values.Down(m.SenderEmail())
+    if strings.Contains(email, "@") {
+        discard set.Add("d:" + cells.Substring(email, cells.IndexOfChar(email, 64, 0) + 1, -1))
+    }
+    discard set.Add("f:" + email)
+    if m.HasAttachment() {
+        discard set.Add("x:attach")
+    }
+    if m.ListUnsubscribe() != "" {
+        discard set.Add("x:list")
+    }
+    return set
+}
+
+fn JunkFilterAddWords(set cells.Set<String>, text String, prefix String) void {
+    const sb = cells.NewWriter()
+    var c u32 = 0
+    var i = 0
+    var count = 0
+    const low = values.Down(text)
+    while cells.NextChar(low, &i, &c) {
+        if cells.IsAlphanumeric(c) || c == 36 || c == 8364 || c == 33 || c == 39 {
+            sb.AppendChar(c)
+            continue
+        }
+        if sb.Len() >= 3 && sb.Len() <= 24 {
+            discard set.Add(prefix + sb.Text())
+            count += 1
+            if count > 400 return
+        }
+        sb.Truncate(0)
+    }
+    if sb.Len() >= 3 && sb.Len() <= 24 {
+        discard set.Add(prefix + sb.Text())
+    }
+}

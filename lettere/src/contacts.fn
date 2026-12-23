@@ -1,0 +1,432 @@
+package lettere
+
+import sinty.cells
+import sinty.jsondoc
+import sinty.values
+import std.text as strings
+
+struct contactGroupData {
+    members cells.List<Address>
+    name String
+}
+
+struct ContactGroup implements cells.Handle<ContactGroup> {
+    cell cells.Cell<contactGroupData>
+
+    fn Clone(self) ContactGroup { ContactGroup { cell = self.cell.Clone() } }
+
+    fn Same(self, other ContactGroup) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Members(self) cells.List<Address> { cells.Read(self.cell, fn(data contactGroupData) cells.List<Address> { data.members.Clone() }) }
+
+    fn SetMembers(self, value cells.List<Address>) void { self.cell.Edit(fn(&data contactGroupData) void capture(value) { data.members = value.Clone() }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data contactGroupData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data contactGroupData) void capture(value) { data.name = strings.Copy(value) }) }
+}
+
+fn NoContactGroup() ContactGroup { ContactGroup { cell = cells.NullCell<contactGroupData>() } }
+
+fn contactGroupFields() contactGroupData {
+
+    contactGroupData {
+        members = cells.Handles<Address>()
+        name = ""
+    }
+}
+
+fn freshContactGroup() ContactGroup {
+
+    ContactGroup { cell = cells.NewCell(contactGroupFields()) }
+}
+
+fn NewContactGroup(name String) ContactGroup {
+    const made = freshContactGroup()
+    made.SetName(strings.Copy(name))
+    made
+}
+
+struct cardData {
+    name String
+    uid String
+    kind String
+    photo String
+    emails cells.List<String>
+    categories cells.List<String>
+    members cells.List<String>
+}
+
+struct Card implements cells.Handle<Card> {
+    cell cells.Cell<cardData>
+
+    fn Clone(self) Card { Card { cell = self.cell.Clone() } }
+
+    fn Same(self, other Card) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data cardData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data cardData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Uid(self) String { cells.Read(self.cell, fn(data cardData) String { strings.Copy(data.uid) }) }
+
+    fn SetUid(self, value String) void { self.cell.Edit(fn(&data cardData) void capture(value) { data.uid = strings.Copy(value) }) }
+
+    fn Kind(self) String { cells.Read(self.cell, fn(data cardData) String { strings.Copy(data.kind) }) }
+
+    fn SetKind(self, value String) void { self.cell.Edit(fn(&data cardData) void capture(value) { data.kind = strings.Copy(value) }) }
+
+    fn Photo(self) String { cells.Read(self.cell, fn(data cardData) String { strings.Copy(data.photo) }) }
+
+    fn SetPhoto(self, value String) void { self.cell.Edit(fn(&data cardData) void capture(value) { data.photo = strings.Copy(value) }) }
+
+    fn Emails(self) cells.List<String> { cells.Read(self.cell, fn(data cardData) cells.List<String> { data.emails.Clone() }) }
+
+    fn SetEmails(self, value cells.List<String>) void { self.cell.Edit(fn(&data cardData) void capture(value) { data.emails = value.Clone() }) }
+
+    fn Categories(self) cells.List<String> { cells.Read(self.cell, fn(data cardData) cells.List<String> { data.categories.Clone() }) }
+
+    fn SetCategories(self, value cells.List<String>) void { self.cell.Edit(fn(&data cardData) void capture(value) { data.categories = value.Clone() }) }
+
+    fn Members(self) cells.List<String> { cells.Read(self.cell, fn(data cardData) cells.List<String> { data.members.Clone() }) }
+
+    fn SetMembers(self, value cells.List<String>) void { self.cell.Edit(fn(&data cardData) void capture(value) { data.members = value.Clone() }) }
+}
+
+fn NoCard() Card { Card { cell = cells.NullCell<cardData>() } }
+
+fn cardFields() cardData {
+
+    cardData {
+        name = ""
+        uid = ""
+        kind = ""
+        photo = ""
+        emails = cells.Texts()
+        categories = cells.Texts()
+        members = cells.Texts()
+    }
+}
+
+fn freshCard() Card {
+
+    Card { cell = cells.NewCell(cardFields()) }
+}
+
+fn NewCard() Card {
+    const made = freshCard()
+    made
+}
+
+struct contactBookData {
+    entries cells.List<Address>
+    groups cells.List<ContactGroup>
+    extraDirs cells.List<String>
+    dirs cells.List<String>
+    loadedAt i64
+    photos cells.Map<String, String>
+}
+
+struct ContactBook implements cells.Handle<ContactBook> {
+    cell cells.Cell<contactBookData>
+
+    fn Clone(self) ContactBook { ContactBook { cell = self.cell.Clone() } }
+
+    fn Same(self, other ContactBook) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Entries(self) cells.List<Address> { cells.Read(self.cell, fn(data contactBookData) cells.List<Address> { data.entries.Clone() }) }
+
+    fn SetEntries(self, value cells.List<Address>) void { self.cell.Edit(fn(&data contactBookData) void capture(value) { data.entries = value.Clone() }) }
+
+    fn Groups(self) cells.List<ContactGroup> { cells.Read(self.cell, fn(data contactBookData) cells.List<ContactGroup> { data.groups.Clone() }) }
+
+    fn SetGroups(self, value cells.List<ContactGroup>) void { self.cell.Edit(fn(&data contactBookData) void capture(value) { data.groups = value.Clone() }) }
+
+    fn ExtraDirs(self) cells.List<String> { cells.Read(self.cell, fn(data contactBookData) cells.List<String> { data.extraDirs.Clone() }) }
+
+    fn SetExtraDirs(self, value cells.List<String>) void { self.cell.Edit(fn(&data contactBookData) void capture(value) { data.extraDirs = value.Clone() }) }
+
+    fn Dirs(self) cells.List<String> { cells.Read(self.cell, fn(data contactBookData) cells.List<String> { data.dirs.Clone() }) }
+
+    fn SetDirs(self, value cells.List<String>) void { self.cell.Edit(fn(&data contactBookData) void capture(value) { data.dirs = value.Clone() }) }
+
+    fn LoadedAt(self) i64 { cells.Read(self.cell, fn(data contactBookData) i64 { data.loadedAt }) }
+
+    fn SetLoadedAt(self, value i64) void { self.cell.Edit(fn(&data contactBookData) void capture(value) { data.loadedAt = value }) }
+
+    fn Photos(self) cells.Map<String, String> { cells.Read(self.cell, fn(data contactBookData) cells.Map<String, String> { data.photos.Clone() }) }
+
+    fn SetPhotos(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data contactBookData) void capture(value) { data.photos = value.Clone() }) }
+
+    fn PhotoFor(self, email String) Option<String> {
+        self.Load()
+        return self.Photos().Get(values.Down(email))
+    }
+
+    fn Take(self, text String, all cells.List<Card>) void {
+        for c in ContactBookCards(text).Items() {
+            all.Add(c.Clone())
+            for e in c.Emails().Items() {
+                self.Entries().Add(NewAddress(c.Name(), e))
+                if c.Photo() != "" {
+                    self.Photos().Set(values.Down(e), c.Photo())
+                }
+            }
+        }
+    }
+
+    fn ScanAccounts(self, dir String, all cells.List<Card>) void {
+        const accounts = values.ListDirectory(dir) else { return }
+        for acc in accounts.Items() {
+            const cdir = values.JoinPath([strings.Copy(dir), strings.Copy(acc), "contacts"])
+            if !values.IsDirectory(cdir) continue
+            const names = values.ListDirectory(cdir) else { return }
+            for n in names.Items() {
+                if !strings.EndsWith(n, ".json") continue
+                const p = jsondoc.NewParser()
+                const loaded = p.LoadFromFile(values.JoinPath([strings.Copy(cdir), strings.Copy(n)])) else { continue }
+                discard loaded
+                const items = Arr(p.GetRoot().GetObject(), "items")
+                if items.IsNull() continue
+                for it in items.GetElements().Items() {
+                    const o = it.GetObject()
+                    if JsStr(o, "state", "") == "deleted" continue
+                    self.Take(JsStr(o, "data", ""), all)
+                }
+            }
+        }
+    }
+
+    fn Load(self) void {
+        const now = values.MonotonicMicros()
+        if self.LoadedAt() != 0 && now - self.LoadedAt() < i64.From(30) * 1000000 return
+        self.SetLoadedAt(now)
+        self.Entries().Clear()
+        self.Groups().Clear()
+        self.Photos().Clear()
+        const all = cells.Handles<Card>()
+        for dir in self.Dirs().Items() {
+            const names = values.ListDirectory(dir) else { continue }
+            for n in names.Items() {
+                if !strings.EndsWith(n, ".vcf") continue
+                const got = values.ReadFile(values.JoinPath([strings.Copy(dir), strings.Copy(n)])) else { break }
+                self.Take(got.Text(), all)
+            }
+        }
+        for dir2 in self.ExtraDirs().Items() {
+            self.ScanAccounts(dir2, all)
+        }
+        const byUid = cells.TextMap<Card>(fn(value Card) Card { value.Clone() })
+        for c in all.Items() {
+            if c.Uid() != "" {
+                byUid.Set(values.Down(c.Uid()), c.Clone())
+            }
+        }
+        const byCat = cells.TextMap<ContactGroup>(fn(value ContactGroup) ContactGroup { value.Clone() })
+        for c2 in all.Items() {
+            if c2.Kind() == "group" {
+                const g = NewContactGroup(c2.Name())
+                for m in c2.Members().Items() {
+                    var key = values.Down(m)
+                    if strings.StartsWith(key, "mailto:") {
+                        g.Members().Add(NewAddress("", cells.Substring(m, 7, -1)))
+                        continue
+                    }
+                    if strings.StartsWith(key, "urn:uuid:") {
+                        key = cells.Substring(key, 9, -1)
+                    }
+                    const member = values.ValueOr<Card>(byUid.Get(key), NoCard())
+                    if !member.IsNull() && member.Emails().Size() > 0 {
+                        g.Members().Add(NewAddress(member.Name(), member.Emails().At(0)))
+                    }
+                }
+                if g.Members().Size() > 0 {
+                    self.Groups().Add(g.Clone())
+                }
+                continue
+            }
+            for cat in c2.Categories().Items() {
+                if c2.Emails().Size() == 0 continue
+                var g = values.ValueOr<ContactGroup>(byCat.Get(values.Down(cat)), NoContactGroup())
+                if g.IsNull() {
+                    g = NewContactGroup(cat)
+                    byCat.Set(values.Down(cat), g.Clone())
+                    self.Groups().Add(g.Clone())
+                }
+                g.Members().Add(NewAddress(c2.Name(), c2.Emails().At(0)))
+            }
+        }
+    }
+
+    fn Match(self, prefix String, limit i32) cells.List<Address> {
+        const list = cells.Handles<Address>()
+        const p = values.Down(cells.Strip(prefix))
+        if p == "" return list
+        self.Load()
+        for a in self.Entries().Items() {
+            const n = values.Down(a.Name())
+            if strings.StartsWith(values.Down(a.Email()), p) || strings.StartsWith(n, p) || strings.Contains(n, " " + p) {
+                list.Add(a.Clone())
+                if list.Size() >= limit break
+            }
+        }
+        return list
+    }
+
+    fn MatchGroups(self, prefix String) cells.List<ContactGroup> {
+        const list = cells.Handles<ContactGroup>()
+        const p = values.Down(cells.Strip(prefix))
+        if p == "" return list
+        self.Load()
+        for g in self.Groups().Items() {
+            if strings.StartsWith(values.Down(g.Name()), p) || strings.Contains(values.Down(g.Name()), " " + p) {
+                list.Add(g.Clone())
+            }
+        }
+        return list
+    }
+
+    fn Group(self, name String) ContactGroup {
+        self.Load()
+        for g in self.Groups().Items() {
+            if values.Down(g.Name()) == values.Down(cells.Strip(name)) return g
+        }
+        return NoContactGroup()
+    }
+
+    fn Knows(self, email String) bool {
+        self.Load()
+        for a in self.Entries().Items() {
+            if values.Down(a.Email()) == values.Down(email) return true
+        }
+        return false
+    }
+
+    fn Invalidate(self) void {
+        self.SetLoadedAt(0)
+    }
+}
+
+fn NoContactBook() ContactBook { ContactBook { cell = cells.NullCell<contactBookData>() } }
+
+fn contactBookFields() contactBookData {
+
+    contactBookData {
+        entries = cells.Handles<Address>()
+        groups = cells.Handles<ContactGroup>()
+        extraDirs = cells.Texts()
+        dirs = cells.Texts()
+        loadedAt = 0
+        photos = cells.TextTable()
+    }
+}
+
+fn freshContactBook() ContactBook {
+
+    ContactBook { cell = cells.NewCell(contactBookFields()) }
+}
+
+fn NewContactBook() ContactBook {
+    const made = freshContactBook()
+    made.Dirs().Add(values.JoinPath([values.UserDataDirectory(), "singularity", "contacts"]))
+    made.Dirs().Add(values.JoinPath([values.UserCacheDirectory(), "singularity-contacts"]))
+    made
+}
+
+fn NewContactBookWithDirs(paths cells.List<String>) ContactBook {
+    const made = freshContactBook()
+    for p in paths.Items() {
+        made.Dirs().Add(strings.Copy(p))
+    }
+    made
+}
+
+fn ContactBookCards(text String) cells.List<Card> {
+    const list = cells.Handles<Card>()
+    const unfolded = values.Replaced(values.Replaced(values.Replaced(text, "\r\n", "\n"), "\n ", ""), "\n\t", "")
+    var cur = NoCard()
+    for line in cells.Split(unfolded, "\n", 0).Items() {
+        const up = values.Up(line)
+        if strings.StartsWith(up, "BEGIN:VCARD") {
+            cur = NewCard()
+            continue
+        }
+        if strings.StartsWith(up, "END:VCARD") {
+            if !cur.IsNull() {
+                list.Add(cur.Clone())
+            }
+            cur = NoCard()
+            continue
+        }
+        if cur.IsNull() continue
+        const colon = cells.IndexOfChar(line, 58, 0)
+        if colon < 0 continue
+        const key = cells.Substring(up, 0, colon)
+        const semi = cells.IndexOfChar(key, 59, 0)
+        var prop = cells.Substring(key, 0, semi) if semi >= 0 else strings.Copy(key)
+        const dot = cells.IndexOfChar(prop, 46, 0)
+        if dot >= 0 {
+            prop = cells.Substring(prop, dot + 1, -1)
+        }
+        const raw = cells.Strip(cells.Substring(line, colon + 1, -1))
+        const valueValue = values.Replaced(values.Replaced(values.Replaced(raw, "\\,", ","), "\\;", ";"), "\\\\", "\\")
+        if prop == "FN" {
+            cur.SetName(strings.Copy(valueValue))
+        }
+        if prop == "UID" {
+            cur.SetUid(strings.Copy(valueValue))
+        }
+        if prop == "KIND" || prop == "X-ADDRESSBOOKSERVER-KIND" {
+            cur.SetKind(values.Down(valueValue))
+        }
+        if prop == "EMAIL" {
+            if strings.Contains(valueValue, "@") {
+                cur.Emails().Add(strings.Copy(valueValue))
+            }
+        }
+        if prop == "PHOTO" {
+            if strings.StartsWith(raw, "data:image/") {
+                cur.SetPhoto(strings.Copy(raw))
+            } else {
+                if strings.Contains(key, "ENCODING=B") || strings.Contains(key, "ENCODING=BASE64") {
+                    const mime = "image/png" if strings.Contains(key, "PNG") else ("image/webp" if strings.Contains(key, "WEBP") else "image/jpeg")
+                    cur.SetPhoto("data:" + mime + ";base64," + values.Replaced(raw, " ", ""))
+                }
+            }
+        }
+        if prop == "CATEGORIES" {
+            for c in cells.Split(raw, ",", 0).Items() {
+                const t = cells.Strip(values.Replaced(c, "\\;", ";"))
+                if t != "" {
+                    cur.Categories().Add(strings.Copy(t))
+                }
+            }
+        }
+        if prop == "MEMBER" || prop == "X-ADDRESSBOOKSERVER-MEMBER" {
+            cur.Members().Add(strings.Copy(valueValue))
+        }
+    }
+    return list
+}
+
+fn ContactBookParseVcards(text String) cells.List<Address> {
+    const list = cells.Handles<Address>()
+    for c in ContactBookCards(text).Items() {
+        for e in c.Emails().Items() {
+            list.Add(NewAddress(c.Name(), e))
+        }
+    }
+    return list
+}

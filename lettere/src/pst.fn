@@ -1,0 +1,1152 @@
+package lettere
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.streams
+import sinty.values
+import std.format
+import std.text as strings
+
+struct pstNodeData {
+    nid u32
+    dataBid u64
+    subBid u64
+    parent u32
+}
+
+struct PstNode implements cells.Handle<PstNode> {
+    cell cells.Cell<pstNodeData>
+
+    fn Clone(self) PstNode { PstNode { cell = self.cell.Clone() } }
+
+    fn Same(self, other PstNode) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Nid(self) u32 { cells.Read(self.cell, fn(data pstNodeData) u32 { data.nid }) }
+
+    fn SetNid(self, value u32) void { self.cell.Edit(fn(&data pstNodeData) void capture(value) { data.nid = value }) }
+
+    fn DataBid(self) u64 { cells.Read(self.cell, fn(data pstNodeData) u64 { data.dataBid }) }
+
+    fn SetDataBid(self, value u64) void { self.cell.Edit(fn(&data pstNodeData) void capture(value) { data.dataBid = value }) }
+
+    fn SubBid(self) u64 { cells.Read(self.cell, fn(data pstNodeData) u64 { data.subBid }) }
+
+    fn SetSubBid(self, value u64) void { self.cell.Edit(fn(&data pstNodeData) void capture(value) { data.subBid = value }) }
+
+    fn Parent(self) u32 { cells.Read(self.cell, fn(data pstNodeData) u32 { data.parent }) }
+
+    fn SetParent(self, value u32) void { self.cell.Edit(fn(&data pstNodeData) void capture(value) { data.parent = value }) }
+}
+
+fn NoPstNode() PstNode { PstNode { cell = cells.NullCell<pstNodeData>() } }
+
+fn pstNodeFields() pstNodeData {
+
+    pstNodeData {
+        nid = 0
+        dataBid = 0
+        subBid = 0
+        parent = 0
+    }
+}
+
+fn freshPstNode() PstNode {
+
+    PstNode { cell = cells.NewCell(pstNodeFields()) }
+}
+
+fn NewPstNode() PstNode {
+    const made = freshPstNode()
+    made
+}
+
+struct pstFolderData {
+    nid u32
+    name String
+    containerClass String
+    count i32
+    children cells.List<PstFolder>
+    messages cells.List<u32>
+}
+
+struct PstFolder implements cells.Handle<PstFolder> {
+    cell cells.Cell<pstFolderData>
+
+    fn Clone(self) PstFolder { PstFolder { cell = self.cell.Clone() } }
+
+    fn Same(self, other PstFolder) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Nid(self) u32 { cells.Read(self.cell, fn(data pstFolderData) u32 { data.nid }) }
+
+    fn SetNid(self, value u32) void { self.cell.Edit(fn(&data pstFolderData) void capture(value) { data.nid = value }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data pstFolderData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data pstFolderData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn ContainerClass(self) String { cells.Read(self.cell, fn(data pstFolderData) String { strings.Copy(data.containerClass) }) }
+
+    fn SetContainerClass(self, value String) void { self.cell.Edit(fn(&data pstFolderData) void capture(value) { data.containerClass = strings.Copy(value) }) }
+
+    fn Count(self) i32 { cells.Read(self.cell, fn(data pstFolderData) i32 { data.count }) }
+
+    fn SetCount(self, value i32) void { self.cell.Edit(fn(&data pstFolderData) void capture(value) { data.count = value }) }
+
+    fn Children(self) cells.List<PstFolder> { cells.Read(self.cell, fn(data pstFolderData) cells.List<PstFolder> { data.children.Clone() }) }
+
+    fn SetChildren(self, value cells.List<PstFolder>) void { self.cell.Edit(fn(&data pstFolderData) void capture(value) { data.children = value.Clone() }) }
+
+    fn Messages(self) cells.List<u32> { cells.Read(self.cell, fn(data pstFolderData) cells.List<u32> { data.messages.Clone() }) }
+
+    fn SetMessages(self, value cells.List<u32>) void { self.cell.Edit(fn(&data pstFolderData) void capture(value) { data.messages = value.Clone() }) }
+}
+
+fn NoPstFolder() PstFolder { PstFolder { cell = cells.NullCell<pstFolderData>() } }
+
+fn pstFolderFields() pstFolderData {
+
+    pstFolderData {
+        nid = 0
+        name = ""
+        containerClass = ""
+        count = 0
+        children = cells.Handles<PstFolder>()
+        messages = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+    }
+}
+
+fn freshPstFolder() PstFolder {
+
+    PstFolder { cell = cells.NewCell(pstFolderFields()) }
+}
+
+fn NewPstFolder() PstFolder {
+    const made = freshPstFolder()
+    made
+}
+
+struct pstFileData {
+    input streams.InputStream
+    ownedData values.Octets
+    fileSize u64
+    unicode bool
+    largePages bool
+    crypt i32
+    blockOffset cells.Map<u64, u64>
+    blockSize cells.Map<u64, u32>
+    nodes cells.Map<u32, PstNode>
+}
+
+struct PstFile implements cells.Handle<PstFile> {
+    cell cells.Cell<pstFileData>
+
+    fn Clone(self) PstFile { PstFile { cell = self.cell.Clone() } }
+
+    fn Same(self, other PstFile) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Input(self) streams.InputStream { cells.Read(self.cell, fn(data pstFileData) streams.InputStream { data.input.Clone() }) }
+
+    fn SetInput(self, value streams.InputStream) void { self.cell.Edit(fn(&data pstFileData) void capture(value) { data.input = value.Clone() }) }
+
+    fn OwnedData(self) values.Octets { cells.Read(self.cell, fn(data pstFileData) values.Octets { data.ownedData.Clone() }) }
+
+    fn SetOwnedData(self, value values.Octets) void { self.cell.Edit(fn(&data pstFileData) void capture(value) { data.ownedData = value.Clone() }) }
+
+    fn FileSize(self) u64 { cells.Read(self.cell, fn(data pstFileData) u64 { data.fileSize }) }
+
+    fn SetFileSize(self, value u64) void { self.cell.Edit(fn(&data pstFileData) void capture(value) { data.fileSize = value }) }
+
+    fn Unicode(self) bool { cells.Read(self.cell, fn(data pstFileData) bool { data.unicode }) }
+
+    fn SetUnicode(self, value bool) void { self.cell.Edit(fn(&data pstFileData) void capture(value) { data.unicode = value }) }
+
+    fn LargePages(self) bool { cells.Read(self.cell, fn(data pstFileData) bool { data.largePages }) }
+
+    fn SetLargePages(self, value bool) void { self.cell.Edit(fn(&data pstFileData) void capture(value) { data.largePages = value }) }
+
+    fn Crypt(self) i32 { cells.Read(self.cell, fn(data pstFileData) i32 { data.crypt }) }
+
+    fn SetCrypt(self, value i32) void { self.cell.Edit(fn(&data pstFileData) void capture(value) { data.crypt = value }) }
+
+    fn BlockOffset(self) cells.Map<u64, u64> { cells.Read(self.cell, fn(data pstFileData) cells.Map<u64, u64> { data.blockOffset.Clone() }) }
+
+    fn SetBlockOffset(self, value cells.Map<u64, u64>) void { self.cell.Edit(fn(&data pstFileData) void capture(value) { data.blockOffset = value.Clone() }) }
+
+    fn BlockSize(self) cells.Map<u64, u32> { cells.Read(self.cell, fn(data pstFileData) cells.Map<u64, u32> { data.blockSize.Clone() }) }
+
+    fn SetBlockSize(self, value cells.Map<u64, u32>) void { self.cell.Edit(fn(&data pstFileData) void capture(value) { data.blockSize = value.Clone() }) }
+
+    fn Nodes(self) cells.Map<u32, PstNode> { cells.Read(self.cell, fn(data pstFileData) cells.Map<u32, PstNode> { data.nodes.Clone() }) }
+
+    fn SetNodes(self, value cells.Map<u32, PstNode>) void { self.cell.Edit(fn(&data pstFileData) void capture(value) { data.nodes = value.Clone() }) }
+
+    fn Psize(self) i32 {
+        return 8 if self.Unicode() else 4
+    }
+
+    fn ReadAt(self, off u64, len i32) Result<values.Octets, values.Fault> {
+        if values.AddU64(off, values.UlongOfI32(len)) > self.FileSize() {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.PstError.FORMAT", i18n.TrIn("singularity-lettere", "The Outlook data file is truncated")))
+        }
+        if self.Input().IsNull() return .Ok(self.OwnedData().Slice(values.IntOfU64(off), values.IntOfU64(values.AddU64(off, values.UlongOfI32(len)))))
+        const got = self.Input().Seek(values.LongOfU64(off), streams.SeekType.Set) else fault { return .Err(fault) }
+        const buf = values.NewOctets(len)
+        var got2 u64 = 0
+        var count i64 = 0
+        const got3 = self.Input().ReadAll(buf, &count, streams.NoCancellable()) else fault { return .Err(fault) }
+        got2 = values.UlongOfI64(count)
+        if got2 < values.UlongOfI32(len) {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.PstError.FORMAT", i18n.TrIn("singularity-lettere", "The Outlook data file is truncated")))
+        }
+        return .Ok(buf.Copy())
+    }
+
+    fn PtrIn(self, d values.Octets, o i32) u64 {
+        return U64(d, o) if self.Unicode() else u64.From(U32(d, o))
+    }
+
+    fn Open(self) Result<bool, values.Fault> {
+        if self.FileSize() < 564 {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.PstError.FORMAT", i18n.TrIn("singularity-lettere", "This is not an Outlook data file")))
+        }
+        const got = self.ReadAt(0, 564) else fault { return .Err(fault) }
+        const h = got.Clone()
+        if U32(h, 0) != 0x4E444221 {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.PstError.FORMAT", i18n.TrIn("singularity-lettere", "This is not an Outlook data file")))
+        }
+        const ver = U16(h, 10)
+        if i32.From(ver) == 14 || i32.From(ver) == 15 {
+            self.SetUnicode(false)
+        } else {
+            if i32.From(ver) >= 23 {
+                self.SetUnicode(true)
+                self.SetLargePages(i32.From(ver) >= 36)
+            } else {
+                return .Err(values.NewFault("Singularity.Apps.Lettere.PstError.FORMAT", i18n.Fill1(i18n.TrIn("singularity-lettere", "This Outlook data file version (%u) is not supported"), format.U16(ver))))
+            }
+        }
+        if self.LargePages() {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.PstError.FORMAT", i18n.TrIn("singularity-lettere", "Outlook 2013 cache files (.ost with 4 KB pages) are not supported; export a .pst from Outlook instead")))
+        }
+        var nbtPage u64 = 0
+        var bbtPage u64 = 0
+        if self.Unicode() {
+            nbtPage = U64(h, 224)
+            bbtPage = U64(h, 240)
+            self.SetCrypt(i32.From(h.At(513)))
+        } else {
+            nbtPage = u64.From(U32(h, 188))
+            bbtPage = u64.From(U32(h, 196))
+            self.SetCrypt(i32.From(h.At(461)))
+        }
+        const done = self.WalkBbt(bbtPage, 0) else fault { return .Err(fault) }
+        discard done
+        const done2 = self.WalkNbt(nbtPage, 0) else fault { return .Err(fault) }
+        discard done2
+        if self.Nodes().Size() == 0 {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.PstError.FORMAT", i18n.TrIn("singularity-lettere", "The Outlook data file is damaged")))
+        }
+        .Ok(true)
+    }
+
+    fn WalkBbt(self, page u64, depth i32) Result<bool, values.Fault> {
+        if depth > 16 {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.PstError.FORMAT", i18n.TrIn("singularity-lettere", "The Outlook data file is damaged")))
+        }
+        const got = self.ReadAt(page, 512) else fault { return .Err(fault) }
+        const p = got.Clone()
+        const trailer = 488 if self.Unicode() else 496
+        const count = i32.From(p.At(trailer))
+        const esize = i32.From(p.At(trailer + 2))
+        const level = i32.From(p.At(trailer + 3))
+        for i in range(0, count, 1) {
+            const e = i * esize
+            if level > 0 {
+                const done = self.WalkBbt(self.PtrIn(p, e + self.Psize() * 2), depth + 1) else fault { return .Err(fault) }
+                discard done
+            } else {
+                const bid = self.PtrIn(p, e) & 0xFFFFFFFFFFFFFFFE
+                self.BlockOffset().Set(bid, self.PtrIn(p, e + self.Psize()))
+                self.BlockSize().Set(bid, u32.From(U16(p, e + self.Psize() * 2)))
+            }
+        }
+        .Ok(true)
+    }
+
+    fn WalkNbt(self, page u64, depth i32) Result<bool, values.Fault> {
+        if depth > 16 {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.PstError.FORMAT", i18n.TrIn("singularity-lettere", "The Outlook data file is damaged")))
+        }
+        const got = self.ReadAt(page, 512) else fault { return .Err(fault) }
+        const p = got.Clone()
+        const trailer = 488 if self.Unicode() else 496
+        const count = i32.From(p.At(trailer))
+        const esize = i32.From(p.At(trailer + 2))
+        const level = i32.From(p.At(trailer + 3))
+        for i in range(0, count, 1) {
+            const e = i * esize
+            if level > 0 {
+                const done = self.WalkNbt(self.PtrIn(p, e + self.Psize() * 2), depth + 1) else fault { return .Err(fault) }
+                discard done
+            } else {
+                const n = NewPstNode()
+                n.SetNid(values.UintOfU64(self.PtrIn(p, e)))
+                n.SetDataBid(self.PtrIn(p, e + self.Psize()))
+                n.SetSubBid(self.PtrIn(p, e + self.Psize() * 2))
+                n.SetParent(U32(p, e + self.Psize() * 3))
+                self.Nodes().Set(n.Nid(), n.Clone())
+            }
+        }
+        .Ok(true)
+    }
+
+    fn RawBlock(self, bid u64) Result<values.Octets, values.Fault> {
+        const key = bid & 0xFFFFFFFFFFFFFFFE
+        if !self.BlockOffset().Has(key) {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.PstError.MISSING", i18n.TrIn("singularity-lettere", "A block of the Outlook data file is missing")))
+        }
+        const off = values.ValueOr<u64>(self.BlockOffset().Get(key), 0)
+        const size = values.ValueOr<u32>(self.BlockSize().Get(key), 0)
+        const got = self.ReadAt(off, values.IntOfU32(size)) else fault { return .Err(fault) }
+        const outb = got.Clone()
+        if (bid & 2) == 0 {
+            self.Decrypt(outb, values.UintOfU64(bid & 0xFFFFFFFF))
+        }
+        return .Ok(outb.Copy())
+    }
+
+    fn Decrypt(self, buf values.Octets, key u32) void {
+        if self.Crypt() == 1 {
+            for i in range(0, buf.Size(), 1) {
+                buf.Set(i, PstFileCompressible().At(i32.From(buf.At(i))))
+            }
+        } else {
+            if self.Crypt() == 2 {
+                var salt = values.UshortOfU32((key >> 16) ^ (key & 0xFFFF))
+                for i in range(0, buf.Size(), 1) {
+                    const lo = values.ByteOfI32(i32.From(salt) & 0xFF)
+                    const hi = values.ByteOfU16(salt >> 8)
+                    var idx = buf.At(i)
+                    idx = values.ByteOfI32(i32.From(idx) + i32.From(lo))
+                    idx = PstFileHigh1().At(i32.From(idx))
+                    idx = values.ByteOfI32(i32.From(idx) + i32.From(hi))
+                    idx = PstFileHigh2().At(i32.From(idx))
+                    idx = values.ByteOfI32(i32.From(idx) - i32.From(hi))
+                    idx = PstFileCompressible().At(i32.From(idx))
+                    idx = values.ByteOfI32(i32.From(idx) - i32.From(lo))
+                    buf.Set(i, idx)
+                    salt = values.UshortOfI32(i32.From(salt) + 1)
+                }
+            }
+        }
+    }
+
+    fn Blocks(self, bid u64) Result<cells.List<values.Octets>, values.Fault> {
+        const list = octetsList()
+        if bid == 0 return .Ok(list)
+        if (bid & 2) == 0 {
+            const got = self.RawBlock(bid) else fault { return .Err(fault) }
+            list.Add(got.Copy())
+            return .Ok(list)
+        }
+        const got = self.RawBlock(bid) else fault { return .Err(fault) }
+        const b = got.Clone()
+        if b.Size() < 8 || i32.From(b.At(0)) != 1 {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.PstError.FORMAT", i18n.TrIn("singularity-lettere", "The Outlook data file has an unexpected block")))
+        }
+        const level = i32.From(b.At(1))
+        const count = i32.From(U16(b, 2))
+        const ps = self.Psize()
+        for i in range(0, count, 1) {
+            const child = U64(b, 8 + i * ps) if self.Unicode() else u64.From(U32(b, 8 + i * ps))
+            if level == 1 {
+                const got2 = self.RawBlock(child) else fault { return .Err(fault) }
+                list.Add(got2.Copy())
+            } else {
+                const got2 = self.Blocks(child) else fault { return .Err(fault) }
+                list.AddAll(got2)
+            }
+        }
+        return .Ok(list)
+    }
+
+    fn Read(self, bid u64) Result<values.Octets, values.Fault> {
+        const outb = values.NewOctets(0)
+        const got = self.Blocks(bid) else fault { return .Err(fault) }
+        for b in got.Items() {
+            outb.AddAll(b)
+        }
+        return .Ok(outb.Clone())
+    }
+
+    fn Subnodes(self, bid u64) Result<cells.Map<u32, PstNode>, values.Fault> {
+        const map = cells.UintMap<PstNode>(fn(value PstNode) PstNode { value.Clone() })
+        if bid == 0 return .Ok(map)
+        const got = self.RawBlock(bid) else fault { return .Err(fault) }
+        const b = got.Clone()
+        if b.Size() < 8 || i32.From(b.At(0)) != 2 return .Ok(map)
+        const level = i32.From(b.At(1))
+        const count = i32.From(U16(b, 2))
+        const ps = self.Psize()
+        const start = 8 if self.Unicode() else 4
+        for i in range(0, count, 1) {
+            if level == 0 {
+                const o = start + i * ps * 3
+                const n = NewPstNode()
+                n.SetNid(values.UintOfU64(U64(b, o) if self.Unicode() else u64.From(U32(b, o))))
+                n.SetDataBid(U64(b, o + ps) if self.Unicode() else u64.From(U32(b, o + ps)))
+                n.SetSubBid(U64(b, o + ps * 2) if self.Unicode() else u64.From(U32(b, o + ps * 2)))
+                map.Set(n.Nid(), n.Clone())
+            } else {
+                const o = start + i * ps * 2
+                const child = U64(b, o + ps) if self.Unicode() else u64.From(U32(b, o + ps))
+                const got2 = self.Subnodes(child) else fault { return .Err(fault) }
+                values.SetAll(map, got2)
+            }
+        }
+        return .Ok(map)
+    }
+
+    fn Node(self, nid u32) PstNode {
+        return values.ValueOr<PstNode>(self.Nodes().Get(nid), NoPstNode())
+    }
+
+    fn Bag(self, nid u32) Result<PstBag, values.Fault> {
+        const n = values.ValueOr<PstNode>(self.Nodes().Get(nid), NoPstNode())
+        if n.IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.PstError.MISSING", i18n.TrIn("singularity-lettere", "An item of the Outlook data file is missing")))
+        }
+        const got = self.Blocks(n.DataBid()) else fault { return .Err(fault) }
+        const got2 = self.Subnodes(n.SubBid()) else fault { return .Err(fault) }
+        const got3 = NewPstBag(self, got, got2) else fault { return .Err(fault) }
+        return .Ok(got3.Clone())
+    }
+
+    fn Table(self, nid u32) Result<PstTable, values.Fault> {
+        const n = values.ValueOr<PstNode>(self.Nodes().Get(nid), NoPstNode())
+        if n.IsNull() {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.PstError.MISSING", i18n.TrIn("singularity-lettere", "A table of the Outlook data file is missing")))
+        }
+        const got = self.Blocks(n.DataBid()) else fault { return .Err(fault) }
+        const got2 = self.Subnodes(n.SubBid()) else fault { return .Err(fault) }
+        const got3 = NewPstTable(self, got, got2) else fault { return .Err(fault) }
+        return .Ok(got3.Clone())
+    }
+
+    fn IpmRoot(self) u32 {
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Bag(0x21) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const store = got.Clone()
+            const eid = store.base.Bin(IpmSubtreeEntryid())
+            if !eid.IsNull() && eid.Size() >= 24 {
+                const nid = U32(eid, 20)
+                if self.Nodes().Has(nid) return nid
+            }
+            break
+        }
+        return 0x122
+    }
+
+    fn Folders(self) Result<PstFolder, values.Fault> {
+        const got = self.LoadFolder(self.IpmRoot(), 0) else fault { return .Err(fault) }
+        return .Ok(got.Clone())
+    }
+
+    fn LoadFolder(self, nid u32, depth i32) Result<PstFolder, values.Fault> {
+        const f = NewPstFolder()
+        f.SetNid(nid)
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Bag(nid) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const b = got.Clone()
+            f.SetName(b.base.Str(DisplayName()))
+            f.SetContainerClass(b.base.Str(ContainerClass()))
+            break
+        }
+        const contents = (nid & 0xFFFFFFE0) | 0x0E
+        if self.Nodes().Has(contents) {
+            var failure2 Option<values.Fault> = .None
+            while true {
+                const got = self.Table(contents) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                const t = got.Clone()
+                const got2 = t.Rows() else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                for row in got2.Items() {
+                    f.Messages().Add(row.RowId())
+                }
+                break
+            }
+        }
+        f.SetCount(f.Messages().Size())
+        const hier = (nid & 0xFFFFFFE0) | 0x0D
+        if depth < 32 && self.Nodes().Has(hier) {
+            var failure2 Option<values.Fault> = .None
+            while true {
+                const got = self.Table(hier) else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                const t = got.Clone()
+                const got2 = t.Rows() else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                for row in got2.Items() {
+                    if !self.Nodes().Has(row.RowId()) || row.RowId() == nid continue
+                    const got3 = self.LoadFolder(row.RowId(), depth + 1) else fault {
+                        failure2 = .Some(fault)
+                        break
+                    }
+                    f.Children().Add(got3.Clone())
+                }
+                if !failure2.IsNone() break
+                break
+            }
+        }
+        return .Ok(f)
+    }
+}
+
+fn sizeOfStream(input streams.InputStream) u64 {
+    const size = input.Seek(0, streams.SeekType.End) else { return 0 }
+    const back = input.Seek(0, streams.SeekType.Set) else { return 0 }
+    discard back
+    values.UlongOfI64(size)
+}
+
+fn copyPlace(value u64) u64 { value }
+
+fn samePlace(left u64, right u64) bool { left == right }
+
+fn NoPstFile() PstFile { PstFile { cell = cells.NullCell<pstFileData>() } }
+
+fn pstFileFields() pstFileData {
+
+    pstFileData {
+        input = streams.NoInputStream()
+        ownedData = values.NoOctets()
+        fileSize = 0
+        unicode = false
+        largePages = false
+        crypt = 0
+        blockOffset = cells.NewMap<u64, u64>(copyPlace, samePlace, copyPlace, copyPlace)
+        blockSize = cells.NewMap<u64, u32>(copyPlace, samePlace, copyPlace, fn(value u32) u32 { value })
+        nodes = cells.UintMap<PstNode>(fn(value PstNode) PstNode { value.Clone() })
+    }
+}
+
+fn freshPstFile() PstFile {
+
+    PstFile { cell = cells.NewCell(pstFileFields()) }
+}
+
+fn NewPstFileFromPath(path String) Result<PstFile, values.Fault> {
+    const made = freshPstFile()
+    const f = platform.FileForPath(path)
+    const got = streams.OpenFile(cells.OrEmpty(f.GetPath())) else fault { return .Err(fault) }
+    made.SetInput(got.Clone())
+    made.SetFileSize(sizeOfStream(got))
+    const done = made.Open() else fault { return .Err(fault) }
+    discard done
+    .Ok(made)
+}
+
+fn NewPstFileFromData(bytes values.Octets) Result<PstFile, values.Fault> {
+    const made = freshPstFile()
+    made.SetOwnedData(bytes.Clone())
+    made.SetFileSize(values.UlongOfI32(made.OwnedData().Size()))
+    const done = made.Open() else fault { return .Err(fault) }
+    discard done
+    .Ok(made)
+}
+
+fn NewPstFile() PstFile {
+    const made = freshPstFile()
+    made
+}
+
+@threadlocal
+var pstFileCompressibleKept values.Octets = values.OctetsOfInts([0x47, 0xf1, 0xb4, 0xe6, 0x0b, 0x6a, 0x72, 0x48, 0x85, 0x4e, 0x9e, 0xeb, 0xe2, 0xf8, 0x94, 0x53, 0xe0, 0xbb, 0xa0, 0x02, 0xe8, 0x5a, 0x09, 0xab, 0xdb, 0xe3, 0xba, 0xc6, 0x7c, 0xc3, 0x10, 0xdd, 0x39, 0x05, 0x96, 0x30, 0xf5, 0x37, 0x60, 0x82, 0x8c, 0xc9, 0x13, 0x4a, 0x6b, 0x1d, 0xf3, 0xfb, 0x8f, 0x26, 0x97, 0xca, 0x91, 0x17, 0x01, 0xc4, 0x32, 0x2d, 0x6e, 0x31, 0x95, 0xff, 0xd9, 0x23, 0xd1, 0x00, 0x5e, 0x79, 0xdc, 0x44, 0x3b, 0x1a, 0x28, 0xc5, 0x61, 0x57, 0x20, 0x90, 0x3d, 0x83, 0xb9, 0x43, 0xbe, 0x67, 0xd2, 0x46, 0x42, 0x76, 0xc0, 0x6d, 0x5b, 0x7e, 0xb2, 0x0f, 0x16, 0x29, 0x3c, 0xa9, 0x03, 0x54, 0x0d, 0xda, 0x5d, 0xdf, 0xf6, 0xb7, 0xc7, 0x62, 0xcd, 0x8d, 0x06, 0xd3, 0x69, 0x5c, 0x86, 0xd6, 0x14, 0xf7, 0xa5, 0x66, 0x75, 0xac, 0xb1, 0xe9, 0x45, 0x21, 0x70, 0x0c, 0x87, 0x9f, 0x74, 0xa4, 0x22, 0x4c, 0x6f, 0xbf, 0x1f, 0x56, 0xaa, 0x2e, 0xb3, 0x78, 0x33, 0x50, 0xb0, 0xa3, 0x92, 0xbc, 0xcf, 0x19, 0x1c, 0xa7, 0x63, 0xcb, 0x1e, 0x4d, 0x3e, 0x4b, 0x1b, 0x9b, 0x4f, 0xe7, 0xf0, 0xee, 0xad, 0x3a, 0xb5, 0x59, 0x04, 0xea, 0x40, 0x55, 0x25, 0x51, 0xe5, 0x7a, 0x89, 0x38, 0x68, 0x52, 0x7b, 0xfc, 0x27, 0xae, 0xd7, 0xbd, 0xfa, 0x07, 0xf4, 0xcc, 0x8e, 0x5f, 0xef, 0x35, 0x9c, 0x84, 0x2b, 0x15, 0xd5, 0x77, 0x34, 0x49, 0xb6, 0x12, 0x0a, 0x7f, 0x71, 0x88, 0xfd, 0x9d, 0x18, 0x41, 0x7d, 0x93, 0xd8, 0x58, 0x2c, 0xce, 0xfe, 0x24, 0xaf, 0xde, 0xb8, 0x36, 0xc8, 0xa1, 0x80, 0xa6, 0x99, 0x98, 0xa8, 0x2f, 0x0e, 0x81, 0x65, 0x73, 0xe4, 0xc2, 0xa2, 0x8a, 0xd4, 0xe1, 0x11, 0xd0, 0x08, 0x8b, 0x2a, 0xf2, 0xed, 0x9a, 0x64, 0x3f, 0xc1, 0x6c, 0xf9, 0xec])
+
+fn PstFileCompressible() values.Octets { pstFileCompressibleKept.With(fn(value values.Octets) values.Octets { value.Clone() }) }
+
+fn SetPstFileCompressible(fresh values.Octets) void {
+    pstFileCompressibleKept.Edit(fn(&value values.Octets) void capture(fresh) { value = fresh.Clone() })
+}
+
+@threadlocal
+var pstFileHigh1Kept values.Octets = values.OctetsOfInts([0x41, 0x36, 0x13, 0x62, 0xa8, 0x21, 0x6e, 0xbb, 0xf4, 0x16, 0xcc, 0x04, 0x7f, 0x64, 0xe8, 0x5d, 0x1e, 0xf2, 0xcb, 0x2a, 0x74, 0xc5, 0x5e, 0x35, 0xd2, 0x95, 0x47, 0x9e, 0x96, 0x2d, 0x9a, 0x88, 0x4c, 0x7d, 0x84, 0x3f, 0xdb, 0xac, 0x31, 0xb6, 0x48, 0x5f, 0xf6, 0xc4, 0xd8, 0x39, 0x8b, 0xe7, 0x23, 0x3b, 0x38, 0x8e, 0xc8, 0xc1, 0xdf, 0x25, 0xb1, 0x20, 0xa5, 0x46, 0x60, 0x4e, 0x9c, 0xfb, 0xaa, 0xd3, 0x56, 0x51, 0x45, 0x7c, 0x55, 0x00, 0x07, 0xc9, 0x2b, 0x9d, 0x85, 0x9b, 0x09, 0xa0, 0x8f, 0xad, 0xb3, 0x0f, 0x63, 0xab, 0x89, 0x4b, 0xd7, 0xa7, 0x15, 0x5a, 0x71, 0x66, 0x42, 0xbf, 0x26, 0x4a, 0x6b, 0x98, 0xfa, 0xea, 0x77, 0x53, 0xb2, 0x70, 0x05, 0x2c, 0xfd, 0x59, 0x3a, 0x86, 0x7e, 0xce, 0x06, 0xeb, 0x82, 0x78, 0x57, 0xc7, 0x8d, 0x43, 0xaf, 0xb4, 0x1c, 0xd4, 0x5b, 0xcd, 0xe2, 0xe9, 0x27, 0x4f, 0xc3, 0x08, 0x72, 0x80, 0xcf, 0xb0, 0xef, 0xf5, 0x28, 0x6d, 0xbe, 0x30, 0x4d, 0x34, 0x92, 0xd5, 0x0e, 0x3c, 0x22, 0x32, 0xe5, 0xe4, 0xf9, 0x9f, 0xc2, 0xd1, 0x0a, 0x81, 0x12, 0xe1, 0xee, 0x91, 0x83, 0x76, 0xe3, 0x97, 0xe6, 0x61, 0x8a, 0x17, 0x79, 0xa4, 0xb7, 0xdc, 0x90, 0x7a, 0x5c, 0x8c, 0x02, 0xa6, 0xca, 0x69, 0xde, 0x50, 0x1a, 0x11, 0x93, 0xb9, 0x52, 0x87, 0x58, 0xfc, 0xed, 0x1d, 0x37, 0x49, 0x1b, 0x6a, 0xe0, 0x29, 0x33, 0x99, 0xbd, 0x6c, 0xd9, 0x94, 0xf3, 0x40, 0x54, 0x6f, 0xf0, 0xc6, 0x73, 0xb8, 0xd6, 0x3e, 0x65, 0x18, 0x44, 0x1f, 0xdd, 0x67, 0x10, 0xf1, 0x0c, 0x19, 0xec, 0xae, 0x03, 0xa1, 0x14, 0x7b, 0xa9, 0x0b, 0xff, 0xf8, 0xa3, 0xc0, 0xa2, 0x01, 0xf7, 0x2e, 0xbc, 0x24, 0x68, 0x75, 0x0d, 0xfe, 0xba, 0x2f, 0xb5, 0xd0, 0xda, 0x3d])
+
+fn PstFileHigh1() values.Octets { pstFileHigh1Kept.With(fn(value values.Octets) values.Octets { value.Clone() }) }
+
+fn SetPstFileHigh1(fresh values.Octets) void {
+    pstFileHigh1Kept.Edit(fn(&value values.Octets) void capture(fresh) { value = fresh.Clone() })
+}
+
+@threadlocal
+var pstFileHigh2Kept values.Octets = values.OctetsOfInts([0x14, 0x53, 0x0f, 0x56, 0xb3, 0xc8, 0x7a, 0x9c, 0xeb, 0x65, 0x48, 0x17, 0x16, 0x15, 0x9f, 0x02, 0xcc, 0x54, 0x7c, 0x83, 0x00, 0x0d, 0x0c, 0x0b, 0xa2, 0x62, 0xa8, 0x76, 0xdb, 0xd9, 0xed, 0xc7, 0xc5, 0xa4, 0xdc, 0xac, 0x85, 0x74, 0xd6, 0xd0, 0xa7, 0x9b, 0xae, 0x9a, 0x96, 0x71, 0x66, 0xc3, 0x63, 0x99, 0xb8, 0xdd, 0x73, 0x92, 0x8e, 0x84, 0x7d, 0xa5, 0x5e, 0xd1, 0x5d, 0x93, 0xb1, 0x57, 0x51, 0x50, 0x80, 0x89, 0x52, 0x94, 0x4f, 0x4e, 0x0a, 0x6b, 0xbc, 0x8d, 0x7f, 0x6e, 0x47, 0x46, 0x41, 0x40, 0x44, 0x01, 0x11, 0xcb, 0x03, 0x3f, 0xf7, 0xf4, 0xe1, 0xa9, 0x8f, 0x3c, 0x3a, 0xf9, 0xfb, 0xf0, 0x19, 0x30, 0x82, 0x09, 0x2e, 0xc9, 0x9d, 0xa0, 0x86, 0x49, 0xee, 0x6f, 0x4d, 0x6d, 0xc4, 0x2d, 0x81, 0x34, 0x25, 0x87, 0x1b, 0x88, 0xaa, 0xfc, 0x06, 0xa1, 0x12, 0x38, 0xfd, 0x4c, 0x42, 0x72, 0x64, 0x13, 0x37, 0x24, 0x6a, 0x75, 0x77, 0x43, 0xff, 0xe6, 0xb4, 0x4b, 0x36, 0x5c, 0xe4, 0xd8, 0x35, 0x3d, 0x45, 0xb9, 0x2c, 0xec, 0xb7, 0x31, 0x2b, 0x29, 0x07, 0x68, 0xa3, 0x0e, 0x69, 0x7b, 0x18, 0x9e, 0x21, 0x39, 0xbe, 0x28, 0x1a, 0x5b, 0x78, 0xf5, 0x23, 0xca, 0x2a, 0xb0, 0xaf, 0x3e, 0xfe, 0x04, 0x8c, 0xe7, 0xe5, 0x98, 0x32, 0x95, 0xd3, 0xf6, 0x4a, 0xe8, 0xa6, 0xea, 0xe9, 0xf3, 0xd5, 0x2f, 0x70, 0x20, 0xf2, 0x1f, 0x05, 0x67, 0xad, 0x55, 0x10, 0xce, 0xcd, 0xe3, 0x27, 0x3b, 0xda, 0xba, 0xd7, 0xc2, 0x26, 0xd4, 0x91, 0x1d, 0xd2, 0x1c, 0x22, 0x33, 0xf8, 0xfa, 0xf1, 0x5a, 0xef, 0xcf, 0x90, 0xb6, 0x8b, 0xb5, 0xbd, 0xc0, 0xbf, 0x08, 0x97, 0x1e, 0x6c, 0xe2, 0x61, 0xe0, 0xc6, 0xc1, 0x59, 0xab, 0xbb, 0x58, 0xde, 0x5f, 0xdf, 0x60, 0x79, 0x7e, 0xb2, 0x8a])
+
+fn PstFileHigh2() values.Octets { pstFileHigh2Kept.With(fn(value values.Octets) values.Octets { value.Clone() }) }
+
+fn SetPstFileHigh2(fresh values.Octets) void {
+    pstFileHigh2Kept.Edit(fn(&value values.Octets) void capture(fresh) { value = fresh.Clone() })
+}
+
+struct pstHeapData {
+    blocks cells.List<values.Octets>
+    clientSig u8
+    userRoot u32
+}
+
+struct PstHeap implements cells.Handle<PstHeap> {
+    cell cells.Cell<pstHeapData>
+
+    fn Clone(self) PstHeap { PstHeap { cell = self.cell.Clone() } }
+
+    fn Same(self, other PstHeap) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Blocks(self) cells.List<values.Octets> { cells.Read(self.cell, fn(data pstHeapData) cells.List<values.Octets> { data.blocks.Clone() }) }
+
+    fn SetBlocks(self, value cells.List<values.Octets>) void { self.cell.Edit(fn(&data pstHeapData) void capture(value) { data.blocks = value.Clone() }) }
+
+    fn ClientSig(self) u8 { cells.Read(self.cell, fn(data pstHeapData) u8 { data.clientSig }) }
+
+    fn SetClientSig(self, value u8) void { self.cell.Edit(fn(&data pstHeapData) void capture(value) { data.clientSig = value }) }
+
+    fn UserRoot(self) u32 { cells.Read(self.cell, fn(data pstHeapData) u32 { data.userRoot }) }
+
+    fn SetUserRoot(self, value u32) void { self.cell.Edit(fn(&data pstHeapData) void capture(value) { data.userRoot = value }) }
+
+    fn Get(self, hid u32) values.Octets {
+        if hid == 0 || (hid & 0x1F) != 0 return values.NoOctets()
+        const index = values.IntOfU32((hid >> 5) & 0x7FF)
+        const block = values.IntOfU32(hid >> 16)
+        if block >= self.Blocks().Size() || index == 0 return values.NoOctets()
+        const b = self.Blocks().At(block).Copy()
+        const map = i32.From(U16(b, 0))
+        if map + 4 > b.Size() return values.NoOctets()
+        const count = i32.From(U16(b, map))
+        if index > count return values.NoOctets()
+        const start = i32.From(U16(b, map + 4 + (index - 1) * 2))
+        const end = i32.From(U16(b, map + 4 + index * 2))
+        if start > end || end > b.Size() return values.NoOctets()
+        return b.Slice(start, end)
+    }
+
+    fn Records(self, bthHid u32, &keySize i32, &dataSize i32) cells.List<values.Octets> {
+        const list = octetsList()
+        keySize = 0
+        dataSize = 0
+        const hdr = self.Get(bthHid)
+        if hdr.IsNull() || hdr.Size() < 8 || i32.From(hdr.At(0)) != 0xB5 return list
+        keySize = i32.From(hdr.At(1))
+        dataSize = i32.From(hdr.At(2))
+        const levels = i32.From(hdr.At(3))
+        const root = U32(hdr, 4)
+        if keySize + dataSize == 0 || levels > 8 return list
+        var budget = 1 << 16
+        self.Collect(root, levels, keySize, dataSize, list, &budget)
+        return list
+    }
+
+    fn Collect(self, hid u32, level i32, ks i32, ds i32, into cells.List<values.Octets>, &budget i32) void {
+        budget -= 1
+        if budget < 0 return
+        const node = self.Get(hid)
+        if node.IsNull() return
+        if level == 0 {
+            const rs = ks + ds
+            var o = 0
+            while o + rs <= node.Size() {
+                into.Add(node.Slice(o, o + rs))
+                o += rs
+            }
+            return
+        }
+        const rs = ks + 4
+        var o = 0
+        while o + rs <= node.Size() && budget > 0 {
+            self.Collect(U32(node, o + ks), level - 1, ks, ds, into, &budget)
+            o += rs
+        }
+    }
+}
+
+fn NoPstHeap() PstHeap { PstHeap { cell = cells.NullCell<pstHeapData>() } }
+
+fn pstHeapFields() pstHeapData {
+
+    pstHeapData {
+        blocks = cells.NullList<values.Octets>()
+        clientSig = 0
+        userRoot = 0
+    }
+}
+
+fn freshPstHeap() PstHeap {
+
+    PstHeap { cell = cells.NewCell(pstHeapFields()) }
+}
+
+fn NewPstHeap(blocks cells.List<values.Octets>) Result<PstHeap, values.Fault> {
+    const made = freshPstHeap()
+    made.SetBlocks(blocks.Clone())
+    if blocks.Size() == 0 {
+        return .Err(values.NewFault("Singularity.Apps.Lettere.PstError.FORMAT", i18n.TrIn("singularity-lettere", "An empty item in the Outlook data file")))
+    }
+    const b = blocks.At(0).Copy()
+    if b.Size() < 12 || i32.From(b.At(2)) != 0xEC {
+        return .Err(values.NewFault("Singularity.Apps.Lettere.PstError.FORMAT", i18n.TrIn("singularity-lettere", "An item of the Outlook data file is not readable")))
+    }
+    made.SetClientSig(b.At(3))
+    made.SetUserRoot(U32(b, 4))
+    .Ok(made)
+}
+
+struct pstBagData {
+    file PstFile
+    heap PstHeap
+    subs cells.Map<u32, PstNode>
+    props cells.Map<u16, MapiValue>
+}
+
+struct PstBag implements cells.Handle<PstBag> {
+    base MapiBag
+    cell cells.Cell<pstBagData>
+
+    fn Clone(self) PstBag { PstBag { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other PstBag) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn File(self) PstFile { cells.Read(self.cell, fn(data pstBagData) PstFile { data.file.Clone() }) }
+
+    fn SetFile(self, value PstFile) void { self.cell.Edit(fn(&data pstBagData) void capture(value) { data.file = value.Clone() }) }
+
+    fn Heap(self) PstHeap { cells.Read(self.cell, fn(data pstBagData) PstHeap { data.heap.Clone() }) }
+
+    fn SetHeap(self, value PstHeap) void { self.cell.Edit(fn(&data pstBagData) void capture(value) { data.heap = value.Clone() }) }
+
+    fn Subs(self) cells.Map<u32, PstNode> { cells.Read(self.cell, fn(data pstBagData) cells.Map<u32, PstNode> { data.subs.Clone() }) }
+
+    fn SetSubs(self, value cells.Map<u32, PstNode>) void { self.cell.Edit(fn(&data pstBagData) void capture(value) { data.subs = value.Clone() }) }
+
+    fn Props(self) cells.Map<u16, MapiValue> { cells.Read(self.cell, fn(data pstBagData) cells.Map<u16, MapiValue> { data.props.Clone() }) }
+
+    fn SetProps(self, value cells.Map<u16, MapiValue>) void { self.cell.Edit(fn(&data pstBagData) void capture(value) { data.props = value.Clone() }) }
+
+    fn ValueOf(self, hnid u32) values.Octets {
+        if hnid == 0 return values.NewOctets(0)
+        if (hnid & 0x1F) == 0 {
+            const found = self.Heap().Get(hnid)
+            return found.Clone() if !found.IsNull() else values.NewOctets(0)
+        }
+        const n = values.ValueOr<PstNode>(self.Subs().Get(hnid), NoPstNode())
+        if n.IsNull() return values.NewOctets(0)
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.File().Read(n.DataBid()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            return got.Clone()
+        }
+        match failure {
+            Some(e): {
+                return values.NewOctets(0)
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn Load(self) void {
+        self.SetProps(cells.NewMap<u16, MapiValue>(fn(value u16) u16 { value }, fn(left u16, right u16) bool { left == right }, fn(value u16) u64 { u64.From(value) }, fn(value MapiValue) MapiValue { value.Clone() }))
+        if i32.From(self.Heap().ClientSig()) != 0xBC return
+        var ks = 0
+        var ds = 0
+        for rec in self.Heap().Records(self.Heap().UserRoot(), &ks, &ds).Items() {
+            const r = rec.Copy()
+            if r.Size() < 8 continue
+            const id = U16(r, 0)
+            const typeValue = U16(r, 2)
+            const v = U32(r, 4)
+            var data = values.NoOctets()
+            if typeValue == 0x0002 || typeValue == 0x0003 || typeValue == 0x0004 || typeValue == 0x000A || typeValue == 0x000B {
+                data = values.OctetsOfInts([i32.From(values.ByteOfU32(v)), i32.From(values.ByteOfU32(v >> 8)), i32.From(values.ByteOfU32(v >> 16)), i32.From(values.ByteOfU32(v >> 24))])
+            }
+            if typeValue != 0x0002 && typeValue != 0x0003 && typeValue != 0x0004 && typeValue != 0x000A && typeValue != 0x000B {
+                data = self.ValueOf(v)
+            }
+            self.Props().Set(id, NewMapiValue(typeValue, data))
+        }
+    }
+
+    fn GetProp(self, id u16) MapiValue {
+        if self.Props().IsNull() {
+            self.Load()
+        }
+        return values.ValueOr<MapiValue>(self.Props().Get(id), NoMapiValue())
+    }
+
+    fn SubBag(self, nid u32) MapiBag {
+        const n = values.ValueOr<PstNode>(self.Subs().Get(nid), NoPstNode())
+        if n.IsNull() return NoMapiBag()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.File().Blocks(n.DataBid()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const got2 = self.File().Subnodes(n.SubBid()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const got3 = NewPstBag(self.File(), got, got2) else fault {
+                failure = .Some(fault)
+                break
+            }
+            return got3.base.Clone()
+        }
+        match failure {
+            Some(e): {
+                return NoMapiBag()
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn SubTable(self, nid u32) PstTable {
+        const n = values.ValueOr<PstNode>(self.Subs().Get(nid), NoPstNode())
+        if n.IsNull() return NoPstTable()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.File().Blocks(n.DataBid()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const got2 = self.File().Subnodes(n.SubBid()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            const got3 = NewPstTable(self.File(), got, got2) else fault {
+                failure = .Some(fault)
+                break
+            }
+            return got3.Clone()
+        }
+        match failure {
+            Some(e): {
+                return NoPstTable()
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn Recipients(self) cells.List<MapiBag> {
+        const list = cells.Handles<MapiBag>()
+        const t = self.SubTable(0x692)
+        if t.IsNull() return list
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = t.Rows() else fault {
+                failure = .Some(fault)
+                break
+            }
+            for row in got.Items() {
+                list.Add(row.base.Clone())
+            }
+            break
+        }
+        return list
+    }
+
+    fn Attachments(self) cells.List<MapiBag> {
+        const list = cells.Handles<MapiBag>()
+        const t = self.SubTable(0x671)
+        if t.IsNull() return list
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = t.Rows() else fault {
+                failure = .Some(fault)
+                break
+            }
+            for row in got.Items() {
+                const b = self.SubBag(row.RowId())
+                if !b.IsNull() {
+                    list.Add(b.Clone())
+                }
+            }
+            break
+        }
+        return list
+    }
+
+    fn Embedded(self) MapiBag {
+        const v = self.GetProp(AttachData())
+        if v.IsNull() || i32.From(v.Type()) != 0x000D || v.Data().Size() < 4 return NoMapiBag()
+        return self.SubBag(U32(v.Data(), 0))
+    }
+}
+
+fn NoPstBag() PstBag { PstBag { base = NoMapiBag() cell = cells.NullCell<pstBagData>() } }
+
+fn pstBagFields() pstBagData {
+
+    pstBagData {
+        file = NoPstFile()
+        heap = NoPstHeap()
+        subs = cells.NullMap<u32, PstNode>()
+        props = cells.NullMap<u16, MapiValue>()
+    }
+}
+
+fn freshPstBag() PstBag {
+    const cell0 = cells.NewCell(pstBagFields())
+    PstBag { base = MapiBag { cell = cells.NewCell(mapiBagFields()) sort = .PstBag(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewPstBag(file PstFile, blocks cells.List<values.Octets>, subs cells.Map<u32, PstNode>) Result<PstBag, values.Fault> {
+    const made = freshPstBag()
+    made.SetFile(file.Clone())
+    made.SetSubs(subs.Clone())
+    const got = NewPstHeap(blocks) else fault { return .Err(fault) }
+    made.SetHeap(got.Clone())
+    .Ok(made)
+}
+
+struct pstRowData {
+    rowId u32
+    values cells.Map<u16, MapiValue>
+}
+
+struct PstRow implements cells.Handle<PstRow> {
+    base MapiBag
+    cell cells.Cell<pstRowData>
+
+    fn Clone(self) PstRow { PstRow { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other PstRow) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn RowId(self) u32 { cells.Read(self.cell, fn(data pstRowData) u32 { data.rowId }) }
+
+    fn SetRowId(self, value u32) void { self.cell.Edit(fn(&data pstRowData) void capture(value) { data.rowId = value }) }
+
+    fn Values(self) cells.Map<u16, MapiValue> { cells.Read(self.cell, fn(data pstRowData) cells.Map<u16, MapiValue> { data.values.Clone() }) }
+
+    fn SetValues(self, value cells.Map<u16, MapiValue>) void { self.cell.Edit(fn(&data pstRowData) void capture(value) { data.values = value.Clone() }) }
+
+    fn GetProp(self, id u16) MapiValue {
+        return values.ValueOr<MapiValue>(self.Values().Get(id), NoMapiValue())
+    }
+
+    fn Recipients(self) cells.List<MapiBag> {
+        return cells.Handles<MapiBag>()
+    }
+
+    fn Attachments(self) cells.List<MapiBag> {
+        return cells.Handles<MapiBag>()
+    }
+
+    fn Embedded(self) MapiBag {
+        return NoMapiBag()
+    }
+}
+
+fn NoPstRow() PstRow { PstRow { base = NoMapiBag() cell = cells.NullCell<pstRowData>() } }
+
+fn pstRowFields() pstRowData {
+
+    pstRowData {
+        rowId = 0
+        values = cells.NewMap<u16, MapiValue>(fn(value u16) u16 { value }, fn(left u16, right u16) bool { left == right }, fn(value u16) u64 { u64.From(value) }, fn(value MapiValue) MapiValue { value.Clone() })
+    }
+}
+
+fn freshPstRow() PstRow {
+    const cell0 = cells.NewCell(pstRowFields())
+    PstRow { base = MapiBag { cell = cells.NewCell(mapiBagFields()) sort = .PstRow(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewPstRow() PstRow {
+    const made = freshPstRow()
+    made
+}
+
+struct pstTableData {
+    file PstFile
+    heap PstHeap
+    subs cells.Map<u32, PstNode>
+}
+
+struct PstTable implements cells.Handle<PstTable> {
+    cell cells.Cell<pstTableData>
+
+    fn Clone(self) PstTable { PstTable { cell = self.cell.Clone() } }
+
+    fn Same(self, other PstTable) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn File(self) PstFile { cells.Read(self.cell, fn(data pstTableData) PstFile { data.file.Clone() }) }
+
+    fn SetFile(self, value PstFile) void { self.cell.Edit(fn(&data pstTableData) void capture(value) { data.file = value.Clone() }) }
+
+    fn Heap(self) PstHeap { cells.Read(self.cell, fn(data pstTableData) PstHeap { data.heap.Clone() }) }
+
+    fn SetHeap(self, value PstHeap) void { self.cell.Edit(fn(&data pstTableData) void capture(value) { data.heap = value.Clone() }) }
+
+    fn Subs(self) cells.Map<u32, PstNode> { cells.Read(self.cell, fn(data pstTableData) cells.Map<u32, PstNode> { data.subs.Clone() }) }
+
+    fn SetSubs(self, value cells.Map<u32, PstNode>) void { self.cell.Edit(fn(&data pstTableData) void capture(value) { data.subs = value.Clone() }) }
+
+    fn ValueOf(self, hnid u32) values.Octets {
+        if hnid == 0 return values.NewOctets(0)
+        if (hnid & 0x1F) == 0 {
+            const found = self.Heap().Get(hnid)
+            return found.Clone() if !found.IsNull() else values.NewOctets(0)
+        }
+        const n = values.ValueOr<PstNode>(self.Subs().Get(hnid), NoPstNode())
+        if n.IsNull() return values.NewOctets(0)
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.File().Read(n.DataBid()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            return got.Clone()
+        }
+        match failure {
+            Some(e): {
+                return values.NewOctets(0)
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn Rows(self) Result<cells.List<PstRow>, values.Fault> {
+        const list = cells.Handles<PstRow>()
+        const info = self.Heap().Get(self.Heap().UserRoot())
+        if info.IsNull() || info.Size() < 22 || i32.From(info.At(0)) != 0x7C return .Ok(list)
+        const cols = numeric.MinInt(i32.From(info.At(1)), (info.Size() - 22) / 8)
+        const end1b = i32.From(U16(info, 6))
+        const rowSize = i32.From(U16(info, 8))
+        const rowsHnid = U32(info, 14)
+        const descs = cells.Ints()
+        if rowSize == 0 || rowsHnid == 0 return .Ok(list)
+        const rowChunks = octetsList()
+        if (rowsHnid & 0x1F) == 0 {
+            const d = self.Heap().Get(rowsHnid)
+            if !d.IsNull() {
+                rowChunks.Add(d.Copy())
+            }
+        } else {
+            const n = values.ValueOr<PstNode>(self.Subs().Get(rowsHnid), NoPstNode())
+            if !n.IsNull() {
+                const got = self.File().Blocks(n.DataBid()) else fault { return .Err(fault) }
+                rowChunks.AddAll(got)
+            }
+        }
+        const ceb = end1b
+        for chunk in rowChunks.Items() {
+            const d = chunk.Copy()
+            var o = 0
+            while o + rowSize <= d.Size() {
+                const row = NewPstRow()
+                row.SetRowId(U32(d, o))
+                for c in range(0, cols, 1) {
+                    const baseOff = 22 + c * 8
+                    const tag = U32(info, baseOff)
+                    const ib = i32.From(U16(info, baseOff + 4))
+                    const cb = i32.From(info.At(baseOff + 6))
+                    const bit = i32.From(info.At(baseOff + 7))
+                    const byteIndex = o + ceb + bit / 8
+                    if byteIndex >= d.Size() || (i32.From(d.At(byteIndex)) & values.ShlI32(1, 7 - bit % 8)) == 0 continue
+                    const typeValue = values.UshortOfU32(tag & 0xFFFF)
+                    const id = values.UshortOfU32(tag >> 16)
+                    var valueValue = values.NoOctets()
+                    if i32.From(typeValue) == 0x0002 || i32.From(typeValue) == 0x0003 || i32.From(typeValue) == 0x000B || i32.From(typeValue) == 0x0004 || i32.From(typeValue) == 0x000A || (i32.From(typeValue) == 0x0014 || i32.From(typeValue) == 0x0040) && cb == 8 {
+                        if o + ib + cb > d.Size() continue
+                        valueValue = d.Slice(o + ib, o + ib + cb)
+                    } else {
+                        valueValue = self.ValueOf(U32(d, o + ib))
+                    }
+                    row.Values().Set(id, NewMapiValue(typeValue, valueValue))
+                }
+                list.Add(row.Clone())
+                o += rowSize
+            }
+        }
+        return .Ok(list)
+    }
+}
+
+fn NoPstTable() PstTable { PstTable { cell = cells.NullCell<pstTableData>() } }
+
+fn pstTableFields() pstTableData {
+
+    pstTableData {
+        file = NoPstFile()
+        heap = NoPstHeap()
+        subs = cells.NullMap<u32, PstNode>()
+    }
+}
+
+fn freshPstTable() PstTable {
+
+    PstTable { cell = cells.NewCell(pstTableFields()) }
+}
+
+fn NewPstTable(file PstFile, blocks cells.List<values.Octets>, subs cells.Map<u32, PstNode>) Result<PstTable, values.Fault> {
+    const made = freshPstTable()
+    made.SetFile(file.Clone())
+    made.SetSubs(subs.Clone())
+    const got = NewPstHeap(blocks) else fault { return .Err(fault) }
+    made.SetHeap(got.Clone())
+    if i32.From(made.Heap().ClientSig()) != 0x7C {
+        return .Err(values.NewFault("Singularity.Apps.Lettere.PstError.FORMAT", i18n.TrIn("singularity-lettere", "A table of the Outlook data file is not readable")))
+    }
+    .Ok(made)
+}

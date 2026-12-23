@@ -1,0 +1,138 @@
+package lettere
+
+import sinty.cells
+import sinty.platform
+import sinty.values
+import std.text as strings
+
+fn Split(data values.Octets) cells.List<values.Octets> {
+    const list = octetsList()
+    const n = data.Size()
+    var start = -1
+    var i = 0
+    while i < n {
+        const lineStart = i == 0 || i32.From(data.At(i - 1)) == 10 && (i < 2 || i32.From(data.At(i - 2)) == 10 || i >= 3 && i32.From(data.At(i - 2)) == 13 && i32.From(data.At(i - 3)) == 10)
+        if lineStart && i + 5 <= n && i32.From(data.At(i)) == 70 && i32.From(data.At(i + 1)) == 114 && i32.From(data.At(i + 2)) == 111 && i32.From(data.At(i + 3)) == 109 && i32.From(data.At(i + 4)) == 32 && LooksLikeSeparator(data, i) {
+            if start >= 0 {
+                list.Add(Unescape(data.Slice(start, i)))
+            }
+            var nl = i
+            while nl < n && i32.From(data.At(nl)) != 10 {
+                nl += 1
+            }
+            start = nl + 1
+            i = start
+            continue
+        }
+        i += 1
+    }
+    if start >= 0 && start < n {
+        list.Add(Unescape(data.Slice(start, n)))
+    }
+    return list
+}
+
+fn LooksLikeSeparator(data values.Octets, start i32) bool {
+    var e = start
+    while e < data.Size() && i32.From(data.At(e)) != 10 {
+        e += 1
+    }
+    const line = cells.Strip(BytesToString(data.Slice(start, e)))
+    const parts = cells.Split(line, " ", 0)
+    if parts.Size() < 3 return false
+    const last = parts.At(parts.Size() - 1)
+    var year = false
+    for p in parts.Items() {
+        if cells.Length(p) == 4 && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(p, 0)))) && cells.IsDigit(values.UintOfI8(values.SmallOfU8(cells.ByteAt(p, 3)))) {
+            year = true
+        }
+    }
+    return year || strings.Contains(last, ":")
+}
+
+fn Unescape(msg values.Octets) values.Octets {
+    const outb = values.NewOctets(0)
+    var n = msg.Size()
+    while n > 0 && (i32.From(msg.At(n - 1)) == 10 || i32.From(msg.At(n - 1)) == 13) {
+        n -= 1
+    }
+    var i = 0
+    while i < n {
+        var e = i
+        while e < n && i32.From(msg.At(e)) != 10 {
+            e += 1
+        }
+        var k = i
+        while k < e && i32.From(msg.At(k)) == 62 {
+            k += 1
+        }
+        if k > i && k + 5 <= e && i32.From(msg.At(k)) == 70 && i32.From(msg.At(k + 1)) == 114 && i32.From(msg.At(k + 2)) == 111 && i32.From(msg.At(k + 3)) == 109 && i32.From(msg.At(k + 4)) == 32 {
+            i += 1
+        }
+        outb.AddAll(msg.Slice(i, e))
+        if e < n {
+            if e == 0 || i32.From(msg.At(e - 1)) != 13 {
+                outb.AddAll(values.OctetsOfText("\r\n"))
+            } else {
+                outb.AddAll(values.OctetsOfText("\n"))
+            }
+        }
+        i = e + 1
+    }
+    outb.AddAll(values.OctetsOfText("\r\n"))
+    return outb.Clone()
+}
+
+fn MboxFlagsOf(raw values.Octets) i32 {
+    const part = ParsePart(raw, "1", 0)
+    var f = 0
+    const status = cells.Or(part.Header("Status"), "") + cells.Or(part.Header("X-Status"), "")
+    if strings.Contains(status, "R") {
+        f = f | 1
+    }
+    if strings.Contains(status, "F") {
+        f = f | 2
+    }
+    if strings.Contains(status, "A") {
+        f = f | 4
+    }
+    const moz = cells.Or(part.Header("X-Mozilla-Status"), "")
+    if moz != "" {
+        var v i64 = 0
+        if parseWhole(cells.Strip(moz), 16, &v) {
+            if (v & 0x1) != 0 {
+                f = f | 1
+            }
+            if (v & 0x2) != 0 {
+                f = f | 4
+            }
+            if (v & 0x4) != 0 {
+                f = f | 2
+            }
+            if (v & 0x8) != 0 {
+                f = f | 16
+            }
+        }
+    }
+    return f
+}
+
+fn MboxEscape(raw values.Octets, sender String, date i64) String {
+    const sb = cells.NewWriter()
+    const d = platform.DateTimeFromUnixUtc(date if date > 0 else platform.DateTimeNowUtc().ToUnix())
+    sb.Append("From " + (strings.Copy(sender) if sender != "" else "MAILER-DAEMON") + " " + d.Format("%a %b %e %H:%M:%S %Y") + "\n")
+    for line in cells.Split(values.Replaced(BytesToString(raw), "\r\n", "\n"), "\n", 0).Items() {
+        var k = 0
+        while k < cells.Length(line) && cells.ByteAt(line, k) == 62 {
+            k += 1
+        }
+        if strings.StartsWith(cells.Substring(line, k, -1), "From ") {
+            sb.Append(">")
+        }
+        sb.Append(line + "\n")
+    }
+    if !strings.EndsWith(sb.Text(), "\n\n") {
+        sb.Append("\n")
+    }
+    return sb.Text()
+}

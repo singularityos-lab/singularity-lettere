@@ -1,0 +1,553 @@
+package lettere
+
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.streams
+import sinty.values
+import std.format
+import std.text as strings
+
+struct sieveClientData {
+    socketConn streams.IOStream
+    stream streams.IOStream
+    input streams.InputStream
+    output streams.OutputStream
+    capabilities cells.Set<String>
+    sasl String
+}
+
+struct SieveClient implements cells.Handle<SieveClient> {
+    cell cells.Cell<sieveClientData>
+
+    fn Clone(self) SieveClient { SieveClient { cell = self.cell.Clone() } }
+
+    fn Same(self, other SieveClient) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn SocketConn(self) streams.IOStream { cells.Read(self.cell, fn(data sieveClientData) streams.IOStream { data.socketConn.Clone() }) }
+
+    fn SetSocketConn(self, value streams.IOStream) void { self.cell.Edit(fn(&data sieveClientData) void capture(value) { data.socketConn = value.Clone() }) }
+
+    fn Stream(self) streams.IOStream { cells.Read(self.cell, fn(data sieveClientData) streams.IOStream { data.stream.Clone() }) }
+
+    fn SetStream(self, value streams.IOStream) void { self.cell.Edit(fn(&data sieveClientData) void capture(value) { data.stream = value.Clone() }) }
+
+    fn Input(self) streams.InputStream { cells.Read(self.cell, fn(data sieveClientData) streams.InputStream { data.input.Clone() }) }
+
+    fn SetInput(self, value streams.InputStream) void { self.cell.Edit(fn(&data sieveClientData) void capture(value) { data.input = value.Clone() }) }
+
+    fn Output(self) streams.OutputStream { cells.Read(self.cell, fn(data sieveClientData) streams.OutputStream { data.output.Clone() }) }
+
+    fn SetOutput(self, value streams.OutputStream) void { self.cell.Edit(fn(&data sieveClientData) void capture(value) { data.output = value.Clone() }) }
+
+    fn Capabilities(self) cells.Set<String> { cells.Read(self.cell, fn(data sieveClientData) cells.Set<String> { data.capabilities.Clone() }) }
+
+    fn SetCapabilities(self, value cells.Set<String>) void { self.cell.Edit(fn(&data sieveClientData) void capture(value) { data.capabilities = value.Clone() }) }
+
+    fn Sasl(self) String { cells.Read(self.cell, fn(data sieveClientData) String { strings.Copy(data.sasl) }) }
+
+    fn SetSasl(self, value String) void { self.cell.Edit(fn(&data sieveClientData) void capture(value) { data.sasl = strings.Copy(value) }) }
+
+    fn SetStreams(self) void {
+        if !self.Input().IsNull() {
+            discard self.Input().IsNull()
+        }
+        self.SetInput(self.Stream().Input().Clone())
+        self.Input().SetNewlineType(streams.Newline.CrLf)
+        self.SetOutput(self.Stream().Output())
+    }
+
+    fn ReadLine(self) Result<String, values.Fault> {
+        var len u64 = 0
+        const got = self.Input().ReadLine(streams.NoCancellable()) else fault { return .Err(fault) }
+        const line = cells.CopyOption(got)
+        if line.IsNone() {
+            return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.CLOSED", i18n.TrIn("singularity-lettere", "The server closed the connection")))
+        }
+        return .Ok(cells.OrEmpty(line))
+    }
+
+    fn Write(self, s String) Result<bool, values.Fault> {
+        var written u64 = 0
+        var count i64 = 0
+        const got = self.Output().WriteAll(values.OctetsOfText(s), &count, streams.NoCancellable()) else fault { return .Err(fault) }
+        written = values.UlongOfI64(count)
+        const got2 = self.Output().Flush(streams.NoCancellable()) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn ReadLiteral(self, n i64) Result<String, values.Fault> {
+        const buf = values.NewOctets(values.IntOfI64(n))
+        var got u64 = 0
+        var count i64 = 0
+        const got2 = self.Input().ReadAll(buf, &count, streams.NoCancellable()) else fault { return .Err(fault) }
+        got = values.UlongOfI64(count)
+        const got3 = self.ReadLine() else fault { return .Err(fault) }
+        return .Ok(BytesToString(buf))
+    }
+
+    fn Response(self, data cells.Writer) Result<String, values.Fault> {
+        while true {
+            const got = self.ReadLine() else fault { return .Err(fault) }
+            const line = strings.Copy(got)
+            const up = values.Up(line)
+            if strings.StartsWith(up, "OK") return .Ok(line)
+            if strings.StartsWith(up, "NO") || strings.StartsWith(up, "BYE") {
+                return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.SERVER", cells.Strip(cells.Substring(line, numeric.MinInt(3, cells.Length(line)), -1))))
+            }
+            const lit = SieveClientLiteralOf(line)
+            if lit >= 0 {
+                const got2 = self.ReadLiteral(lit) else fault { return .Err(fault) }
+                const text = strings.Copy(got2)
+                if !data.IsNull() {
+                    data.Append(text)
+                }
+                continue
+            }
+            if !data.IsNull() {
+                data.Append(line + "\n")
+            }
+        }
+        panic("not reached")
+    }
+
+    fn ReadCapabilities(self) Result<bool, values.Fault> {
+        self.Capabilities().Clear()
+        const sb = cells.NewWriter()
+        const got = self.Response(sb) else fault { return .Err(fault) }
+        for line in cells.Split(sb.Text(), "\n", 0).Items() {
+            const p = SearchQuerySplit(line)
+            if p.Size() == 0 continue
+            discard self.Capabilities().Add(values.Up(p.At(0)))
+            if values.Up(p.At(0)) == "SASL" && p.Size() > 1 {
+                self.SetSasl(values.Up(p.At(1)))
+            }
+        }
+        .Ok(true)
+    }
+
+    fn Open(self, host String, port u16, trusted String) Result<bool, values.Fault> {
+        var client = streams.NewSocketClient()
+        client.Timeout = 30
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = client.ConnectToHost(host, port, streams.NoCancellable()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            self.SetSocketConn(got.Clone())
+            break
+        }
+        match failure {
+            Some(e): {
+                return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.OFFLINE", i18n.Fill2(i18n.TrIn("singularity-lettere", "Can't reach %s: %s"), host, e.Message)))
+            }
+            None: {}
+        }
+        self.SetStream(self.SocketConn())
+        self.SetStreams()
+        const done = self.ReadCapabilities() else fault { return .Err(fault) }
+        discard done
+        if self.Capabilities().Has("STARTTLS") {
+            const done2 = self.Write("STARTTLS\r\n") else fault { return .Err(fault) }
+            discard done2
+            const got = self.Response(cells.NewWriter()) else fault { return .Err(fault) }
+            const outcome = NewOutcome()
+            const got2 = Wrap(self.SocketConn(), host, port, trusted, outcome, streams.NoCancellable()) else fault { return .Err(fault) }
+            self.SetStream(got2.Clone())
+            self.SetStreams()
+            var failure2 Option<values.Fault> = .None
+            while true {
+                const done3 = self.ReadCapabilities() else fault {
+                    failure2 = .Some(fault)
+                    break
+                }
+                discard done3
+                break
+            }
+        }
+        .Ok(true)
+    }
+
+    fn Login(self, user String, password String) Result<bool, values.Fault> {
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = self.Write("AUTHENTICATE \"PLAIN\" " + SieveClientQuote(ImapClientSaslPlain(user, password)) + "\r\n") else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            const got = self.Response(cells.NewWriter()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Lettere.MailError") {
+                    const e = raised.Clone()
+                    return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.AUTH", e.Message))
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+
+    fn LoginXoauth2(self, token String) Result<bool, values.Fault> {
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = self.Write("AUTHENTICATE \"XOAUTH2\" " + SieveClientQuote(token) + "\r\n") else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            const got = self.Response(cells.NewWriter()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Lettere.MailError") {
+                    const e = raised.Clone()
+                    return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.AUTH", e.Message))
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+
+    fn List(self) Result<cells.List<String>, values.Fault> {
+        const done = self.Write("LISTSCRIPTS\r\n") else fault { return .Err(fault) }
+        discard done
+        const sb = cells.NewWriter()
+        const got = self.Response(sb) else fault { return .Err(fault) }
+        const names = cells.Texts()
+        for line in cells.Split(sb.Text(), "\n", 0).Items() {
+            const p = SearchQuerySplit(line)
+            if p.Size() > 0 {
+                names.Add(p.At(0))
+            }
+        }
+        return .Ok(names)
+    }
+
+    fn GetScript(self, name String) Result<String, values.Fault> {
+        const done = self.Write("GETSCRIPT " + SieveClientQuote(name) + "\r\n") else fault { return .Err(fault) }
+        discard done
+        const sb = cells.NewWriter()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Response(sb) else fault {
+                failure = .Some(fault)
+                break
+            }
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Lettere.MailError") {
+                    const e = raised.Clone()
+                    return .Ok("")
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        return .Ok(sb.Text())
+    }
+
+    fn PutScript(self, name String, script String) Result<bool, values.Fault> {
+        const body = values.Replaced(values.Replaced(script, "\r\n", "\n"), "\n", "\r\n")
+        const done = self.Write("PUTSCRIPT " + SieveClientQuote(name) + " {" + format.I32(cells.Length(body)) + "+}\r\n" + body + "\r\n") else fault { return .Err(fault) }
+        discard done
+        const got = self.Response(cells.NewWriter()) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn Activate(self, name String) Result<bool, values.Fault> {
+        const done = self.Write("SETACTIVE " + SieveClientQuote(name) + "\r\n") else fault { return .Err(fault) }
+        discard done
+        const got = self.Response(cells.NewWriter()) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn Close(self) void {
+        if !self.Output().IsNull() {
+            const owner = self.Clone()
+            fibers.Start(fn() void capture($owner) {
+                sendLogout(owner)
+                var failure2 Option<values.Fault> = .None
+                while true {
+                    if !owner.Stream().IsNull() {
+                        const got = owner.Stream().Close(streams.NoCancellable()) else fault {
+                            failure2 = .Some(fault)
+                            break
+                        }
+                    }
+                    break
+                }
+            })
+        }
+    }
+}
+
+fn NoSieveClient() SieveClient { SieveClient { cell = cells.NullCell<sieveClientData>() } }
+
+fn sieveClientFields() sieveClientData {
+
+    sieveClientData {
+        socketConn = streams.NoIOStream()
+        stream = streams.NoIOStream()
+        input = streams.NoInputStream()
+        output = streams.NoOutputStream()
+        capabilities = cells.TextSet()
+        sasl = ""
+    }
+}
+
+fn freshSieveClient() SieveClient {
+
+    SieveClient { cell = cells.NewCell(sieveClientFields()) }
+}
+
+fn NewSieveClient() SieveClient {
+    const made = freshSieveClient()
+    made
+}
+
+fn SieveClientLiteralOf(line String) i64 {
+    const l = cells.Strip(line)
+    if !strings.EndsWith(l, "}") return -1
+    const open = values.LastIndexOfChar(l, 123, 0)
+    if open < 0 return -1
+    var n i64 = 0
+    if !values.TryLong(values.Replaced(cells.Substring(l, open + 1, cells.Length(l) - open - 2), "+", ""), &n) return -1
+    return n
+}
+
+fn SieveClientQuote(s String) String {
+    return "\"" + values.Replaced(values.Replaced(s, "\\", "\\\\"), "\"", "\\\"") + "\""
+}
+
+fn RulesBegin() String { "# lettere: rules" }
+
+fn RulesEnd() String { "# lettere: end rules" }
+
+fn VacationBegin() String { "# lettere: vacation" }
+
+fn VacationEnd() String { "# lettere: end vacation" }
+
+fn SieveScriptStr(s String) String {
+    return "\"" + values.Replaced(values.Replaced(s, "\\", "\\\\"), "\"", "\\\"") + "\""
+}
+
+fn Multiline(s String) String {
+    const body = values.Replaced(s, "\r\n", "\n")
+    const sb = cells.NewWriterWith("text:\n")
+    for line in cells.Split(body, "\n", 0).Items() {
+        if strings.StartsWith(line, ".") {
+            sb.Append(".")
+        }
+        sb.Append(line + "\n")
+    }
+    sb.Append(".\n")
+    return sb.Text()
+}
+
+fn Section(script String, begin String, end String, &before String, &after String) String {
+    const a = cells.IndexOf(script, begin, 0)
+    const b = cells.IndexOf(script, end, 0)
+    if a < 0 || b < a {
+        before = strings.Copy(script)
+        after = ""
+        return ""
+    }
+    before = cells.Substring(script, 0, a)
+    after = cells.Substring(script, b + cells.Length(end), -1)
+    return cells.Substring(script, a + cells.Length(begin), b - a - cells.Length(begin))
+}
+
+fn Requires(script String) cells.Set<String> {
+    const set = cells.TextSet()
+    for line in cells.Split(script, "\n", 0).Items() {
+        const l = cells.Strip(line)
+        if !strings.StartsWith(l, "require") continue
+        for p in SearchQuerySplit(values.Replaced(values.Replaced(values.Replaced(values.Replaced(cells.Substring(l, 7, -1), "[", " "), "]", " "), ",", " "), ";", " ")).Items() {
+            if cells.Strip(p) != "" {
+                discard set.Add(cells.Strip(p))
+            }
+        }
+    }
+    return set
+}
+
+fn StripRequires(script String) String {
+    const sb = cells.NewWriter()
+    for line in cells.Split(script, "\n", 0).Items() {
+        if strings.StartsWith(cells.Strip(line), "require") continue
+        sb.Append(line + "\n")
+    }
+    return cells.Strip(sb.Text())
+}
+
+fn Assemble(rules String, vacation String, rest String) String {
+    const req = cells.TextSet().Ordered(cells.CompareTexts)
+    values.AddKeys(req, Requires(rules).Keys())
+    values.AddKeys(req, Requires(vacation).Keys())
+    values.AddKeys(req, Requires(rest).Keys())
+    const sb = cells.NewWriter()
+    if req.Size() > 0 {
+        const q = cells.Texts()
+        for r in req.Keys().Items() {
+            q.Add(SieveScriptStr(r))
+        }
+        sb.Append("require [" + cells.Join(", ", q.Copy()) + "];\n")
+    }
+    const v = StripRequires(vacation)
+    if v != "" {
+        sb.Append(VacationBegin() + "\n" + v + "\n" + VacationEnd() + "\n")
+    }
+    const r = StripRequires(rules)
+    if r != "" {
+        sb.Append(RulesBegin() + "\n" + r + "\n" + RulesEnd() + "\n")
+    }
+    const o = StripRequires(rest)
+    if o != "" {
+        sb.Append(o + "\n")
+    }
+    return sb.Text()
+}
+
+fn WithVacation(script String, r AutoReply, address String) String {
+    var before Option<String> = .None
+    var after Option<String> = .None
+    var result String = ""
+    var result2 String = ""
+    const outcome = Section(script, RulesBegin(), RulesEnd(), &result, &result2)
+    before = .Some(strings.Copy(result))
+    after = .Some(strings.Copy(result2))
+    const oldRules = strings.Copy(outcome)
+    var rest = cells.OrEmpty(before) + cells.OrEmpty(after)
+    var b2 Option<String> = .None
+    var a2 Option<String> = .None
+    var result3 String = ""
+    var result4 String = ""
+    const outcome2 = Section(rest, VacationBegin(), VacationEnd(), &result3, &result4)
+    b2 = .Some(strings.Copy(result3))
+    a2 = .Some(strings.Copy(result4))
+    rest = cells.OrEmpty(b2) + cells.OrEmpty(a2)
+    const v = cells.NewWriter()
+    if r.Enabled() {
+        v.Append("require [\"vacation\", \"date\", \"relational\"];\n")
+        const tests = cells.Texts()
+        if r.Start() > 0 {
+            tests.Add("currentdate :value \"ge\" \"iso8601\" " + SieveScriptStr(platform.DateTimeFromUnixUtc(r.Start()).Format("%Y-%m-%dT%H:%M:%SZ")))
+        }
+        if r.End() > 0 {
+            tests.Add("currentdate :value \"lt\" \"iso8601\" " + SieveScriptStr(platform.DateTimeFromUnixUtc(r.End()).Format("%Y-%m-%dT%H:%M:%SZ")))
+        }
+        const body = "vacation :days 1 :subject " + SieveScriptStr(r.Subject()) + " :addresses [" + SieveScriptStr(address) + "] " + Multiline(r.Message()) + ";"
+        if tests.Size() > 0 {
+            v.Append("if allof (" + cells.Join(", ", tests.Copy()) + ") {\n" + body + "\n}")
+        } else {
+            v.Append(body)
+        }
+    }
+    return Assemble(oldRules, v.Text(), rest)
+}
+
+fn WithRules(script String, rules String) String {
+    var before Option<String> = .None
+    var after Option<String> = .None
+    var result String = ""
+    var result2 String = ""
+    const outcome = Section(script, RulesBegin(), RulesEnd(), &result, &result2)
+    before = .Some(strings.Copy(result))
+    after = .Some(strings.Copy(result2))
+    const rest = cells.OrEmpty(before) + cells.OrEmpty(after)
+    var b2 Option<String> = .None
+    var a2 Option<String> = .None
+    var result3 String = ""
+    var result4 String = ""
+    const outcome2 = Section(rest, VacationBegin(), VacationEnd(), &result3, &result4)
+    b2 = .Some(strings.Copy(result3))
+    a2 = .Some(strings.Copy(result4))
+    const vac = strings.Copy(outcome2)
+    return Assemble(rules, vac, cells.OrEmpty(b2) + cells.OrEmpty(a2))
+}
+
+fn SieveScriptIso(v String) i64 {
+    const d = platform.DateTimeFromIso8601(v, platform.TimeZoneUtc())
+    return d.ToUnix() if !d.IsNull() else 0
+}
+
+fn ParseVacation(script String) AutoReply {
+    const r = NewAutoReply()
+    var before Option<String> = .None
+    var after Option<String> = .None
+    var result String = ""
+    var result2 String = ""
+    const outcome = Section(script, VacationBegin(), VacationEnd(), &result, &result2)
+    before = .Some(strings.Copy(result))
+    after = .Some(strings.Copy(result2))
+    const v = strings.Copy(outcome)
+    if cells.Strip(v) == "" return r
+    r.SetEnabled(true)
+    const ge = cells.IndexOf(v, "\"ge\" \"iso8601\" \"", 0)
+    if ge >= 0 {
+        r.SetStart(SieveScriptIso(cells.Substring(v, ge + 16, 20)))
+    }
+    const lt = cells.IndexOf(v, "\"lt\" \"iso8601\" \"", 0)
+    if lt >= 0 {
+        r.SetEnd(SieveScriptIso(cells.Substring(v, lt + 16, 20)))
+    }
+    const subj = cells.IndexOf(v, ":subject \"", 0)
+    if subj >= 0 {
+        const s = subj + 10
+        const sb = cells.NewWriter()
+        var i = s
+        while i < cells.Length(v) {
+            if cells.ByteAt(v, i) == 92 && i + 1 < cells.Length(v) {
+                i += 1
+                sb.Append(values.ByteText(cells.ByteAt(v, i)))
+                i += 1
+                continue
+            }
+            if cells.ByteAt(v, i) == 34 break
+            sb.Append(values.ByteText(cells.ByteAt(v, i)))
+            i += 1
+        }
+        r.SetSubject(sb.Text())
+    }
+    const t = cells.IndexOf(v, "text:\n", 0)
+    if t >= 0 {
+        const sb = cells.NewWriter()
+        for line in cells.Split(cells.Substring(v, t + 6, -1), "\n", 0).Items() {
+            if line == "." break
+            sb.Append((cells.Substring(line, 1, -1) if strings.StartsWith(line, "..") else strings.Copy(line)) + "\n")
+        }
+        r.SetMessage(cells.Chomp(sb.Text()))
+    }
+    return r
+}
+
+fn sendLogout(owner SieveClient) void {
+    const sent = owner.Write("LOGOUT\r\n") else { return }
+    discard sent
+}

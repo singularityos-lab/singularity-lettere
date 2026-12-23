@@ -1,0 +1,1716 @@
+package lettere
+
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import sinty.numeric
+import sinty.platform
+import sinty.streams
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct sourceFuncData {
+    run fn() bool
+}
+
+struct SourceFunc implements cells.Handle<SourceFunc> {
+    cell cells.Cell<sourceFuncData>
+
+    fn Clone(self) SourceFunc { SourceFunc { cell = self.cell.Clone() } }
+
+    fn Same(self, other SourceFunc) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Call(self) bool { cells.Read(self.cell, fn(data sourceFuncData) bool { runSourceFunc(data.run) }) }
+}
+
+fn NoSourceFunc() SourceFunc { SourceFunc { cell = cells.NullCell<sourceFuncData>() } }
+
+fn NewSourceFunc($run fn() bool) SourceFunc { SourceFunc { cell = cells.NewCell<sourceFuncData>(sourceFuncData { run = run }) } }
+
+fn runSourceFunc(call fn() bool) bool { call() }
+
+struct remoteFolderData {
+    path String
+    name String
+    role String
+    delimiter String
+    parent String
+    shared bool
+}
+
+struct RemoteFolder implements cells.Handle<RemoteFolder> {
+    cell cells.Cell<remoteFolderData>
+
+    fn Clone(self) RemoteFolder { RemoteFolder { cell = self.cell.Clone() } }
+
+    fn Same(self, other RemoteFolder) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Path(self) String { cells.Read(self.cell, fn(data remoteFolderData) String { strings.Copy(data.path) }) }
+
+    fn SetPath(self, value String) void { self.cell.Edit(fn(&data remoteFolderData) void capture(value) { data.path = strings.Copy(value) }) }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data remoteFolderData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data remoteFolderData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Role(self) String { cells.Read(self.cell, fn(data remoteFolderData) String { strings.Copy(data.role) }) }
+
+    fn SetRole(self, value String) void { self.cell.Edit(fn(&data remoteFolderData) void capture(value) { data.role = strings.Copy(value) }) }
+
+    fn Delimiter(self) String { cells.Read(self.cell, fn(data remoteFolderData) String { strings.Copy(data.delimiter) }) }
+
+    fn SetDelimiter(self, value String) void { self.cell.Edit(fn(&data remoteFolderData) void capture(value) { data.delimiter = strings.Copy(value) }) }
+
+    fn Parent(self) String { cells.Read(self.cell, fn(data remoteFolderData) String { strings.Copy(data.parent) }) }
+
+    fn SetParent(self, value String) void { self.cell.Edit(fn(&data remoteFolderData) void capture(value) { data.parent = strings.Copy(value) }) }
+
+    fn Shared(self) bool { cells.Read(self.cell, fn(data remoteFolderData) bool { data.shared }) }
+
+    fn SetShared(self, value bool) void { self.cell.Edit(fn(&data remoteFolderData) void capture(value) { data.shared = value }) }
+}
+
+fn NoRemoteFolder() RemoteFolder { RemoteFolder { cell = cells.NullCell<remoteFolderData>() } }
+
+fn remoteFolderFields() remoteFolderData {
+
+    remoteFolderData {
+        path = ""
+        name = ""
+        role = ""
+        delimiter = "/"
+        parent = ""
+        shared = false
+    }
+}
+
+fn freshRemoteFolder() RemoteFolder {
+
+    RemoteFolder { cell = cells.NewCell(remoteFolderFields()) }
+}
+
+fn NewRemoteFolder() RemoteFolder {
+    const made = freshRemoteFolder()
+    made
+}
+
+struct quotaData {
+    used i64
+    limit i64
+}
+
+struct Quota implements cells.Handle<Quota> {
+    cell cells.Cell<quotaData>
+
+    fn Clone(self) Quota { Quota { cell = self.cell.Clone() } }
+
+    fn Same(self, other Quota) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Used(self) i64 { cells.Read(self.cell, fn(data quotaData) i64 { data.used }) }
+
+    fn SetUsed(self, value i64) void { self.cell.Edit(fn(&data quotaData) void capture(value) { data.used = value }) }
+
+    fn Limit(self) i64 { cells.Read(self.cell, fn(data quotaData) i64 { data.limit }) }
+
+    fn SetLimit(self, value i64) void { self.cell.Edit(fn(&data quotaData) void capture(value) { data.limit = value }) }
+}
+
+fn NoQuota() Quota { Quota { cell = cells.NullCell<quotaData>() } }
+
+fn quotaFields() quotaData {
+
+    quotaData {
+        used = 0
+        limit = 0
+    }
+}
+
+fn freshQuota() Quota {
+
+    Quota { cell = cells.NewCell(quotaFields()) }
+}
+
+fn NewQuota() Quota {
+    const made = freshQuota()
+    made
+}
+
+struct autoReplyData {
+    enabled bool
+    subject String
+    message String
+    externalMessage String
+    start i64
+    end i64
+    external bool
+}
+
+struct AutoReply implements cells.Handle<AutoReply> {
+    cell cells.Cell<autoReplyData>
+
+    fn Clone(self) AutoReply { AutoReply { cell = self.cell.Clone() } }
+
+    fn Same(self, other AutoReply) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Enabled(self) bool { cells.Read(self.cell, fn(data autoReplyData) bool { data.enabled }) }
+
+    fn SetEnabled(self, value bool) void { self.cell.Edit(fn(&data autoReplyData) void capture(value) { data.enabled = value }) }
+
+    fn Subject(self) String { cells.Read(self.cell, fn(data autoReplyData) String { strings.Copy(data.subject) }) }
+
+    fn SetSubject(self, value String) void { self.cell.Edit(fn(&data autoReplyData) void capture(value) { data.subject = strings.Copy(value) }) }
+
+    fn Message(self) String { cells.Read(self.cell, fn(data autoReplyData) String { strings.Copy(data.message) }) }
+
+    fn SetMessage(self, value String) void { self.cell.Edit(fn(&data autoReplyData) void capture(value) { data.message = strings.Copy(value) }) }
+
+    fn ExternalMessage(self) String { cells.Read(self.cell, fn(data autoReplyData) String { strings.Copy(data.externalMessage) }) }
+
+    fn SetExternalMessage(self, value String) void { self.cell.Edit(fn(&data autoReplyData) void capture(value) { data.externalMessage = strings.Copy(value) }) }
+
+    fn Start(self) i64 { cells.Read(self.cell, fn(data autoReplyData) i64 { data.start }) }
+
+    fn SetStart(self, value i64) void { self.cell.Edit(fn(&data autoReplyData) void capture(value) { data.start = value }) }
+
+    fn End(self) i64 { cells.Read(self.cell, fn(data autoReplyData) i64 { data.end }) }
+
+    fn SetEnd(self, value i64) void { self.cell.Edit(fn(&data autoReplyData) void capture(value) { data.end = value }) }
+
+    fn External(self) bool { cells.Read(self.cell, fn(data autoReplyData) bool { data.external }) }
+
+    fn SetExternal(self, value bool) void { self.cell.Edit(fn(&data autoReplyData) void capture(value) { data.external = value }) }
+}
+
+fn NoAutoReply() AutoReply { AutoReply { cell = cells.NullCell<autoReplyData>() } }
+
+fn autoReplyFields() autoReplyData {
+
+    autoReplyData {
+        enabled = false
+        subject = ""
+        message = ""
+        externalMessage = ""
+        start = 0
+        end = 0
+        external = true
+    }
+}
+
+fn freshAutoReply() AutoReply {
+
+    AutoReply { cell = cells.NewCell(autoReplyFields()) }
+}
+
+fn NewAutoReply() AutoReply {
+    const made = freshAutoReply()
+    made
+}
+
+struct mailBackendData {
+    account Account
+    store Store
+    maxBodySize i64
+    trust CertificateTrust
+    trustKind String
+    changedRemotelyEvent cells.Signal<bool>
+}
+
+enum mailBackendSort {
+    Plain
+    ImapBackend(cells.Cell<imapBackendData>)
+    EwsBackend(cells.Cell<ewsBackendData>)
+    GmailBackend(cells.Cell<gmailBackendData>)
+    GraphBackend(cells.Cell<graphBackendData>)
+    JmapBackend(cells.Cell<jmapBackendData>)
+    LocalBackend(cells.Cell<localBackendData>)
+    PopBackend(popBackendCells)
+}
+
+struct popBackendCells {
+    cell0 cells.Cell<localBackendData>
+    cell1 cells.Cell<popBackendData>
+
+    fn Clone(self) popBackendCells { popBackendCells { cell0 = self.cell0.Clone() cell1 = self.cell1.Clone() } }
+}
+
+methods mailBackendSort {
+    fn Clone(self) mailBackendSort {
+        match self {
+            Plain: .Plain
+            ImapBackend(held): .ImapBackend(held.Clone())
+            EwsBackend(held): .EwsBackend(held.Clone())
+            GmailBackend(held): .GmailBackend(held.Clone())
+            GraphBackend(held): .GraphBackend(held.Clone())
+            JmapBackend(held): .JmapBackend(held.Clone())
+            LocalBackend(held): .LocalBackend(held.Clone())
+            PopBackend(held): .PopBackend(held.Clone())
+        }
+    }
+
+    fn asImapBackend(self, node MailBackend) ImapBackend {
+        match self {
+            ImapBackend(held): ImapBackend { base = node.Clone() cell = held.Clone() }
+            _: NoImapBackend()
+        }
+    }
+
+    fn isImapBackend(self) bool {
+        match self {
+            ImapBackend(_held): true
+            _: false
+        }
+    }
+
+    fn asEwsBackend(self, node MailBackend) EwsBackend {
+        match self {
+            EwsBackend(held): EwsBackend { base = node.Clone() cell = held.Clone() }
+            _: NoEwsBackend()
+        }
+    }
+
+    fn isEwsBackend(self) bool {
+        match self {
+            EwsBackend(_held): true
+            _: false
+        }
+    }
+
+    fn asGmailBackend(self, node MailBackend) GmailBackend {
+        match self {
+            GmailBackend(held): GmailBackend { base = node.Clone() cell = held.Clone() }
+            _: NoGmailBackend()
+        }
+    }
+
+    fn isGmailBackend(self) bool {
+        match self {
+            GmailBackend(_held): true
+            _: false
+        }
+    }
+
+    fn asGraphBackend(self, node MailBackend) GraphBackend {
+        match self {
+            GraphBackend(held): GraphBackend { base = node.Clone() cell = held.Clone() }
+            _: NoGraphBackend()
+        }
+    }
+
+    fn isGraphBackend(self) bool {
+        match self {
+            GraphBackend(_held): true
+            _: false
+        }
+    }
+
+    fn asJmapBackend(self, node MailBackend) JmapBackend {
+        match self {
+            JmapBackend(held): JmapBackend { base = node.Clone() cell = held.Clone() }
+            _: NoJmapBackend()
+        }
+    }
+
+    fn isJmapBackend(self) bool {
+        match self {
+            JmapBackend(_held): true
+            _: false
+        }
+    }
+
+    fn asLocalBackend(self, node MailBackend) LocalBackend {
+        match self {
+            LocalBackend(held): LocalBackend { base = node.Clone() cell = held.Clone() }
+            PopBackend(held): LocalBackend { base = node.Clone() cell = held.cell0.Clone() }
+            _: NoLocalBackend()
+        }
+    }
+
+    fn isLocalBackend(self) bool {
+        match self {
+            LocalBackend(_held): true
+            PopBackend(_held): true
+            _: false
+        }
+    }
+
+    fn asPopBackend(self, node MailBackend) PopBackend {
+        match self {
+            PopBackend(held): PopBackend { base = LocalBackend { base = node.Clone() cell = held.cell0.Clone() } cell = held.cell1.Clone() }
+            _: NoPopBackend()
+        }
+    }
+
+    fn isPopBackend(self) bool {
+        match self {
+            PopBackend(_held): true
+            _: false
+        }
+    }
+}
+
+struct MailBackend implements cells.Handle<MailBackend> {
+    cell cells.Cell<mailBackendData>
+    sort mailBackendSort
+
+    fn Clone(self) MailBackend { MailBackend { cell = self.cell.Clone() sort = self.sort.Clone() } }
+
+    fn Same(self, other MailBackend) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Account(self) Account { cells.Read(self.cell, fn(data mailBackendData) Account { data.account.Clone() }) }
+
+    fn SetAccount(self, value Account) void { self.cell.Edit(fn(&data mailBackendData) void capture(value) { data.account = value.Clone() }) }
+
+    fn Store(self) Store { cells.Read(self.cell, fn(data mailBackendData) Store { data.store.Clone() }) }
+
+    fn SetStore(self, value Store) void { self.cell.Edit(fn(&data mailBackendData) void capture(value) { data.store = value.Clone() }) }
+
+    fn MaxBodySize(self) i64 { cells.Read(self.cell, fn(data mailBackendData) i64 { data.maxBodySize }) }
+
+    fn SetMaxBodySize(self, value i64) void { self.cell.Edit(fn(&data mailBackendData) void capture(value) { data.maxBodySize = value }) }
+
+    fn Trust(self) CertificateTrust { cells.Read(self.cell, fn(data mailBackendData) CertificateTrust { data.trust.Clone() }) }
+
+    fn SetTrust(self, value CertificateTrust) void { self.cell.Edit(fn(&data mailBackendData) void capture(value) { data.trust = value.Clone() }) }
+
+    fn TrustKind(self) String { cells.Read(self.cell, fn(data mailBackendData) String { strings.Copy(data.trustKind) }) }
+
+    fn SetTrustKind(self, value String) void { self.cell.Edit(fn(&data mailBackendData) void capture(value) { data.trustKind = strings.Copy(value) }) }
+
+    fn OnChangedRemotely(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data mailBackendData) cells.Signal<bool> { data.changedRemotelyEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitChangedRemotely(self) void { cells.Read(self.cell, fn(data mailBackendData) cells.Signal<bool> { data.changedRemotelyEvent.Clone() }).Emit(true) }
+
+    fn ForgetChangedRemotely(self, id u64) void { cells.Read(self.cell, fn(data mailBackendData) cells.Signal<bool> { data.changedRemotelyEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data mailBackendData) cells.Signal<bool> { data.changedRemotelyEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Online(self) bool {
+        if self.IsPopBackend() return self.AsLocalBackend().Online()
+        if self.IsLocalBackend() return self.AsLocalBackend().Online()
+        if self.IsJmapBackend() return self.AsJmapBackend().Online()
+        if self.IsGraphBackend() return self.AsGraphBackend().Online()
+        if self.IsGmailBackend() return self.AsGmailBackend().Online()
+        if self.IsEwsBackend() return self.AsEwsBackend().Online()
+        if self.IsImapBackend() return self.AsImapBackend().Online()
+        panic("abstract")
+    }
+
+    fn CanPush(self) bool {
+        if self.IsImapBackend() return self.AsImapBackend().CanPush()
+        self.ownCanPush()
+    }
+
+    fn ownCanPush(self) bool {
+        return false
+    }
+
+    fn SendsMail(self) bool {
+        if self.IsJmapBackend() return self.AsJmapBackend().SendsMail()
+        if self.IsGraphBackend() return self.AsGraphBackend().SendsMail()
+        if self.IsGmailBackend() return self.AsGmailBackend().SendsMail()
+        if self.IsEwsBackend() return self.AsEwsBackend().SendsMail()
+        self.ownSendsMail()
+    }
+
+    fn ownSendsMail(self) bool {
+        return false
+    }
+
+    fn SavesSent(self) bool {
+        if self.IsJmapBackend() return self.AsJmapBackend().SavesSent()
+        if self.IsGraphBackend() return self.AsGraphBackend().SavesSent()
+        if self.IsGmailBackend() return self.AsGmailBackend().SavesSent()
+        if self.IsEwsBackend() return self.AsEwsBackend().SavesSent()
+        self.ownSavesSent()
+    }
+
+    fn ownSavesSent(self) bool {
+        return false
+    }
+
+    fn SupportsRules(self) bool {
+        if self.IsGraphBackend() return self.AsGraphBackend().SupportsRules()
+        if self.IsGmailBackend() return self.AsGmailBackend().SupportsRules()
+        if self.IsEwsBackend() return self.AsEwsBackend().SupportsRules()
+        if self.IsImapBackend() return self.AsImapBackend().SupportsRules()
+        self.ownSupportsRules()
+    }
+
+    fn ownSupportsRules(self) bool {
+        return false
+    }
+
+    fn SupportsAutoReply(self) bool {
+        if self.IsJmapBackend() return self.AsJmapBackend().SupportsAutoReply()
+        if self.IsGraphBackend() return self.AsGraphBackend().SupportsAutoReply()
+        if self.IsGmailBackend() return self.AsGmailBackend().SupportsAutoReply()
+        if self.IsEwsBackend() return self.AsEwsBackend().SupportsAutoReply()
+        if self.IsImapBackend() return self.AsImapBackend().SupportsAutoReply()
+        self.ownSupportsAutoReply()
+    }
+
+    fn ownSupportsAutoReply(self) bool {
+        return false
+    }
+
+    fn LocalOnly(self) bool {
+        if self.IsPopBackend() return self.AsPopBackend().LocalOnly()
+        if self.IsLocalBackend() return self.AsLocalBackend().ownLocalOnly()
+        self.ownLocalOnly()
+    }
+
+    fn ownLocalOnly(self) bool {
+        return false
+    }
+
+    fn ProtocolName(self) String {
+        if self.IsPopBackend() return self.AsPopBackend().ProtocolName()
+        if self.IsLocalBackend() return self.AsLocalBackend().ownProtocolName()
+        if self.IsJmapBackend() return self.AsJmapBackend().ProtocolName()
+        if self.IsGraphBackend() return self.AsGraphBackend().ProtocolName()
+        if self.IsGmailBackend() return self.AsGmailBackend().ProtocolName()
+        if self.IsEwsBackend() return self.AsEwsBackend().ProtocolName()
+        self.ownProtocolName()
+    }
+
+    fn ownProtocolName(self) String {
+        return "IMAP"
+    }
+
+    fn ConcurrentBodies(self) bool {
+        if self.IsJmapBackend() return self.AsJmapBackend().ConcurrentBodies()
+        if self.IsGraphBackend() return self.AsGraphBackend().ConcurrentBodies()
+        if self.IsGmailBackend() return self.AsGmailBackend().ConcurrentBodies()
+        if self.IsEwsBackend() return self.AsEwsBackend().ConcurrentBodies()
+        if self.IsLocalBackend() return self.AsLocalBackend().readsHeaders()
+        self.ownConcurrentBodies()
+    }
+
+    fn ownConcurrentBodies(self) bool {
+        return false
+    }
+
+    fn Connect(self) Result<bool, values.Fault> {
+        if self.IsPopBackend() return self.AsPopBackend().Connect()
+        if self.IsLocalBackend() return self.AsLocalBackend().ownConnect()
+        if self.IsJmapBackend() return self.AsJmapBackend().Connect()
+        if self.IsGraphBackend() return self.AsGraphBackend().Connect()
+        if self.IsGmailBackend() return self.AsGmailBackend().Connect()
+        if self.IsEwsBackend() return self.AsEwsBackend().Connect()
+        if self.IsImapBackend() return self.AsImapBackend().Connect()
+        panic("abstract")
+    }
+
+    fn Disconnect(self) void {
+        if self.IsPopBackend() {
+            self.AsLocalBackend().Disconnect()
+            return
+        }
+        if self.IsLocalBackend() {
+            self.AsLocalBackend().Disconnect()
+            return
+        }
+        if self.IsJmapBackend() {
+            self.AsJmapBackend().Disconnect()
+            return
+        }
+        if self.IsGraphBackend() {
+            self.AsGraphBackend().Disconnect()
+            return
+        }
+        if self.IsGmailBackend() {
+            self.AsGmailBackend().Disconnect()
+            return
+        }
+        if self.IsEwsBackend() {
+            self.AsEwsBackend().Disconnect()
+            return
+        }
+        if self.IsImapBackend() {
+            self.AsImapBackend().Disconnect()
+            return
+        }
+        panic("abstract")
+    }
+
+    fn ListFolders(self) Result<cells.List<RemoteFolder>, values.Fault> {
+        if self.IsPopBackend() return self.AsLocalBackend().ListFolders()
+        if self.IsLocalBackend() return self.AsLocalBackend().ListFolders()
+        if self.IsJmapBackend() return self.AsJmapBackend().ListFolders()
+        if self.IsGraphBackend() return self.AsGraphBackend().ListFolders()
+        if self.IsGmailBackend() return self.AsGmailBackend().ListFolders()
+        if self.IsEwsBackend() return self.AsEwsBackend().ListFolders()
+        if self.IsImapBackend() return self.AsImapBackend().ListFolders()
+        panic("abstract")
+    }
+
+    fn SyncFolder(self, f Folder, notify bool, fresh cells.List<MessageInfo>) Result<bool, values.Fault> {
+        if self.IsPopBackend() return self.AsPopBackend().SyncFolder(f, notify, fresh)
+        if self.IsLocalBackend() return self.AsLocalBackend().ownSyncFolder(f, notify, fresh)
+        if self.IsJmapBackend() return self.AsJmapBackend().SyncFolder(f, notify, fresh)
+        if self.IsGraphBackend() return self.AsGraphBackend().SyncFolder(f, notify, fresh)
+        if self.IsGmailBackend() return self.AsGmailBackend().SyncFolder(f, notify, fresh)
+        if self.IsEwsBackend() return self.AsEwsBackend().SyncFolder(f, notify, fresh)
+        if self.IsImapBackend() return self.AsImapBackend().SyncFolder(f, notify, fresh)
+        panic("abstract")
+    }
+
+    fn Prefetch(self, f Folder, limit i32) Result<bool, values.Fault> {
+        if self.IsPopBackend() return self.AsLocalBackend().Prefetch(f, limit)
+        if self.IsLocalBackend() return self.AsLocalBackend().Prefetch(f, limit)
+        if self.IsJmapBackend() return self.AsJmapBackend().Prefetch(f, limit)
+        if self.IsGraphBackend() return self.AsGraphBackend().Prefetch(f, limit)
+        if self.IsGmailBackend() return self.AsGmailBackend().Prefetch(f, limit)
+        if self.IsEwsBackend() return self.AsEwsBackend().Prefetch(f, limit)
+        if self.IsImapBackend() return self.AsImapBackend().Prefetch(f, limit)
+        panic("abstract")
+    }
+
+    fn FetchBody(self, f Folder, m MessageInfo) Result<values.Octets, values.Fault> {
+        if self.IsPopBackend() return self.AsLocalBackend().FetchBody(f, m)
+        if self.IsLocalBackend() return self.AsLocalBackend().FetchBody(f, m)
+        if self.IsJmapBackend() return self.AsJmapBackend().FetchBody(f, m)
+        if self.IsGraphBackend() return self.AsGraphBackend().FetchBody(f, m)
+        if self.IsGmailBackend() return self.AsGmailBackend().FetchBody(f, m)
+        if self.IsEwsBackend() return self.AsEwsBackend().FetchBody(f, m)
+        if self.IsImapBackend() return self.AsImapBackend().FetchBody(f, m)
+        panic("abstract")
+    }
+
+    fn SetFlags(self, f Folder, ids String, flag i32, on bool) Result<bool, values.Fault> {
+        if self.IsPopBackend() return self.AsLocalBackend().SetFlags(f, ids, flag, on)
+        if self.IsLocalBackend() return self.AsLocalBackend().SetFlags(f, ids, flag, on)
+        if self.IsJmapBackend() return self.AsJmapBackend().SetFlags(f, ids, flag, on)
+        if self.IsGraphBackend() return self.AsGraphBackend().SetFlags(f, ids, flag, on)
+        if self.IsGmailBackend() return self.AsGmailBackend().SetFlags(f, ids, flag, on)
+        if self.IsEwsBackend() return self.AsEwsBackend().SetFlags(f, ids, flag, on)
+        if self.IsImapBackend() return self.AsImapBackend().SetFlags(f, ids, flag, on)
+        panic("abstract")
+    }
+
+    fn SetKeywords(self, f Folder, ids String, add cells.List<String>, remove cells.List<String>) Result<bool, values.Fault> {
+        if self.IsPopBackend() return self.AsLocalBackend().SetKeywords(f, ids, add, remove)
+        if self.IsLocalBackend() return self.AsLocalBackend().SetKeywords(f, ids, add, remove)
+        if self.IsJmapBackend() return self.AsJmapBackend().SetKeywords(f, ids, add, remove)
+        if self.IsGraphBackend() return self.AsGraphBackend().SetKeywords(f, ids, add, remove)
+        if self.IsGmailBackend() return self.AsGmailBackend().SetKeywords(f, ids, add, remove)
+        if self.IsEwsBackend() return self.AsEwsBackend().SetKeywords(f, ids, add, remove)
+        if self.IsImapBackend() return self.AsImapBackend().SetKeywords(f, ids, add, remove)
+        panic("abstract")
+    }
+
+    fn Move(self, f Folder, ids String, dest Folder) Result<bool, values.Fault> {
+        if self.IsPopBackend() return self.AsLocalBackend().Move(f, ids, dest)
+        if self.IsLocalBackend() return self.AsLocalBackend().Move(f, ids, dest)
+        if self.IsJmapBackend() return self.AsJmapBackend().Move(f, ids, dest)
+        if self.IsGraphBackend() return self.AsGraphBackend().Move(f, ids, dest)
+        if self.IsGmailBackend() return self.AsGmailBackend().Move(f, ids, dest)
+        if self.IsEwsBackend() return self.AsEwsBackend().Move(f, ids, dest)
+        if self.IsImapBackend() return self.AsImapBackend().Move(f, ids, dest)
+        panic("abstract")
+    }
+
+    fn Copy(self, f Folder, ids String, dest Folder) Result<bool, values.Fault> {
+        if self.IsPopBackend() return self.AsLocalBackend().Copy(f, ids, dest)
+        if self.IsLocalBackend() return self.AsLocalBackend().Copy(f, ids, dest)
+        if self.IsJmapBackend() return self.AsJmapBackend().Copy(f, ids, dest)
+        if self.IsGraphBackend() return self.AsGraphBackend().Copy(f, ids, dest)
+        if self.IsGmailBackend() return self.AsGmailBackend().Copy(f, ids, dest)
+        if self.IsEwsBackend() return self.AsEwsBackend().Copy(f, ids, dest)
+        if self.IsImapBackend() return self.AsImapBackend().Copy(f, ids, dest)
+        panic("abstract")
+    }
+
+    fn Expunge(self, f Folder, ids String) Result<bool, values.Fault> {
+        if self.IsPopBackend() return self.AsLocalBackend().Expunge(f, ids)
+        if self.IsLocalBackend() return self.AsLocalBackend().Expunge(f, ids)
+        if self.IsJmapBackend() return self.AsJmapBackend().Expunge(f, ids)
+        if self.IsGraphBackend() return self.AsGraphBackend().Expunge(f, ids)
+        if self.IsGmailBackend() return self.AsGmailBackend().Expunge(f, ids)
+        if self.IsEwsBackend() return self.AsEwsBackend().Expunge(f, ids)
+        if self.IsImapBackend() return self.AsImapBackend().Expunge(f, ids)
+        panic("abstract")
+    }
+
+    fn Append(self, f Folder, flags String, raw values.Octets) Result<String, values.Fault> {
+        if self.IsPopBackend() return self.AsLocalBackend().Append(f, flags, raw)
+        if self.IsLocalBackend() return self.AsLocalBackend().Append(f, flags, raw)
+        if self.IsJmapBackend() return self.AsJmapBackend().Append(f, flags, raw)
+        if self.IsGraphBackend() return self.AsGraphBackend().Append(f, flags, raw)
+        if self.IsGmailBackend() return self.AsGmailBackend().Append(f, flags, raw)
+        if self.IsEwsBackend() return self.AsEwsBackend().Append(f, flags, raw)
+        if self.IsImapBackend() return self.AsImapBackend().Append(f, flags, raw)
+        panic("abstract")
+    }
+
+    fn CreateFolder(self, name String, parent Folder) Result<RemoteFolder, values.Fault> {
+        if self.IsPopBackend() return self.AsLocalBackend().CreateFolder(name, parent)
+        if self.IsLocalBackend() return self.AsLocalBackend().CreateFolder(name, parent)
+        if self.IsJmapBackend() return self.AsJmapBackend().CreateFolder(name, parent)
+        if self.IsGraphBackend() return self.AsGraphBackend().CreateFolder(name, parent)
+        if self.IsGmailBackend() return self.AsGmailBackend().CreateFolder(name, parent)
+        if self.IsEwsBackend() return self.AsEwsBackend().CreateFolder(name, parent)
+        if self.IsImapBackend() return self.AsImapBackend().CreateFolder(name, parent)
+        panic("abstract")
+    }
+
+    fn RenameFolder(self, f Folder, name String) Result<bool, values.Fault> {
+        if self.IsPopBackend() return self.AsLocalBackend().RenameFolder(f, name)
+        if self.IsLocalBackend() return self.AsLocalBackend().RenameFolder(f, name)
+        if self.IsJmapBackend() return self.AsJmapBackend().RenameFolder(f, name)
+        if self.IsGraphBackend() return self.AsGraphBackend().RenameFolder(f, name)
+        if self.IsGmailBackend() return self.AsGmailBackend().RenameFolder(f, name)
+        if self.IsEwsBackend() return self.AsEwsBackend().RenameFolder(f, name)
+        if self.IsImapBackend() return self.AsImapBackend().RenameFolder(f, name)
+        panic("abstract")
+    }
+
+    fn DeleteFolder(self, f Folder) Result<bool, values.Fault> {
+        if self.IsPopBackend() return self.AsLocalBackend().DeleteFolder(f)
+        if self.IsLocalBackend() return self.AsLocalBackend().DeleteFolder(f)
+        if self.IsJmapBackend() return self.AsJmapBackend().DeleteFolder(f)
+        if self.IsGraphBackend() return self.AsGraphBackend().DeleteFolder(f)
+        if self.IsGmailBackend() return self.AsGmailBackend().DeleteFolder(f)
+        if self.IsEwsBackend() return self.AsEwsBackend().DeleteFolder(f)
+        if self.IsImapBackend() return self.AsImapBackend().DeleteFolder(f)
+        panic("abstract")
+    }
+
+    fn Search(self, f Folder, q SearchQuery) Result<cells.List<String>, values.Fault> {
+        if self.IsPopBackend() return self.AsLocalBackend().Search(f, q)
+        if self.IsLocalBackend() return self.AsLocalBackend().Search(f, q)
+        if self.IsJmapBackend() return self.AsJmapBackend().Search(f, q)
+        if self.IsGraphBackend() return self.AsGraphBackend().Search(f, q)
+        if self.IsGmailBackend() return self.AsGmailBackend().Search(f, q)
+        if self.IsEwsBackend() return self.AsEwsBackend().Search(f, q)
+        if self.IsImapBackend() return self.AsImapBackend().Search(f, q)
+        panic("abstract")
+    }
+
+    fn WaitChanges(self, stop streams.Cancellable) Result<bool, values.Fault> {
+        if self.IsPopBackend() return self.AsLocalBackend().WaitChanges(stop)
+        if self.IsLocalBackend() return self.AsLocalBackend().WaitChanges(stop)
+        if self.IsJmapBackend() return self.AsJmapBackend().WaitChanges(stop)
+        if self.IsGraphBackend() return self.AsGraphBackend().WaitChanges(stop)
+        if self.IsGmailBackend() return self.AsGmailBackend().WaitChanges(stop)
+        if self.IsEwsBackend() return self.AsEwsBackend().WaitChanges(stop)
+        if self.IsImapBackend() return self.AsImapBackend().WaitChanges(stop)
+        panic("abstract")
+    }
+
+    fn Send(self, raw values.Octets, sender String, recipients cells.List<String>) Result<bool, values.Fault> {
+        if self.IsJmapBackend() return self.AsJmapBackend().Send(raw, sender, recipients)
+        if self.IsGraphBackend() return self.AsGraphBackend().Send(raw, sender, recipients)
+        if self.IsGmailBackend() return self.AsGmailBackend().Send(raw, sender, recipients)
+        if self.IsEwsBackend() return self.AsEwsBackend().Send(raw, sender, recipients)
+        self.ownSend(raw, sender, recipients)
+    }
+
+    fn ownSend(self, raw values.Octets, sender String, recipients cells.List<String>) Result<bool, values.Fault> {
+        return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", i18n.TrIn("singularity-lettere", "This account sends mail through SMTP")))
+    }
+
+    fn Quota(self) Result<Quota, values.Fault> {
+        if self.IsJmapBackend() return self.AsJmapBackend().Quota()
+        if self.IsImapBackend() return self.AsImapBackend().Quota()
+        self.ownQuota()
+    }
+
+    fn ownQuota(self) Result<Quota, values.Fault> {
+        return .Ok(NoQuota())
+    }
+
+    fn GetAutoReply(self) Result<AutoReply, values.Fault> {
+        if self.IsJmapBackend() return self.AsJmapBackend().GetAutoReply()
+        if self.IsGraphBackend() return self.AsGraphBackend().GetAutoReply()
+        if self.IsGmailBackend() return self.AsGmailBackend().GetAutoReply()
+        if self.IsEwsBackend() return self.AsEwsBackend().GetAutoReply()
+        if self.IsImapBackend() return self.AsImapBackend().GetAutoReply()
+        self.ownGetAutoReply()
+    }
+
+    fn ownGetAutoReply(self) Result<AutoReply, values.Fault> {
+        return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", i18n.TrIn("singularity-lettere", "Automatic replies are not available for this account")))
+    }
+
+    fn SetAutoReply(self, r AutoReply) Result<bool, values.Fault> {
+        if self.IsJmapBackend() return self.AsJmapBackend().SetAutoReply(r)
+        if self.IsGraphBackend() return self.AsGraphBackend().SetAutoReply(r)
+        if self.IsGmailBackend() return self.AsGmailBackend().SetAutoReply(r)
+        if self.IsEwsBackend() return self.AsEwsBackend().SetAutoReply(r)
+        if self.IsImapBackend() return self.AsImapBackend().SetAutoReply(r)
+        self.ownSetAutoReply(r)
+    }
+
+    fn ownSetAutoReply(self, r AutoReply) Result<bool, values.Fault> {
+        return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", i18n.TrIn("singularity-lettere", "Automatic replies are not available for this account")))
+    }
+
+    fn GetRulesScript(self) Result<String, values.Fault> {
+        if self.IsImapBackend() return self.AsImapBackend().GetRulesScript()
+        self.ownGetRulesScript()
+    }
+
+    fn ownGetRulesScript(self) Result<String, values.Fault> {
+        return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", i18n.TrIn("singularity-lettere", "Server rules are not available for this account")))
+    }
+
+    fn PutRulesScript(self, script String) Result<bool, values.Fault> {
+        if self.IsImapBackend() return self.AsImapBackend().PutRulesScript(script)
+        self.ownPutRulesScript(script)
+    }
+
+    fn ownPutRulesScript(self, script String) Result<bool, values.Fault> {
+        return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", i18n.TrIn("singularity-lettere", "Server rules are not available for this account")))
+    }
+
+    fn UploadRules(self, rules RuleStore) Result<bool, values.Fault> {
+        if self.IsGraphBackend() return self.AsGraphBackend().UploadRules(rules)
+        if self.IsGmailBackend() return self.AsGmailBackend().UploadRules(rules)
+        if self.IsEwsBackend() return self.AsEwsBackend().UploadRules(rules)
+        if self.IsImapBackend() return self.AsImapBackend().UploadRules(rules)
+        self.ownUploadRules(rules)
+    }
+
+    fn ownUploadRules(self, rules RuleStore) Result<bool, values.Fault> {
+        return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", i18n.TrIn("singularity-lettere", "Server rules are not available for this account")))
+    }
+
+    fn OpenShared(self, mailbox String) Result<cells.List<RemoteFolder>, values.Fault> {
+        if self.IsGraphBackend() return self.AsGraphBackend().OpenShared(mailbox)
+        if self.IsEwsBackend() return self.AsEwsBackend().OpenShared(mailbox)
+        if self.IsImapBackend() return self.AsImapBackend().OpenShared(mailbox)
+        self.ownOpenShared(mailbox)
+    }
+
+    fn ownOpenShared(self, mailbox String) Result<cells.List<RemoteFolder>, values.Fault> {
+        return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.PROTOCOL", i18n.TrIn("singularity-lettere", "Shared mailboxes are not available for this account")))
+    }
+
+    fn AsImapBackend(self) ImapBackend { self.sort.asImapBackend(self) }
+
+    fn IsImapBackend(self) bool { self.sort.isImapBackend() }
+
+    fn AsEwsBackend(self) EwsBackend { self.sort.asEwsBackend(self) }
+
+    fn IsEwsBackend(self) bool { self.sort.isEwsBackend() }
+
+    fn AsGmailBackend(self) GmailBackend { self.sort.asGmailBackend(self) }
+
+    fn IsGmailBackend(self) bool { self.sort.isGmailBackend() }
+
+    fn AsGraphBackend(self) GraphBackend { self.sort.asGraphBackend(self) }
+
+    fn IsGraphBackend(self) bool { self.sort.isGraphBackend() }
+
+    fn AsJmapBackend(self) JmapBackend { self.sort.asJmapBackend(self) }
+
+    fn IsJmapBackend(self) bool { self.sort.isJmapBackend() }
+
+    fn AsLocalBackend(self) LocalBackend { self.sort.asLocalBackend(self) }
+
+    fn IsLocalBackend(self) bool { self.sort.isLocalBackend() }
+
+    fn AsPopBackend(self) PopBackend { self.sort.asPopBackend(self) }
+
+    fn IsPopBackend(self) bool { self.sort.isPopBackend() }
+}
+
+fn NoMailBackend() MailBackend { MailBackend { cell = cells.NullCell<mailBackendData>() sort = .Plain } }
+
+fn mailBackendFields() mailBackendData {
+
+    mailBackendData {
+        account = NoAccount()
+        store = NoStore()
+        maxBodySize = i64.From(4 * 1024 * 1024)
+        trust = NoCertificateTrust()
+        trustKind = "imap"
+        changedRemotelyEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn MailBackendFlagKeyword(flag i32) String {
+    if flag == 1 return "\\Seen"
+    if flag == 2 return "\\Flagged"
+    if flag == 4 return "\\Answered"
+    if flag == 16 return "\\Deleted"
+    if flag == 8 return "\\Draft"
+    if flag == 32 return "$Forwarded"
+    if flag == 64 return "$Completed"
+    if flag == 128 return "$Pinned"
+    if flag == 256 return "$Junk"
+    if flag == 512 return "$NotJunk"
+    if flag == 1024 return "$MDNSent"
+    return "\\Seen"
+}
+
+fn MailBackendJmapKeyword(flag i32) String {
+    if flag == 1 return "$seen"
+    if flag == 2 return "$flagged"
+    if flag == 4 return "$answered"
+    if flag == 8 return "$draft"
+    if flag == 32 return "$forwarded"
+    if flag == 64 return "$completed"
+    if flag == 128 return "$pinned"
+    if flag == 256 return "$junk"
+    if flag == 512 return "$notjunk"
+    if flag == 1024 return "$mdnsent"
+    return "$seen"
+}
+
+fn MailBackendSynthHeader(from String, to String, cc String, subject String, date i64, messageId String, inReplyTo String, references String, extra String) String {
+    const sb = cells.NewWriter()
+    if from != "" {
+        sb.Append("From: " + from + "\r\n")
+    }
+    if to != "" {
+        sb.Append("To: " + to + "\r\n")
+    }
+    if cc != "" {
+        sb.Append("Cc: " + cc + "\r\n")
+    }
+    sb.Append("Subject: " + EncodeWords(subject) + "\r\n")
+    sb.Append("Date: " + FormatDate(platform.DateTimeFromUnixLocal(date if date > 0 else platform.DateTimeNowUtc().ToUnix())) + "\r\n")
+    if messageId != "" {
+        sb.Append("Message-ID: <" + FirstId(messageId) + ">\r\n")
+    }
+    if inReplyTo != "" {
+        sb.Append("In-Reply-To: <" + FirstId(inReplyTo) + ">\r\n")
+    }
+    if references != "" {
+        sb.Append("References: " + references + "\r\n")
+    }
+    sb.Append(extra)
+    sb.Append("\r\n")
+    return sb.Text()
+}
+
+struct imapBackendData {
+    conn ImapClient
+    idleConn ImapClient
+    owner weakAccountSync
+    namespaces cells.Map<String, String>
+    connecting bool
+    connectWaiters cells.List<ConnectWaiter>
+}
+
+struct ImapBackend implements cells.Handle<ImapBackend> {
+    base MailBackend
+    cell cells.Cell<imapBackendData>
+
+    fn Clone(self) ImapBackend { ImapBackend { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other ImapBackend) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Conn(self) ImapClient { cells.Read(self.cell, fn(data imapBackendData) ImapClient { data.conn.Clone() }) }
+
+    fn SetConn(self, value ImapClient) void { self.cell.Edit(fn(&data imapBackendData) void capture(value) { data.conn = value.Clone() }) }
+
+    fn IdleConn(self) ImapClient { cells.Read(self.cell, fn(data imapBackendData) ImapClient { data.idleConn.Clone() }) }
+
+    fn SetIdleConn(self, value ImapClient) void { self.cell.Edit(fn(&data imapBackendData) void capture(value) { data.idleConn = value.Clone() }) }
+
+    fn Owner(self) AccountSync { cells.Read(self.cell, fn(data imapBackendData) AccountSync { data.owner.Get() }) }
+
+    fn SetOwner(self, value AccountSync) void { self.cell.Edit(fn(&data imapBackendData) void capture(value) { data.owner = value.Weak() }) }
+
+    fn Namespaces(self) cells.Map<String, String> { cells.Read(self.cell, fn(data imapBackendData) cells.Map<String, String> { data.namespaces.Clone() }) }
+
+    fn SetNamespaces(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data imapBackendData) void capture(value) { data.namespaces = value.Clone() }) }
+
+    fn Connecting(self) bool { cells.Read(self.cell, fn(data imapBackendData) bool { data.connecting }) }
+
+    fn SetConnecting(self, value bool) void { self.cell.Edit(fn(&data imapBackendData) void capture(value) { data.connecting = value }) }
+
+    fn ConnectWaiters(self) cells.List<ConnectWaiter> { cells.Read(self.cell, fn(data imapBackendData) cells.List<ConnectWaiter> { data.connectWaiters.Clone() }) }
+
+    fn SetConnectWaiters(self, value cells.List<ConnectWaiter>) void { self.cell.Edit(fn(&data imapBackendData) void capture(value) { data.connectWaiters = value.Clone() }) }
+
+    fn Online(self) bool {
+        return !self.Conn().IsNull() && self.Conn().Connected()
+    }
+
+    fn CanPush(self) bool {
+        return !self.Conn().IsNull() && self.Conn().HasCap("IDLE")
+    }
+
+    fn SupportsRules(self) bool {
+        return true
+    }
+
+    fn SupportsAutoReply(self) bool {
+        return true
+    }
+
+    fn OpenClient(self) Result<ImapClient, values.Fault> {
+        const c = NewImapClient()
+        c.SetDebug(cells.Or(values.EnvironmentText("LETTERE_DEBUG"), "") != "")
+        var failure Option<values.Fault> = .None
+        while true {
+            const done = c.Open(self.base.Account().ImapHost(), self.base.Account().ImapPort(), self.base.Account().ImapSecurity(), self.base.Account().TrustedImap(), 30) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Lettere.MailError") {
+                    const e = raised.Clone()
+                    self.base.SetTrust(c.TlsFailure())
+                    self.base.SetTrustKind("imap")
+                    return .Err(e.Clone())
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        const user = self.base.Account().ImapUser() if self.base.Account().ImapUser() != "" else self.base.Account().Email()
+        const done = self.Owner().SignInImap(c, user) else fault { return .Err(fault) }
+        discard done
+        c.EnableCondstore()
+        return .Ok(c)
+    }
+
+    fn Connect(self) Result<bool, values.Fault> {
+        while self.Connecting() {
+            const waiting = fibers.Current()
+            const resume = NewSourceFunc(fn() bool capture($waiting) {
+                waiting.Resume()
+                false
+            })
+            self.ConnectWaiters().Add(NewConnectWaiter(resume))
+            fibers.Pause()
+        }
+        if !self.Conn().IsNull() && self.Conn().Connected() return .Ok(true)
+        self.SetConnecting(true)
+        const c = values.NewVar<ImapClient>(NoImapClient(), fn(value ImapClient) ImapClient { value.Clone() })
+        var left Option<values.Fault> = .None
+        while true {
+            const got = self.OpenClient() else fault {
+                left = .Some(fault)
+                break
+            }
+            c.Set(got.Clone())
+            break
+        }
+        self.SetConnecting(false)
+        const waiting = self.ConnectWaiters()
+        self.SetConnectWaiters(cells.Handles<ConnectWaiter>())
+        for w in waiting.Items() {
+            const hook = w.Resume()
+            discard sit.AddIdle(200, fn() bool capture($hook) { hook.Call() })
+        }
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        self.SetConn(c.Get())
+        const owner = self.Clone()
+        const c2 = c.Clone()
+        discard c.Get().OnClosed(fn() void capture($owner, $c2) {
+            if owner.Conn().Same(c2.Get()) {
+                owner.SetConn(NoImapClient())
+            }
+        })
+        self.Namespaces().Clear()
+        if self.Conn().HasCap("NAMESPACE") {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = self.Conn().Run("NAMESPACE", streams.NoCancellable(), false) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                for r in got.Items() {
+                    if r.Tag() != "*" || r.Word(0) != "NAMESPACE" || r.Values().Size() < 4 continue
+                    for kind in range(2, 3 + 1, 1) {
+                        const v = r.Values().At(kind)
+                        if !v.IsList() continue
+                        for ns in v.Items().Items() {
+                            if !ns.IsList() || ns.Items().Size() < 1 continue
+                            const prefix = Decode(ns.Items().At(0).Str())
+                            if prefix != "" {
+                                self.Namespaces().Set(strings.Copy(prefix), ns.Items().At(1).Str() if ns.Items().Size() > 1 else "/")
+                            }
+                        }
+                    }
+                }
+                break
+            }
+        }
+        .Ok(true)
+    }
+
+    fn Disconnect(self) void {
+        if !self.IdleConn().IsNull() {
+            self.IdleConn().Close()
+        }
+        self.SetIdleConn(NoImapClient())
+        if !self.Conn().IsNull() {
+            self.Conn().Close()
+        }
+        self.SetConn(NoImapClient())
+    }
+
+    fn Logout(self) void {
+        if !self.IdleConn().IsNull() {
+            self.IdleConn().Close()
+        }
+        self.SetIdleConn(NoImapClient())
+        if !self.Conn().IsNull() {
+            const owner = self.Clone()
+            fibers.Start(fn() void capture($owner) {
+                owner.Conn().Logout()
+            })
+        }
+        self.SetConn(NoImapClient())
+    }
+
+    fn RemoteOf(self, b MailboxInfo, shared bool) RemoteFolder {
+        const r = NewRemoteFolder()
+        r.SetPath(b.Name())
+        r.SetDelimiter(b.Delimiter())
+        var leaf = b.Name()
+        if b.Delimiter() != "" && strings.Contains(leaf, b.Delimiter()) {
+            r.SetParent(cells.Substring(leaf, 0, values.LastIndexOf(leaf, b.Delimiter(), 0)))
+            leaf = cells.Substring(leaf, values.LastIndexOf(leaf, b.Delimiter(), 0) + cells.Length(b.Delimiter()), -1)
+        }
+        r.SetName(strings.Copy(leaf))
+        r.SetRole("" if shared else AccountSyncRoleFor(b))
+        r.SetShared(shared)
+        return r
+    }
+
+    fn ListFolders(self) Result<cells.List<RemoteFolder>, values.Fault> {
+        const list = cells.Handles<RemoteFolder>()
+        const got = self.Conn().List() else fault { return .Err(fault) }
+        const boxes = got.Clone()
+        const seen = cells.TextSet()
+        for b in boxes.Items() {
+            var shared = false
+            for prefix in self.Namespaces().Keys().Items() {
+                if strings.StartsWith(b.Name(), prefix) {
+                    shared = true
+                }
+            }
+            discard seen.Add(b.Name())
+            list.Add(self.RemoteOf(b, shared))
+        }
+        for prefix in self.Namespaces().Keys().Items() {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got2 = self.Conn().ListPattern(prefix + "*") else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                for b2 in got2.Items() {
+                    if !seen.Add(b2.Name()) continue
+                    list.Add(self.RemoteOf(b2, true))
+                }
+                break
+            }
+        }
+        for extra in self.base.Account().SharedMailboxes().Items() {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got2 = self.Conn().ListPattern(extra + "*") else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                for b2 in got2.Items() {
+                    if !seen.Add(b2.Name()) continue
+                    list.Add(self.RemoteOf(b2, true))
+                }
+                break
+            }
+        }
+        return .Ok(list)
+    }
+
+    fn OpenShared(self, mailbox String) Result<cells.List<RemoteFolder>, values.Fault> {
+        const done = self.Connect() else fault { return .Err(fault) }
+        discard done
+        const list = cells.Handles<RemoteFolder>()
+        const candidates = cells.Texts()
+        const table = self.Namespaces()
+        for key in table.Keys().Items() {
+            const entry = table.At(key)
+            candidates.Add(key + mailbox + entry)
+        }
+        candidates.Add(mailbox + "/")
+        candidates.Add("user/" + mailbox + "/")
+        candidates.Add("Other Users/" + mailbox + "/")
+        candidates.Add("shared/" + mailbox + "/")
+        for c in candidates.Items() {
+            var found = cells.NullList<MailboxInfo>()
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = self.Conn().ListPattern(c + "*") else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                found = got.Clone()
+                break
+            }
+            match failure {
+                Some(e): {
+                    continue
+                }
+                None: {}
+            }
+            const got = self.Conn().ListPattern(cells.Substring(c, 0, cells.Length(c) - 1)) else fault { return .Err(fault) }
+            const parent = got.Clone()
+            for b in parent.Items() {
+                list.Add(self.RemoteOf(b, true))
+            }
+            for b2 in found.Items() {
+                list.Add(self.RemoteOf(b2, true))
+            }
+            if list.Size() > 0 {
+                self.base.Account().AddSharedMailbox(cells.Substring(c, 0, cells.Length(c) - 1))
+                return .Ok(list)
+            }
+        }
+        return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.SERVER", i18n.Fill1(i18n.TrIn("singularity-lettere", "The server has no mailbox called %s that you can open"), mailbox)))
+    }
+
+    fn ParseInternal(self, s String) i64 {
+        const p = cells.Split(values.Replaced(s, "-", " "), " ", 0)
+        if p.Size() >= 4 {
+            const d = ParseDate(p.At(0) + " " + p.At(1) + " " + p.At(2) + " " + cells.Join(" ", p.Slice(3, p.Size())))
+            if !d.IsNull() return d.ToUnix()
+        }
+        return platform.DateTimeNowUtc().ToUnix()
+    }
+
+    fn SyncFolder(self, f Folder, notify bool, fresh cells.List<MessageInfo>) Result<bool, values.Fault> {
+        const c = self.Conn()
+        var info = NoSelectInfo()
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = c.Select(f.Path(), false) else fault {
+                failure = .Some(fault)
+                break
+            }
+            info = got.Clone()
+            break
+        }
+        match failure {
+            Some(raised): {
+                if raised.Matches("Singularity.Apps.Lettere.MailError") {
+                    const e = raised.Clone()
+                    return .Ok(true)
+                } else {
+                    return .Err(raised.Clone())
+                }
+            }
+            None: {}
+        }
+        if f.Uidvalidity() != 0 && info.Uidvalidity() != f.Uidvalidity() {
+            self.base.Store().ClearFolder(f.IdValue())
+            f.SetModseq(0)
+            f.SetUidnext(0)
+        }
+        const initial = f.Uidnext() == 0
+        const maxUid = self.base.Store().MaxUid(f.IdValue())
+        const headerItems = "UID FLAGS INTERNALDATE RFC822.SIZE BODY.PEEK[HEADER.FIELDS (" + ImapBackendHeaderFields() + ")]"
+        if info.Exists() > 0 && (info.Uidnext() == 0 || info.Uidnext() > maxUid + 1) {
+            var range = format.I64(maxUid + 1) + ":*"
+            if maxUid == 0 && info.Exists() > 2000 {
+                const got = c.Search("ALL") else fault { return .Err(fault) }
+                const all = got.Clone()
+                if all.Size() > 2000 {
+                    range = format.I64(all.At(all.Size() - 2000)) + ":*"
+                }
+            }
+            const got = c.Fetch(range, headerItems, "") else fault { return .Err(fault) }
+            const items = got.Clone()
+            self.base.Store().Begin()
+            for it in items.Items() {
+                if it.Uid() <= maxUid || it.Header().IsNull() continue
+                if self.base.Store().IdForUid(f.IdValue(), it.Uid()) != 0 continue
+                const flags = StoreFlagsFrom(it.Flags())
+                const id = self.base.Store().InsertMessage(f, it.Uid(), flags, it.Size(), it.Header(), self.ParseInternal(it.Internaldate()), "", "", StoreKeywordsFrom(it.Flags()))
+                if notify && !initial && (flags & 1) == 0 {
+                    const m = self.base.Store().Message(id)
+                    if !m.IsNull() {
+                        fresh.Add(m.Clone())
+                    }
+                }
+            }
+            self.base.Store().Commit()
+        }
+        if maxUid > 0 {
+            const local = self.base.Store().UidFlags(f.IdValue())
+            const condstore = c.HasCap("CONDSTORE") && f.Modseq() > 0 && info.Highestmodseq() > 0
+            if !condstore || info.Highestmodseq() != f.Modseq() {
+                const modifier = "(CHANGEDSINCE " + format.I64(f.Modseq()) + ")" if condstore else ""
+                const got = c.Fetch("1:" + format.I64(maxUid), "UID FLAGS", modifier) else fault { return .Err(fault) }
+                const changes = got.Clone()
+                self.base.Store().Begin()
+                for it in changes.Items() {
+                    if !it.HasFlags() || !local.Has(it.Uid()) continue
+                    const fl = StoreFlagsFrom(it.Flags())
+                    const id = self.base.Store().IdForUid(f.IdValue(), it.Uid())
+                    if id == 0 continue
+                    const m = self.base.Store().Message(id)
+                    const kw = StoreKeywordsFrom(it.Flags())
+                    if !m.IsNull() && (m.Flags() != fl || m.Keywords() != kw) {
+                        self.base.Store().SetState(id, fl, kw)
+                    }
+                }
+                self.base.Store().Commit()
+            }
+            self.base.Store().CountFolder(f)
+            if info.Exists() != i64.From(f.Total()) {
+                const got = c.Search("ALL") else fault { return .Err(fault) }
+                const server = got.Clone()
+                const present = cells.LongSet()
+                for u in server.Items() {
+                    discard present.Add(u)
+                }
+                self.base.Store().Begin()
+                for u2 in self.base.Store().UidFlags(f.IdValue()).Keys().Items() {
+                    if !present.Has(u2) {
+                        self.base.Store().DeleteUid(f.IdValue(), u2)
+                    }
+                }
+                self.base.Store().Commit()
+            }
+        }
+        f.SetUidvalidity(info.Uidvalidity())
+        f.SetUidnext(info.Uidnext() if info.Uidnext() > 0 else self.base.Store().MaxUid(f.IdValue()) + 1)
+        f.SetModseq(info.Highestmodseq())
+        self.base.Store().SetFolderState(f)
+        .Ok(true)
+    }
+
+    fn Prefetch(self, f Folder, limit i32) Result<bool, values.Fault> {
+        const c = self.Conn()
+        const uids = self.base.Store().MissingBodies(f.IdValue(), self.base.MaxBodySize(), limit)
+        if uids.Size() == 0 return .Ok(true)
+        if c.Selected() != f.Path() {
+            const got = c.Select(f.Path(), false) else fault { return .Err(fault) }
+        }
+        for i in range(0, uids.Size(), 10) {
+            const chunk = cells.Texts()
+            var k = i
+            while k < numeric.MinInt(i + 10, uids.Size()) {
+                chunk.Add(format.I64(uids.At(k)))
+                k += 1
+            }
+            const got = c.Fetch(cells.Join(",", chunk.Copy()), "UID BODY.PEEK[]", "") else fault { return .Err(fault) }
+            const items = got.Clone()
+            self.base.Store().Begin()
+            for it in items.Items() {
+                if it.Body().IsNull() continue
+                const id = self.base.Store().IdForUid(f.IdValue(), it.Uid())
+                if id != 0 {
+                    self.base.Store().SetBody(id, it.Body())
+                }
+            }
+            self.base.Store().Commit()
+        }
+        .Ok(true)
+    }
+
+    fn FetchBody(self, f Folder, m MessageInfo) Result<values.Octets, values.Fault> {
+        const c = self.Conn()
+        if c.Selected() != f.Path() {
+            const got = c.Select(f.Path(), false) else fault { return .Err(fault) }
+        }
+        const got = c.Fetch(format.I64(m.Uid()), "UID BODY.PEEK[]", "") else fault { return .Err(fault) }
+        const items = got.Clone()
+        for it in items.Items() {
+            if it.Uid() == m.Uid() && !it.Body().IsNull() return .Ok(it.Body().Copy())
+        }
+        return .Ok(values.NoOctets())
+    }
+
+    fn Select(self, f Folder) Result<bool, values.Fault> {
+        if self.Conn().Selected() != f.Path() {
+            const got = self.Conn().Select(f.Path(), false) else fault { return .Err(fault) }
+        }
+        .Ok(true)
+    }
+
+    fn SetFlags(self, f Folder, ids String, flag i32, on bool) Result<bool, values.Fault> {
+        const done = self.Select(f) else fault { return .Err(fault) }
+        discard done
+        const done2 = self.Conn().StoreFlags(ids, "+FLAGS" if on else "-FLAGS", MailBackendFlagKeyword(flag)) else fault { return .Err(fault) }
+        discard done2
+        .Ok(true)
+    }
+
+    fn SetKeywords(self, f Folder, ids String, add cells.List<String>, remove cells.List<String>) Result<bool, values.Fault> {
+        const done = self.Select(f) else fault { return .Err(fault) }
+        discard done
+        var a = cells.Texts()
+        for k in add.Items() {
+            a.Add(ToKeyword(k))
+        }
+        var r = cells.Texts()
+        for k2 in remove.Items() {
+            r.Add(ToKeyword(k2))
+        }
+        if a.Size() > 0 {
+            const done2 = self.Conn().StoreFlags(ids, "+FLAGS", cells.Join(" ", a)) else fault { return .Err(fault) }
+            discard done2
+        }
+        if r.Size() > 0 {
+            const done2 = self.Conn().StoreFlags(ids, "-FLAGS", cells.Join(" ", r)) else fault { return .Err(fault) }
+            discard done2
+        }
+        .Ok(true)
+    }
+
+    fn Move(self, f Folder, ids String, dest Folder) Result<bool, values.Fault> {
+        const done = self.Select(f) else fault { return .Err(fault) }
+        discard done
+        const done2 = self.Conn().Move(ids, dest.Path()) else fault { return .Err(fault) }
+        discard done2
+        .Ok(true)
+    }
+
+    fn Copy(self, f Folder, ids String, dest Folder) Result<bool, values.Fault> {
+        const done = self.Select(f) else fault { return .Err(fault) }
+        discard done
+        const got = self.Conn().Run("UID COPY " + ids + " " + ImapClientMailboxArg(dest.Path()), streams.NoCancellable(), false) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn Expunge(self, f Folder, ids String) Result<bool, values.Fault> {
+        const done = self.Select(f) else fault { return .Err(fault) }
+        discard done
+        const done2 = self.Conn().StoreFlags(ids, "+FLAGS", "\\Deleted") else fault { return .Err(fault) }
+        discard done2
+        const done3 = self.Conn().Expunge(ids) else fault { return .Err(fault) }
+        discard done3
+        .Ok(true)
+    }
+
+    fn Append(self, f Folder, flags String, raw values.Octets) Result<String, values.Fault> {
+        const got = self.Conn().Append(f.Path(), flags, raw) else fault { return .Err(fault) }
+        const uid = got
+        return .Ok(format.I64(uid) if uid > 0 else "")
+    }
+
+    fn CreateFolder(self, name String, parent Folder) Result<RemoteFolder, values.Fault> {
+        const delim = parent.Delimiter() if !parent.IsNull() && parent.Delimiter() != "" else "/"
+        const path = parent.Path() + delim + name if !parent.IsNull() else strings.Copy(name)
+        const done = self.Conn().Create(path) else fault { return .Err(fault) }
+        discard done
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.Conn().Run("SUBSCRIBE " + ImapClientMailboxArg(path), streams.NoCancellable(), false) else fault {
+                failure = .Some(fault)
+                break
+            }
+            break
+        }
+        const r = NewRemoteFolder()
+        r.SetPath(strings.Copy(path))
+        r.SetName(strings.Copy(name))
+        r.SetDelimiter(strings.Copy(delim))
+        r.SetParent(parent.Path() if !parent.IsNull() else "")
+        return .Ok(r)
+    }
+
+    fn RenameFolder(self, f Folder, name String) Result<bool, values.Fault> {
+        const path = f.Parent() + f.Delimiter() + name if f.Parent() != "" else strings.Copy(name)
+        if self.Conn().Selected() == f.Path() {
+            self.Conn().SetSelected("")
+        }
+        const got = self.Conn().Run("RENAME " + ImapClientMailboxArg(f.Path()) + " " + ImapClientMailboxArg(path), streams.NoCancellable(), false) else fault { return .Err(fault) }
+        var failure Option<values.Fault> = .None
+        while true {
+            const got2 = self.Conn().Run("SUBSCRIBE " + ImapClientMailboxArg(path), streams.NoCancellable(), false) else fault {
+                failure = .Some(fault)
+                break
+            }
+            break
+        }
+        .Ok(true)
+    }
+
+    fn DeleteFolder(self, f Folder) Result<bool, values.Fault> {
+        if self.Conn().Selected() == f.Path() {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = self.Conn().Run("UNSELECT", streams.NoCancellable(), false) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                break
+            }
+            self.Conn().SetSelected("")
+        }
+        const got = self.Conn().Run("DELETE " + ImapClientMailboxArg(f.Path()), streams.NoCancellable(), false) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn Search(self, f Folder, q SearchQuery) Result<cells.List<String>, values.Fault> {
+        const done = self.Select(f) else fault { return .Err(fault) }
+        discard done
+        const list = cells.Texts()
+        const got = self.Conn().Search(q.ToImap()) else fault { return .Err(fault) }
+        for u in got.Items() {
+            list.Add(format.I64(u))
+        }
+        return .Ok(list)
+    }
+
+    fn WaitChanges(self, stop streams.Cancellable) Result<bool, values.Fault> {
+        if self.IdleConn().IsNull() || !self.IdleConn().Connected() {
+            const got = self.OpenClient() else fault { return .Err(fault) }
+            self.SetIdleConn(got.Clone())
+            self.IdleConn().SetIdleTimeout(0)
+            const got2 = self.IdleConn().Select("INBOX", true) else fault { return .Err(fault) }
+        }
+        const got = self.IdleConn().Idle(stop) else fault { return .Err(fault) }
+        return .Ok(got)
+    }
+
+    fn DropIdle(self) void {
+        if !self.IdleConn().IsNull() {
+            self.IdleConn().Close()
+        }
+        self.SetIdleConn(NoImapClient())
+    }
+
+    fn Quota(self) Result<Quota, values.Fault> {
+        if !self.Conn().HasCap("QUOTA") return .Ok(NoQuota())
+        const q = NewQuota()
+        var found = false
+        const got = self.Conn().Run("GETQUOTAROOT INBOX", streams.NoCancellable(), false) else fault { return .Err(fault) }
+        for r in got.Items() {
+            if r.Tag() != "*" || r.Word(0) != "QUOTA" || r.Values().Size() < 3 || !r.Values().At(2).IsList() continue
+            const items = r.Values().At(2).Items()
+            var i = 0
+            while i + 2 < items.Size() {
+                if values.Up(items.At(i).Text()) == "STORAGE" {
+                    q.SetUsed(items.At(i + 1).Number() * 1024)
+                    q.SetLimit(items.At(i + 2).Number() * 1024)
+                    found = true
+                }
+                i += 3
+            }
+        }
+        return .Ok(q.Clone() if found else NoQuota())
+    }
+
+    fn Sieve(self) Result<SieveClient, values.Fault> {
+        const s = NewSieveClient()
+        const host = self.base.Account().SieveHost() if self.base.Account().SieveHost() != "" else self.base.Account().ImapHost()
+        const done = s.Open(host, values.UshortOfI32(self.base.Account().SievePort()) if self.base.Account().SievePort() > 0 else 4190, self.base.Account().TrustedImap()) else fault { return .Err(fault) }
+        discard done
+        const user = self.base.Account().ImapUser() if self.base.Account().ImapUser() != "" else self.base.Account().Email()
+        const got = self.Owner().CurrentLogin(false) else fault { return .Err(fault) }
+        const login = got.Clone()
+        if login.IsToken() {
+            const done2 = s.LoginXoauth2(login.Xoauth2()) else fault { return .Err(fault) }
+            discard done2
+        } else {
+            const done2 = s.Login(user, login.Secret()) else fault { return .Err(fault) }
+            discard done2
+        }
+        return .Ok(s)
+    }
+
+    fn GetRulesScript(self) Result<String, values.Fault> {
+        const got = self.Sieve() else fault { return .Err(fault) }
+        const s = got.Clone()
+        var left Option<values.Fault> = .None
+        while true {
+            const got2 = s.GetScript("lettere") else fault {
+                left = .Some(fault)
+                break
+            }
+            const result = strings.Copy(got2)
+            s.Close()
+            return .Ok(result)
+        }
+        s.Close()
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        panic("not reached")
+    }
+
+    fn PutRulesScript(self, script String) Result<bool, values.Fault> {
+        const got = self.Sieve() else fault { return .Err(fault) }
+        const s = got.Clone()
+        var left Option<values.Fault> = .None
+        while true {
+            const done = s.PutScript("lettere", script) else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done
+            const done2 = s.Activate("lettere") else fault {
+                left = .Some(fault)
+                break
+            }
+            discard done2
+            break
+        }
+        s.Close()
+        match left {
+            Some(raised): {
+                return .Err(raised)
+            }
+            None: {}
+        }
+        .Ok(true)
+    }
+
+    fn UploadRules(self, rules RuleStore) Result<bool, values.Fault> {
+        const paths = cells.TextTable()
+        for f in self.base.Store().Folders(self.base.Account().IdValue()).Items() {
+            paths.Set(f.Path(), f.Path())
+            if f.Role() != "" {
+                paths.Set("role:" + f.Role(), f.Path())
+            }
+        }
+        var script = ""
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.GetRulesScript() else fault {
+                failure = .Some(fault)
+                break
+            }
+            script = strings.Copy(got)
+            break
+        }
+        const done = self.PutRulesScript(WithRules(script, rules.ToSieve(self.base.Account().IdValue(), paths))) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn GetAutoReply(self) Result<AutoReply, values.Fault> {
+        const got = self.GetRulesScript() else fault { return .Err(fault) }
+        const script = strings.Copy(got)
+        return .Ok(ParseVacation(script))
+    }
+
+    fn SetAutoReply(self, r AutoReply) Result<bool, values.Fault> {
+        var script = ""
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = self.GetRulesScript() else fault {
+                failure = .Some(fault)
+                break
+            }
+            script = strings.Copy(got)
+            break
+        }
+        const done = self.PutRulesScript(WithVacation(script, r, self.base.Account().Email())) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+}
+
+fn NoImapBackend() ImapBackend { ImapBackend { base = NoMailBackend() cell = cells.NullCell<imapBackendData>() } }
+
+fn imapBackendFields() imapBackendData {
+
+    imapBackendData {
+        conn = NoImapClient()
+        idleConn = NoImapClient()
+        owner = NoAccountSync().Weak()
+        namespaces = cells.TextTable()
+        connecting = false
+        connectWaiters = cells.Handles<ConnectWaiter>()
+    }
+}
+
+fn freshImapBackend() ImapBackend {
+    const cell0 = cells.NewCell(imapBackendFields())
+    ImapBackend { base = MailBackend { cell = cells.NewCell(mailBackendFields()) sort = .ImapBackend(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewImapBackend(owner AccountSync) ImapBackend {
+    const made = freshImapBackend()
+    made.SetOwner(owner.Clone())
+    made.base.SetAccount(owner.Account())
+    made.base.SetStore(owner.Store())
+    made
+}
+
+fn ImapBackendHeaderFields() String { "FROM TO CC SUBJECT DATE MESSAGE-ID IN-REPLY-TO REFERENCES CONTENT-TYPE LIST-UNSUBSCRIBE LIST-UNSUBSCRIBE-POST LIST-ID PRECEDENCE AUTO-SUBMITTED IMPORTANCE X-PRIORITY X-MSMAIL-PRIORITY DISPOSITION-NOTIFICATION-TO REPLY-TO" }
+
+struct connectWaiterData {
+    resume SourceFunc
+}
+
+struct ConnectWaiter implements cells.Handle<ConnectWaiter> {
+    cell cells.Cell<connectWaiterData>
+
+    fn Clone(self) ConnectWaiter { ConnectWaiter { cell = self.cell.Clone() } }
+
+    fn Same(self, other ConnectWaiter) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Resume(self) SourceFunc { cells.Read(self.cell, fn(data connectWaiterData) SourceFunc { data.resume.Clone() }) }
+
+    fn SetResume(self, value SourceFunc) void { self.cell.Edit(fn(&data connectWaiterData) void capture(value) { data.resume = value.Clone() }) }
+}
+
+fn NoConnectWaiter() ConnectWaiter { ConnectWaiter { cell = cells.NullCell<connectWaiterData>() } }
+
+fn connectWaiterFields() connectWaiterData {
+
+    connectWaiterData {
+        resume = NoSourceFunc()
+    }
+}
+
+fn freshConnectWaiter() ConnectWaiter {
+
+    ConnectWaiter { cell = cells.NewCell(connectWaiterFields()) }
+}
+
+fn NewConnectWaiter(resume SourceFunc) ConnectWaiter {
+    const made = freshConnectWaiter()
+    made.SetResume(resume.Clone())
+    made
+}

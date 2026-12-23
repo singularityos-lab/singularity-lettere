@@ -1,0 +1,323 @@
+package lettere
+
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.values
+import std.text as strings
+
+struct namedItemData {
+    name String
+    subject String
+    html String
+    color String
+}
+
+struct NamedItem implements cells.Handle<NamedItem> {
+    cell cells.Cell<namedItemData>
+
+    fn Clone(self) NamedItem { NamedItem { cell = self.cell.Clone() } }
+
+    fn Same(self, other NamedItem) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data namedItemData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data namedItemData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Subject(self) String { cells.Read(self.cell, fn(data namedItemData) String { strings.Copy(data.subject) }) }
+
+    fn SetSubject(self, value String) void { self.cell.Edit(fn(&data namedItemData) void capture(value) { data.subject = strings.Copy(value) }) }
+
+    fn Html(self) String { cells.Read(self.cell, fn(data namedItemData) String { strings.Copy(data.html) }) }
+
+    fn SetHtml(self, value String) void { self.cell.Edit(fn(&data namedItemData) void capture(value) { data.html = strings.Copy(value) }) }
+
+    fn Color(self) String { cells.Read(self.cell, fn(data namedItemData) String { strings.Copy(data.color) }) }
+
+    fn SetColor(self, value String) void { self.cell.Edit(fn(&data namedItemData) void capture(value) { data.color = strings.Copy(value) }) }
+}
+
+fn NoNamedItem() NamedItem { NamedItem { cell = cells.NullCell<namedItemData>() } }
+
+fn namedItemFields() namedItemData {
+
+    namedItemData {
+        name = ""
+        subject = ""
+        html = ""
+        color = ""
+    }
+}
+
+fn freshNamedItem() NamedItem {
+
+    NamedItem { cell = cells.NewCell(namedItemFields()) }
+}
+
+fn NewNamedItem(name String) NamedItem {
+    const made = freshNamedItem()
+    made.SetName(strings.Copy(name))
+    made
+}
+
+struct itemStoreData {
+    items cells.List<NamedItem>
+    path String
+    changedEvent cells.Signal<bool>
+}
+
+enum itemStoreSort {
+    Plain
+    CategoryStore(cells.Cell<categoryStoreData>)
+}
+
+methods itemStoreSort {
+    fn Clone(self) itemStoreSort {
+        match self {
+            Plain: .Plain
+            CategoryStore(held): .CategoryStore(held.Clone())
+        }
+    }
+
+    fn asCategoryStore(self, node ItemStore) CategoryStore {
+        match self {
+            CategoryStore(held): CategoryStore { base = node.Clone() cell = held.Clone() }
+            _: NoCategoryStore()
+        }
+    }
+
+    fn isCategoryStore(self) bool {
+        match self {
+            CategoryStore(_held): true
+            _: false
+        }
+    }
+}
+
+struct ItemStore implements cells.Handle<ItemStore> {
+    cell cells.Cell<itemStoreData>
+    sort itemStoreSort
+
+    fn Clone(self) ItemStore { ItemStore { cell = self.cell.Clone() sort = self.sort.Clone() } }
+
+    fn Same(self, other ItemStore) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Items(self) cells.List<NamedItem> { cells.Read(self.cell, fn(data itemStoreData) cells.List<NamedItem> { data.items.Clone() }) }
+
+    fn SetItems(self, value cells.List<NamedItem>) void { self.cell.Edit(fn(&data itemStoreData) void capture(value) { data.items = value.Clone() }) }
+
+    fn Path(self) String { cells.Read(self.cell, fn(data itemStoreData) String { strings.Copy(data.path) }) }
+
+    fn SetPath(self, value String) void { self.cell.Edit(fn(&data itemStoreData) void capture(value) { data.path = strings.Copy(value) }) }
+
+    fn OnChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data itemStoreData) cells.Signal<bool> { data.changedEvent.Clone() }).Connect(fn(_value bool) void capture($handler) { handler() }) }
+
+    fn EmitChanged(self) void { cells.Read(self.cell, fn(data itemStoreData) cells.Signal<bool> { data.changedEvent.Clone() }).Emit(true) }
+
+    fn ForgetChanged(self, id u64) void { cells.Read(self.cell, fn(data itemStoreData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id) }
+
+    fn DisconnectHandler(self, id u64) void {
+        cells.Read(self.cell, fn(data itemStoreData) cells.Signal<bool> { data.changedEvent.Clone() }).Disconnect(id)
+    }
+
+    fn Load(self) void {
+        self.Items().Clear()
+        if !values.FileExists(self.Path()) return
+        var failure Option<values.Fault> = .None
+        while true {
+            const p = jsondoc.NewParser()
+            const got = p.LoadFromFile(self.Path()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            for n in p.GetRoot().GetArray().GetElements().Items() {
+                const o = n.GetObject()
+                const it = NewNamedItem(JsStr(o, "name", ""))
+                it.SetSubject(JsStr(o, "subject", ""))
+                it.SetHtml(JsStr(o, "html", ""))
+                it.SetColor(JsStr(o, "color", ""))
+                if it.Name() != "" {
+                    self.Items().Add(it.Clone())
+                }
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("lettere: " + self.Path() + ": " + e.Message)
+            }
+            None: {}
+        }
+    }
+
+    fn Save(self) void {
+        const b = jsondoc.NewBuilder()
+        b.BeginArray()
+        for it in self.Items().Items() {
+            b.BeginObject()
+            b.SetMemberName("name")
+            b.AddStringValue(it.Name())
+            if it.Subject() != "" {
+                b.SetMemberName("subject")
+                b.AddStringValue(it.Subject())
+            }
+            if it.Html() != "" {
+                b.SetMemberName("html")
+                b.AddStringValue(it.Html())
+            }
+            if it.Color() != "" {
+                b.SetMemberName("color")
+                b.AddStringValue(it.Color())
+            }
+            b.EndObject()
+        }
+        b.EndArray()
+        const g = jsondoc.NewGenerator()
+        g.SetPretty(true)
+        g.SetRoot(b.GetRoot())
+        var failure Option<values.Fault> = .None
+        while true {
+            discard values.MakeDirectories(values.DirectoryName(self.Path()))
+            const done = values.WriteFile(self.Path(), values.OctetsOfText(g.ToData())) else fault {
+                failure = .Some(fault)
+                break
+            }
+            discard done
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("lettere: " + self.Path() + ": " + e.Message)
+            }
+            None: {}
+        }
+        self.EmitChanged()
+    }
+
+    fn Find(self, name String) NamedItem {
+        for it in self.Items().Items() {
+            if values.Down(it.Name()) == values.Down(name) return it
+        }
+        return NoNamedItem()
+    }
+
+    fn Put(self, name String) NamedItem {
+        var it = self.Find(name)
+        if it.IsNull() {
+            it = NewNamedItem(name)
+            self.Items().Add(it.Clone())
+        }
+        return it
+    }
+
+    fn Remove(self, name String) void {
+        const it = self.Find(name)
+        if !it.IsNull() {
+            discard self.Items().Remove(it)
+        }
+        self.Save()
+    }
+
+    fn AsCategoryStore(self) CategoryStore { self.sort.asCategoryStore(self) }
+
+    fn IsCategoryStore(self) bool { self.sort.isCategoryStore() }
+}
+
+fn NoItemStore() ItemStore { ItemStore { cell = cells.NullCell<itemStoreData>() sort = .Plain } }
+
+fn itemStoreFields() itemStoreData {
+
+    itemStoreData {
+        items = cells.Handles<NamedItem>()
+        path = ""
+        changedEvent = cells.NewSignal<bool>()
+    }
+}
+
+fn freshItemStore() ItemStore {
+
+    ItemStore { cell = cells.NewCell(itemStoreFields()) sort = .Plain }
+}
+
+fn NewItemStore(dir String, file String) ItemStore {
+    const made = freshItemStore()
+    made.SetPath(values.JoinPath([strings.Copy(dir), strings.Copy(file)]))
+    made.Load()
+    made
+}
+
+struct categoryStoreData {
+    made bool
+}
+
+struct CategoryStore implements cells.Handle<CategoryStore> {
+    base ItemStore
+    cell cells.Cell<categoryStoreData>
+
+    fn Clone(self) CategoryStore { CategoryStore { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other CategoryStore) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn ColorOf(self, name String) String {
+        const it = self.base.Find(name)
+        if !it.IsNull() && it.Color() != "" return it.Color()
+        const h = values.Hash(values.Down(name))
+        return CategoryStorePalette().At(values.IntOfU32(h % values.UintOfI32(CategoryStorePalette().Size())))
+    }
+
+    fn Ensure(self, name String) void {
+        if !self.base.Find(name).IsNull() return
+        const it = NewNamedItem(name)
+        it.SetColor(self.ColorOf(name))
+        self.base.Items().Add(it.Clone())
+        self.base.Save()
+    }
+}
+
+fn NoCategoryStore() CategoryStore { CategoryStore { base = NoItemStore() cell = cells.NullCell<categoryStoreData>() } }
+
+fn categoryStoreFields() categoryStoreData {
+
+    categoryStoreData {
+        made = true
+    }
+}
+
+fn freshCategoryStore() CategoryStore {
+    const cell0 = cells.NewCell(categoryStoreFields())
+    CategoryStore { base = ItemStore { cell = cells.NewCell(itemStoreFields()) sort = .CategoryStore(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewCategoryStore(dir String) CategoryStore {
+    const made = freshCategoryStore()
+    const dir2 = strings.Copy(dir)
+    const file = "categories.json"
+    made.base.SetPath(values.JoinPath([strings.Copy(dir2), strings.Copy(file)]))
+    made.base.Load()
+    if made.base.Items().Size() == 0 {
+        const names = cells.TextsOf([i18n.TrIn("singularity-lettere", "Red Category"), i18n.TrIn("singularity-lettere", "Orange Category"), i18n.TrIn("singularity-lettere", "Yellow Category"), i18n.TrIn("singularity-lettere", "Green Category"), i18n.TrIn("singularity-lettere", "Blue Category"), i18n.TrIn("singularity-lettere", "Purple Category")])
+        for i in range(0, names.Size(), 1) {
+            const it = NewNamedItem(names.At(i))
+            it.SetColor(CategoryStorePalette().At(i))
+            made.base.Items().Add(it.Clone())
+        }
+    }
+    made
+}
+
+@threadlocal
+var categoryStorePaletteKept cells.List<String> = cells.TextsOf(["#e01b24", "#ff7800", "#f6d32d", "#33d17a", "#3584e4", "#9141ac", "#865e3c", "#77767b"])
+
+fn CategoryStorePalette() cells.List<String> { categoryStorePaletteKept.With(fn(value cells.List<String>) cells.List<String> { value.Clone() }) }

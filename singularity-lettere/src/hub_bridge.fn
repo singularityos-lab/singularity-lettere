@@ -1,0 +1,421 @@
+package main
+
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.i18n
+import lettere
+import sinty.numeric
+import sinty.platform
+import sinty.services
+import sinty.values
+import sit
+import std.format
+import std.text as strings
+
+struct bodyData {
+    text String
+    markup String
+    files cells.List<String>
+}
+
+struct Body implements cells.Handle<Body> {
+    cell cells.Cell<bodyData>
+
+    fn Clone(self) Body { Body { cell = self.cell.Clone() } }
+
+    fn Same(self, other Body) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Text(self) String { cells.Read(self.cell, fn(data bodyData) String { strings.Copy(data.text) }) }
+
+    fn SetText(self, value String) void { self.cell.Edit(fn(&data bodyData) void capture(value) { data.text = strings.Copy(value) }) }
+
+    fn Markup(self) String { cells.Read(self.cell, fn(data bodyData) String { strings.Copy(data.markup) }) }
+
+    fn SetMarkup(self, value String) void { self.cell.Edit(fn(&data bodyData) void capture(value) { data.markup = strings.Copy(value) }) }
+
+    fn Files(self) cells.List<String> { cells.Read(self.cell, fn(data bodyData) cells.List<String> { data.files.Clone() }) }
+
+    fn SetFiles(self, value cells.List<String>) void { self.cell.Edit(fn(&data bodyData) void capture(value) { data.files = value.Clone() }) }
+}
+
+fn NoBody() Body { Body { cell = cells.NullCell<bodyData>() } }
+
+fn bodyFields() bodyData {
+
+    bodyData {
+        text = ""
+        markup = ""
+        files = cells.Texts()
+    }
+}
+
+fn freshBody() Body {
+
+    Body { cell = cells.NewCell(bodyFields()) }
+}
+
+fn NewBody() Body {
+    const made = freshBody()
+    made
+}
+
+struct hubBridgeData {
+    app weakLettereApp
+    bus Option<sinty.Bus>
+    published cells.Map<String, cells.Set<String>>
+    bodies cells.Map<String, Body>
+    deleted cells.Map<String, String>
+    dirty cells.Set<String>
+    flushSource u32
+}
+
+struct HubBridge implements cells.Handle<HubBridge> {
+    cell cells.Cell<hubBridgeData>
+
+    fn Clone(self) HubBridge { HubBridge { cell = self.cell.Clone() } }
+
+    fn Same(self, other HubBridge) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn App(self) LettereApp { cells.Read(self.cell, fn(data hubBridgeData) LettereApp { data.app.Get() }) }
+
+    fn SetApp(self, value LettereApp) void { self.cell.Edit(fn(&data hubBridgeData) void capture(value) { data.app = value.Weak() }) }
+
+    fn Bus(self) Option<sinty.Bus> { cells.Read(self.cell, fn(data hubBridgeData) Option<sinty.Bus> { data.bus }) }
+
+    fn SetBus(self, value Option<sinty.Bus>) void { self.cell.Edit(fn(&data hubBridgeData) void capture(value) { data.bus = value }) }
+
+    fn Published(self) cells.Map<String, cells.Set<String>> { cells.Read(self.cell, fn(data hubBridgeData) cells.Map<String, cells.Set<String>> { data.published.Clone() }) }
+
+    fn SetPublished(self, value cells.Map<String, cells.Set<String>>) void { self.cell.Edit(fn(&data hubBridgeData) void capture(value) { data.published = value.Clone() }) }
+
+    fn Bodies(self) cells.Map<String, Body> { cells.Read(self.cell, fn(data hubBridgeData) cells.Map<String, Body> { data.bodies.Clone() }) }
+
+    fn SetBodies(self, value cells.Map<String, Body>) void { self.cell.Edit(fn(&data hubBridgeData) void capture(value) { data.bodies = value.Clone() }) }
+
+    fn Deleted(self) cells.Map<String, String> { cells.Read(self.cell, fn(data hubBridgeData) cells.Map<String, String> { data.deleted.Clone() }) }
+
+    fn SetDeleted(self, value cells.Map<String, String>) void { self.cell.Edit(fn(&data hubBridgeData) void capture(value) { data.deleted = value.Clone() }) }
+
+    fn Dirty(self) cells.Set<String> { cells.Read(self.cell, fn(data hubBridgeData) cells.Set<String> { data.dirty.Clone() }) }
+
+    fn SetDirty(self, value cells.Set<String>) void { self.cell.Edit(fn(&data hubBridgeData) void capture(value) { data.dirty = value.Clone() }) }
+
+    fn FlushSource(self) u32 { cells.Read(self.cell, fn(data hubBridgeData) u32 { data.flushSource }) }
+
+    fn SetFlushSource(self, value u32) void { self.cell.Edit(fn(&data hubBridgeData) void capture(value) { data.flushSource = value }) }
+
+    fn ScheduleAll(self) void {
+        for a in self.App().Accounts().Accounts().Items() {
+            discard self.Dirty().Add(a.IdValue())
+        }
+        const gone = cells.Texts()
+        for id in self.Published().Keys().Items() {
+            if self.App().Accounts().Find(id).IsNull() {
+                gone.Add(strings.Copy(id))
+            }
+        }
+        for id2 in gone.Items() {
+            for item in values.ValueOr<cells.Set<String>>(self.Published().Get(id2), cells.NullSet<String>()).Keys().Items() {
+                self.WithdrawItem(HubBridgeHubAccount(id2), item)
+            }
+            discard self.Published().Unset(id2)
+        }
+        self.QueueFlush()
+    }
+
+    fn Schedule(self, account String) void {
+        discard self.Dirty().Add(strings.Copy(account))
+        self.QueueFlush()
+    }
+
+    fn WithdrawItem(self, account String, id String) void {
+        const bus = self.Bus() else { return }
+        services.WithdrawHubItem(bus, account, id)
+    }
+
+    fn QueueFlush(self) void {
+        if self.FlushSource() != 0 return
+        const owner = self.Clone()
+        self.SetFlushSource(sit.AddTimeout(0, 300, fn() bool capture($owner) {
+            owner.SetFlushSource(0)
+            const accounts = owner.Dirty().Keys()
+            owner.Dirty().Clear()
+            for id in accounts.Items() {
+                const a = owner.App().Accounts().Find(id)
+                if !a.IsNull() {
+                    owner.PublishAccount(a)
+                }
+            }
+            return false
+        }))
+    }
+
+    fn PublishAccount(self, a lettere.Account) void {
+        const address = HubBridgeHubAccount(a.IdValue())
+        match self.Bus() {
+            Some(bus): {
+                services.RegisterHubAccount(bus, services.HubAccount {
+                    Id = strings.Copy(address) Name = a.DisplayName() Detail = a.Email()
+                    IconName = "mail-unread-symbolic" Kind = services.HubAccountKind.Email AppId = "dev.sinty.lettere"
+                })
+            }
+            None: {}
+        }
+        const inbox = self.App().Store().FolderByRole(a.IdValue(), "inbox")
+        if inbox.IsNull() return
+        const folders = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+        folders.Add(inbox.IdValue())
+        const keep = cells.TextSet()
+        for m in self.App().Store().List(folders, false, cells.NullList<i64>(), HubBridgeLimit(), lettere.NoListOptions()).Items() {
+            const id = format.I64(m.IdValue())
+            discard keep.Add(strings.Copy(id))
+            var item = services.NewHubItem(address, id, services.HubItemKind.Email)
+            item.Sender = m.SenderDisplay()
+            item.Subject = m.Subject() if m.Subject() != "" else i18n.TrIn("singularity-lettere", "(No Subject)")
+            item.Preview = m.Preview()
+            item.Timestamp = m.Date()
+            item.Unread = m.Unread()
+            item.Flagged = m.Flagged()
+            item.Attachment = m.HasAttachment()
+            item.Priority = m.Importance() > 1
+            item.AppId = "dev.sinty.lettere"
+            const body = self.BodyOf(m)
+            item.Body = body.Text()
+            item.Markup = body.Markup()
+            item.Files = values.PlainTexts(body.Files())
+            match self.Bus() {
+                Some(bus): { services.PublishHubItem(bus, item) }
+                None: {}
+            }
+        }
+        const before = values.ValueOr<cells.Set<String>>(self.Published().Get(a.IdValue()), cells.NullSet<String>()) if self.Published().Has(a.IdValue()) else cells.TextSet()
+        for id in before.Keys().Items() {
+            if !keep.Has(id) {
+                self.WithdrawItem(HubBridgeHubAccount(a.IdValue()), id)
+            }
+        }
+        self.Published().Set(a.IdValue(), keep.Clone())
+    }
+
+    fn BodyOf(self, m lettere.MessageInfo) Body {
+        const key = format.I64(m.IdValue())
+        if self.Bodies().Has(key) return values.ValueOr<Body>(self.Bodies().Get(key), NoBody())
+        const body = NewBody()
+        const raw = self.App().Store().Body(m.IdValue())
+        if raw.IsNull() {
+            body.SetText(m.Preview())
+            return body
+        }
+        const mime = lettere.NewMimeMessage(raw)
+        body.SetText(cells.Strip(mime.BodyText()))
+        body.SetMarkup(lettere.ToMarkup(mime.TextHtml()) if mime.TextHtml() != "" else lettere.TextMarkup(cells.Strip(mime.TextPlain())))
+        var files = cells.Texts()
+        for a in mime.Attachments().Items() {
+            if !a.Inline() {
+                files.Add(a.Filename() if a.Filename() != "" else i18n.TrIn("singularity-lettere", "Attachment"))
+            }
+        }
+        body.SetFiles(files.Copy())
+        self.Bodies().Set(strings.Copy(key), body.Clone())
+        return body
+    }
+
+    fn OpenAttachment(self, id i64, index i32) void {
+        const raw = self.App().Store().Body(id)
+        if raw.IsNull() return
+        const parts = cells.Handles<lettere.Attachment>()
+        for a in lettere.NewMimeMessage(raw).Attachments().Items() {
+            if !a.Inline() {
+                parts.Add(a.Clone())
+            }
+        }
+        if index < 0 || index >= parts.Size() return
+        const part = parts.At(index)
+        const dir = values.JoinPath([values.UserCacheDirectory(), "singularity-lettere", "attachments", "hub-" + format.I64(id)])
+        discard values.MakeDirectories(dir)
+        var name = values.Replaced(part.Filename(), "/", "_")
+        if name == "" || name == "." || name == ".." {
+            name = "attachment"
+        }
+        const f = platform.FileForPath(values.JoinPath([strings.Copy(dir), strings.Copy(name)]))
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = f.ReplaceContents(part.Data()) else fault {
+                failure = .Some(fault)
+                break
+            }
+            break
+        }
+        match failure {
+            Some(e): {
+                values.Warn("lettere: hub: " + e.Message)
+                return
+            }
+            None: {}
+        }
+        const f2 = f.Clone()
+        fibers.Start(fn() void capture($f2) {
+            const outcome = sit.NewFileLauncher(.Some(f2.Clone())).Launch(.None, .None)
+            var failure2 Option<values.Fault> = .None
+            while true {
+                discard outcome
+                break
+            }
+            match failure2 {
+                Some(e): {
+                    values.Warn("lettere: hub: " + e.Message)
+                }
+                None: {}
+            }
+        })
+    }
+
+    fn OnAction(self, account String, id String, actionValue String) void {
+        if !strings.StartsWith(account, HubBridgePrefix()) return
+        const accountId = cells.Substring(account, cells.Length(HubBridgePrefix()), -1)
+        if actionValue == "restore" {
+            self.Restore(accountId, id)
+            return
+        }
+        const m = self.App().Store().Message(numeric.ParseInt64(id))
+        if m.IsNull() return
+        if strings.StartsWith(actionValue, "attachment:") {
+            self.OpenAttachment(m.IdValue(), numeric.ParseInt(cells.Substring(actionValue, cells.Length("attachment:"), -1)))
+            return
+        }
+        const s = values.ValueOr<lettere.AccountSync>(self.App().Syncs().Get(m.Account()), lettere.NoAccountSync())
+        const list = cells.Handles<lettere.MessageInfo>()
+        list.Add(m.Clone())
+        if actionValue == "mark-read" || actionValue == "mark-unread" {
+            if !s.IsNull() {
+                const s2 = s.Clone()
+                const list2 = list.Clone()
+                const actionValue2 = strings.Copy(actionValue)
+                fibers.Start(fn() void capture($s2, $list2, $actionValue2) {
+                    s2.SetFlag(list2, 1, actionValue2 == "mark-read")
+                })
+            }
+        }
+        if actionValue == "flag" || actionValue == "unflag" {
+            if !s.IsNull() {
+                const s2 = s.Clone()
+                const list2 = list.Clone()
+                const actionValue2 = strings.Copy(actionValue)
+                fibers.Start(fn() void capture($s2, $list2, $actionValue2) {
+                    s2.SetFlag(list2, 2, actionValue2 == "flag")
+                })
+            }
+        }
+        if actionValue == "delete" {
+            while true {
+                if s.IsNull() break
+                self.Deleted().Set(strings.Copy(id), m.MessageId())
+                const s3 = s.Clone()
+                const list3 = list.Clone()
+                fibers.Start(fn() void capture($s3, $list3) {
+                    const outcome = s3.EnsureFolder("trash", "Trash")
+                    const trash = outcome.Clone()
+                    if !trash.IsNull() {
+                        const s2 = s3.Clone()
+                        const list2 = list3.Clone()
+                        const trash2 = trash.Clone()
+                        fibers.Start(fn() void capture($s2, $list2, $trash2) {
+                            s2.Move(list2, trash2)
+                        })
+                    }
+                })
+                break
+            }
+        }
+        if actionValue == "open" {
+            self.App().base().Native.ActivateAction("show-message", .Some(appcore.VariantInt64(m.IdValue())))
+        }
+        if actionValue == "reply" || actionValue == "reply-all" || actionValue == "forward" {
+            self.App().Respond(m.IdValue(), actionValue)
+        }
+    }
+
+    fn Restore(self, accountId String, id String) void {
+        if !self.Deleted().Has(id) return
+        const mid = self.Deleted().Get(id)
+        discard self.Deleted().Unset(id)
+        const m = self.App().Store().MessageByMid(accountId, cells.OrEmpty(mid))
+        const s = values.ValueOr<lettere.AccountSync>(self.App().Syncs().Get(accountId), lettere.NoAccountSync())
+        const inbox = self.App().Store().FolderByRole(accountId, "inbox")
+        if m.IsNull() || s.IsNull() || inbox.IsNull() || m.Folder() == inbox.IdValue() return
+        const list = cells.Handles<lettere.MessageInfo>()
+        list.Add(m.Clone())
+        const s2 = s.Clone()
+        const list2 = list.Clone()
+        const inbox2 = inbox.Clone()
+        fibers.Start(fn() void capture($s2, $list2, $inbox2) {
+            s2.Move(list2, inbox2)
+        })
+    }
+}
+
+fn NoHubBridge() HubBridge { HubBridge { cell = cells.NullCell<hubBridgeData>() } }
+
+fn hubBridgeFields() hubBridgeData {
+
+    hubBridgeData {
+        app = NoLettereApp().Weak()
+        bus = .None
+        published = cells.TextMap<cells.Set<String>>(fn(value cells.Set<String>) cells.Set<String> { value.Clone() })
+        bodies = cells.TextMap<Body>(fn(value Body) Body { value.Clone() })
+        deleted = cells.TextTable()
+        dirty = cells.TextSet()
+        flushSource = 0
+    }
+}
+
+fn freshHubBridge() HubBridge {
+
+    HubBridge { cell = cells.NewCell(hubBridgeFields()) }
+}
+
+fn NewHubBridge(app LettereApp) HubBridge {
+    const made = freshHubBridge()
+    made.SetApp(app.Clone())
+    if app.Store().IsNull() return made
+    const owner = made.Clone()
+    discard app.Store().OnChanged(fn(account String) void capture($owner) {
+        owner.Schedule(account)
+    })
+    const owner2 = made.Clone()
+    discard app.Accounts().OnChanged(fn() void capture($owner2) {
+        owner2.ScheduleAll()
+    })
+    const owner3 = made.Clone()
+    services.InstallHubAction(app.base(), fn(account String, id String, actionValue String) void capture($owner3) {
+        owner3.OnAction(account, id, actionValue)
+    })
+    const bus = sessionBus() else fault {
+        values.Warn("lettere: hub: " + fault.Message)
+        return made
+    }
+    made.SetBus(.Some(bus))
+    const owner4 = made.Clone()
+    discard bus.WatchName(services.HubBusName(), fn(present bool) void capture($owner4) {
+        if present { owner4.ScheduleAll() }
+    })
+    made
+}
+
+fn HubBridgeLimit() i32 { 60 }
+
+fn HubBridgePrefix() String { "lettere:" }
+
+fn HubBridgeHubAccount(id String) String {
+    return HubBridgePrefix() + id
+}

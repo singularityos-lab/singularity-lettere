@@ -1,0 +1,158 @@
+package lettere
+
+import sinty.cells
+import sinty.platform
+import sinty.values
+import std.text as strings
+
+struct outgoingData {
+    raw values.Octets
+    subject String
+    recipients cells.List<String>
+    fromEmail String
+}
+
+struct Outgoing implements cells.Handle<Outgoing> {
+    cell cells.Cell<outgoingData>
+
+    fn Clone(self) Outgoing { Outgoing { cell = self.cell.Clone() } }
+
+    fn Same(self, other Outgoing) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Raw(self) values.Octets { cells.Read(self.cell, fn(data outgoingData) values.Octets { data.raw.Clone() }) }
+
+    fn SetRaw(self, value values.Octets) void { self.cell.Edit(fn(&data outgoingData) void capture(value) { data.raw = value.Clone() }) }
+
+    fn Subject(self) String { cells.Read(self.cell, fn(data outgoingData) String { strings.Copy(data.subject) }) }
+
+    fn SetSubject(self, value String) void { self.cell.Edit(fn(&data outgoingData) void capture(value) { data.subject = strings.Copy(value) }) }
+
+    fn Recipients(self) cells.List<String> { cells.Read(self.cell, fn(data outgoingData) cells.List<String> { data.recipients.Clone() }) }
+
+    fn SetRecipients(self, value cells.List<String>) void { self.cell.Edit(fn(&data outgoingData) void capture(value) { data.recipients = value.Clone() }) }
+
+    fn FromEmail(self) String { cells.Read(self.cell, fn(data outgoingData) String { strings.Copy(data.fromEmail) }) }
+
+    fn SetFromEmail(self, value String) void { self.cell.Edit(fn(&data outgoingData) void capture(value) { data.fromEmail = strings.Copy(value) }) }
+
+    fn PickFrom(self, a Account) Address {
+        for id in a.IdentityList().Items() {
+            if values.Down(id.Email()) == self.FromEmail() return id
+        }
+        return a.Address()
+    }
+
+    fn WithFrom(self, from Address) values.Octets {
+        var end = self.Raw().Size()
+        var i = 0
+        while i + 3 < self.Raw().Size() {
+            if i32.From(self.Raw().At(i)) == 13 && i32.From(self.Raw().At(i + 1)) == 10 && i32.From(self.Raw().At(i + 2)) == 13 && i32.From(self.Raw().At(i + 3)) == 10 {
+                end = i
+                break
+            }
+            i += 1
+        }
+        const head = BytesToString(self.Raw().Slice(0, end))
+        const sb = cells.NewWriter()
+        var skipping = false
+        var hasDate = false
+        var hasId = false
+        var hasVersion = false
+        for line in cells.Split(head, "\r\n", 0).Items() {
+            if line == "" continue
+            if cells.ByteAt(line, 0) == 32 || cells.ByteAt(line, 0) == 9 {
+                if !skipping {
+                    sb.Append(line + "\r\n")
+                }
+                continue
+            }
+            const low = values.Down(line)
+            skipping = strings.StartsWith(low, "from:") || strings.StartsWith(low, "sender:") || strings.StartsWith(low, "bcc:")
+            if strings.StartsWith(low, "date:") {
+                hasDate = true
+            }
+            if strings.StartsWith(low, "message-id:") {
+                hasId = true
+            }
+            if strings.StartsWith(low, "mime-version:") {
+                hasVersion = true
+            }
+            if !skipping {
+                sb.Append(line + "\r\n")
+            }
+        }
+        const top = cells.NewWriter()
+        top.Append("From: " + from.ToHeader() + "\r\n")
+        if !hasDate {
+            top.Append("Date: " + FormatDate(platform.DateTimeNowLocal()) + "\r\n")
+        }
+        if !hasId {
+            const domain = cells.Substring(from.Email(), cells.IndexOfChar(from.Email(), 64, 0) + 1, -1) if strings.Contains(from.Email(), "@") else "localhost"
+            top.Append("Message-ID: <" + values.NewUuid() + "@" + domain + ">\r\n")
+        }
+        if !hasVersion {
+            top.Append("MIME-Version: 1.0\r\n")
+        }
+        const b = values.NewOctets(0)
+        b.AddAll(values.OctetsOfText(top.Text()))
+        b.AddAll(values.OctetsOfText(sb.Text()))
+        if end < self.Raw().Size() {
+            b.AddAll(self.Raw().Slice(end + 2, self.Raw().Size()))
+        } else {
+            b.AddAll(values.OctetsOfText("\r\n"))
+        }
+        return b.Clone()
+    }
+}
+
+fn NoOutgoing() Outgoing { Outgoing { cell = cells.NullCell<outgoingData>() } }
+
+fn outgoingFields() outgoingData {
+
+    outgoingData {
+        raw = values.NoOctets()
+        subject = ""
+        recipients = cells.Texts()
+        fromEmail = ""
+    }
+}
+
+fn freshOutgoing() Outgoing {
+
+    Outgoing { cell = cells.NewCell(outgoingFields()) }
+}
+
+fn NewOutgoing(raw values.Octets) Outgoing {
+    const made = freshOutgoing()
+    made.SetRaw(raw.Clone())
+    const m = NewMimeMessage(made.Raw())
+    made.SetSubject(m.Subject())
+    const seen = cells.TextSet()
+    for h in cells.TextsOf(["To", "Cc", "Bcc"]).Items() {
+        for a in ParseAddresses(cells.Or(m.Root().Header(h), "")).Items() {
+            if a.Email() != "" && seen.Add(values.Down(a.Email())) {
+                made.Recipients().Add(a.Email())
+            }
+        }
+    }
+    const from = ParseAddresses(cells.Or(m.Root().Header("From"), ""))
+    if from.Size() > 0 {
+        made.SetFromEmail(values.Down(from.At(0).Email()))
+    }
+    made
+}
+
+fn OutgoingNormalize(data values.Octets) values.Octets {
+    const b = values.NewOctets(0)
+    for i in range(0, data.Size(), 1) {
+        if i32.From(data.At(i)) == 10 && (i == 0 || i32.From(data.At(i - 1)) != 13) {
+            b.AddAll(values.OctetsOfInts([13]))
+        }
+        b.AddAll(values.OctetsOfInts([i32.From(data.At(i))]))
+    }
+    return b.Clone()
+}

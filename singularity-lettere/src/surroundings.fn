@@ -1,0 +1,32 @@
+package main
+
+import sinty.appcore
+import sinty.cells
+import sinty
+import sit
+import std.text as strings
+
+/// The window that holds a widget.
+fn windowAround(widget sit.Widget) Option<sit.Window> {
+    const root = widget.GetRoot() else { return .None }
+    root.AsWindow()
+}
+
+/// The popover that holds a widget.
+fn popoverAround(widget sit.Widget) Option<sit.Popover> {
+    const above = widget.GetAncestor(sit.PopoverType()) else { return .None }
+    above.AsPopover()
+}
+
+/// The name of an online account.
+fn accountName(id String) String {
+    const account = sinty.AccountsManagerDefault().GetAccount(id) else { return strings.Copy(id) }
+    account.DisplayName()
+}
+
+/// An array of 64 bit numbers, typed also when it is empty.
+fn longs(items cells.List<appcore.Variant>) appcore.Variant {
+    const builder = appcore.NewVariantBuilder("ax")
+    for item in items.Items() { builder.AddValue(item) }
+    builder.End()
+}

@@ -1,0 +1,492 @@
+package lettere
+
+import sinty.cells
+import sinty.i18n
+import sinty.numeric
+import sinty.values
+import std.text as strings
+
+struct cfbEntryData {
+    name String
+    typeValue i32
+    left u32
+    right u32
+    child u32
+    start u32
+    size u64
+    children cells.List<CfbEntry>
+}
+
+struct CfbEntry implements cells.Handle<CfbEntry> {
+    cell cells.Cell<cfbEntryData>
+
+    fn Clone(self) CfbEntry { CfbEntry { cell = self.cell.Clone() } }
+
+    fn Same(self, other CfbEntry) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Name(self) String { cells.Read(self.cell, fn(data cfbEntryData) String { strings.Copy(data.name) }) }
+
+    fn SetName(self, value String) void { self.cell.Edit(fn(&data cfbEntryData) void capture(value) { data.name = strings.Copy(value) }) }
+
+    fn Type(self) i32 { cells.Read(self.cell, fn(data cfbEntryData) i32 { data.typeValue }) }
+
+    fn SetType(self, value i32) void { self.cell.Edit(fn(&data cfbEntryData) void capture(value) { data.typeValue = value }) }
+
+    fn Left(self) u32 { cells.Read(self.cell, fn(data cfbEntryData) u32 { data.left }) }
+
+    fn SetLeft(self, value u32) void { self.cell.Edit(fn(&data cfbEntryData) void capture(value) { data.left = value }) }
+
+    fn Right(self) u32 { cells.Read(self.cell, fn(data cfbEntryData) u32 { data.right }) }
+
+    fn SetRight(self, value u32) void { self.cell.Edit(fn(&data cfbEntryData) void capture(value) { data.right = value }) }
+
+    fn Child(self) u32 { cells.Read(self.cell, fn(data cfbEntryData) u32 { data.child }) }
+
+    fn SetChild(self, value u32) void { self.cell.Edit(fn(&data cfbEntryData) void capture(value) { data.child = value }) }
+
+    fn Start(self) u32 { cells.Read(self.cell, fn(data cfbEntryData) u32 { data.start }) }
+
+    fn SetStart(self, value u32) void { self.cell.Edit(fn(&data cfbEntryData) void capture(value) { data.start = value }) }
+
+    fn Size(self) u64 { cells.Read(self.cell, fn(data cfbEntryData) u64 { data.size }) }
+
+    fn SetSize(self, value u64) void { self.cell.Edit(fn(&data cfbEntryData) void capture(value) { data.size = value }) }
+
+    fn Children(self) cells.List<CfbEntry> { cells.Read(self.cell, fn(data cfbEntryData) cells.List<CfbEntry> { data.children.Clone() }) }
+
+    fn SetChildren(self, value cells.List<CfbEntry>) void { self.cell.Edit(fn(&data cfbEntryData) void capture(value) { data.children = value.Clone() }) }
+}
+
+fn NoCfbEntry() CfbEntry { CfbEntry { cell = cells.NullCell<cfbEntryData>() } }
+
+fn cfbEntryFields() cfbEntryData {
+
+    cfbEntryData {
+        name = ""
+        typeValue = 0
+        left = 0
+        right = 0
+        child = 0
+        start = 0
+        size = 0
+        children = cells.Handles<CfbEntry>()
+    }
+}
+
+fn freshCfbEntry() CfbEntry {
+
+    CfbEntry { cell = cells.NewCell(cfbEntryFields()) }
+}
+
+fn NewCfbEntry() CfbEntry {
+    const made = freshCfbEntry()
+    made
+}
+
+struct cfbFileData {
+    data values.Octets
+    sectorSize i32
+    miniSize i32
+    miniCutoff u32
+    fat cells.List<u32>
+    minifat cells.List<u32>
+    entries cells.List<CfbEntry>
+    ministream values.Octets
+    root CfbEntry
+}
+
+struct CfbFile implements cells.Handle<CfbFile> {
+    cell cells.Cell<cfbFileData>
+
+    fn Clone(self) CfbFile { CfbFile { cell = self.cell.Clone() } }
+
+    fn Same(self, other CfbFile) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Data(self) values.Octets { cells.Read(self.cell, fn(data cfbFileData) values.Octets { data.data.Clone() }) }
+
+    fn SetData(self, value values.Octets) void { self.cell.Edit(fn(&data cfbFileData) void capture(value) { data.data = value.Clone() }) }
+
+    fn SectorSize(self) i32 { cells.Read(self.cell, fn(data cfbFileData) i32 { data.sectorSize }) }
+
+    fn SetSectorSize(self, value i32) void { self.cell.Edit(fn(&data cfbFileData) void capture(value) { data.sectorSize = value }) }
+
+    fn MiniSize(self) i32 { cells.Read(self.cell, fn(data cfbFileData) i32 { data.miniSize }) }
+
+    fn SetMiniSize(self, value i32) void { self.cell.Edit(fn(&data cfbFileData) void capture(value) { data.miniSize = value }) }
+
+    fn MiniCutoff(self) u32 { cells.Read(self.cell, fn(data cfbFileData) u32 { data.miniCutoff }) }
+
+    fn SetMiniCutoff(self, value u32) void { self.cell.Edit(fn(&data cfbFileData) void capture(value) { data.miniCutoff = value }) }
+
+    fn Fat(self) cells.List<u32> { cells.Read(self.cell, fn(data cfbFileData) cells.List<u32> { data.fat.Clone() }) }
+
+    fn SetFat(self, value cells.List<u32>) void { self.cell.Edit(fn(&data cfbFileData) void capture(value) { data.fat = value.Clone() }) }
+
+    fn Minifat(self) cells.List<u32> { cells.Read(self.cell, fn(data cfbFileData) cells.List<u32> { data.minifat.Clone() }) }
+
+    fn SetMinifat(self, value cells.List<u32>) void { self.cell.Edit(fn(&data cfbFileData) void capture(value) { data.minifat = value.Clone() }) }
+
+    fn Entries(self) cells.List<CfbEntry> { cells.Read(self.cell, fn(data cfbFileData) cells.List<CfbEntry> { data.entries.Clone() }) }
+
+    fn SetEntries(self, value cells.List<CfbEntry>) void { self.cell.Edit(fn(&data cfbFileData) void capture(value) { data.entries = value.Clone() }) }
+
+    fn Ministream(self) values.Octets { cells.Read(self.cell, fn(data cfbFileData) values.Octets { data.ministream.Clone() }) }
+
+    fn SetMinistream(self, value values.Octets) void { self.cell.Edit(fn(&data cfbFileData) void capture(value) { data.ministream = value.Clone() }) }
+
+    fn Root(self) CfbEntry { cells.Read(self.cell, fn(data cfbFileData) CfbEntry { data.root.Clone() }) }
+
+    fn SetRoot(self, value CfbEntry) void { self.cell.Edit(fn(&data cfbFileData) void capture(value) { data.root = value.Clone() }) }
+
+    fn Offset(self, sector u32) u64 {
+        return values.MulU64(u64.From(values.AddU32(sector, 1)), values.UlongOfI32(self.SectorSize()))
+    }
+
+    fn Chain(self, start u32) values.Octets {
+        const outb = values.NewOctets(0)
+        var s = start
+        var guard = 0
+        while true {
+            var holds = s < 0xFFFFFFFA
+            if holds {
+                const before = guard
+                guard += 1
+                holds = before < 1000000
+            }
+            if !holds break
+            const o = self.Offset(s)
+            if values.AddU64(o, values.UlongOfI32(self.SectorSize())) > values.UlongOfI32(self.Data().Size()) break
+            outb.AddAll(self.Data().Slice(values.IntOfU64(o), values.IntOfU64(values.AddU64(o, values.UlongOfI32(self.SectorSize())))))
+            if s >= values.UintOfI32(self.Fat().Size()) break
+            s = self.Fat().At(values.IntOfU32(s))
+        }
+        return outb.Clone()
+    }
+
+    fn MiniChain(self, start u32, size u64) values.Octets {
+        const outb = values.NewOctets(0)
+        var s = start
+        var guard = 0
+        while true {
+            var holds = s < 0xFFFFFFFA && values.UlongOfI32(outb.Size()) < size
+            if holds {
+                const before = guard
+                guard += 1
+                holds = before < 1000000
+            }
+            if !holds break
+            const o = values.MulU64(u64.From(s), values.UlongOfI32(self.MiniSize()))
+            if values.AddU64(o, values.UlongOfI32(self.MiniSize())) > values.UlongOfI32(self.Ministream().Size()) break
+            outb.AddAll(self.Ministream().Slice(values.IntOfU64(o), values.IntOfU64(values.AddU64(o, values.UlongOfI32(self.MiniSize())))))
+            if s >= values.UintOfI32(self.Minifat().Size()) break
+            s = self.Minifat().At(values.IntOfU32(s))
+        }
+        return outb.Clone()
+    }
+
+    fn Link(self, parent CfbEntry, depth i32) void {
+        if depth > 64 || parent.Child() >= values.UintOfI32(self.Entries().Size()) return
+        const stack = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+        stack.Add(parent.Child())
+        var guard = 0
+        while true {
+            var holds = stack.Size() > 0
+            if holds {
+                const before = guard
+                guard += 1
+                holds = before < 100000
+            }
+            if !holds break
+            const id = stack.RemoveAt(stack.Size() - 1)
+            if id >= values.UintOfI32(self.Entries().Size()) continue
+            const e = self.Entries().At(values.IntOfU32(id))
+            parent.Children().Add(e.Clone())
+            if e.Left() < values.UintOfI32(self.Entries().Size()) {
+                stack.Add(e.Left())
+            }
+            if e.Right() < values.UintOfI32(self.Entries().Size()) {
+                stack.Add(e.Right())
+            }
+            if e.Type() == 1 {
+                self.Link(e, depth + 1)
+            }
+        }
+    }
+
+    fn Read(self, e CfbEntry) values.Octets {
+        if e.Size() < u64.From(self.MiniCutoff()) && e.Type() == 2 {
+            const d = self.MiniChain(e.Start(), e.Size())
+            return (d.Slice(0, values.IntOfU64(e.Size())) if values.UlongOfI32(d.Size()) > e.Size() else d.Clone()).Copy()
+        }
+        const d = self.Chain(e.Start())
+        return (d.Slice(0, values.IntOfU64(e.Size())) if values.UlongOfI32(d.Size()) > e.Size() else d.Clone()).Copy()
+    }
+}
+
+fn NoCfbFile() CfbFile { CfbFile { cell = cells.NullCell<cfbFileData>() } }
+
+fn cfbFileFields() cfbFileData {
+
+    cfbFileData {
+        data = values.NoOctets()
+        sectorSize = 0
+        miniSize = 0
+        miniCutoff = 0
+        fat = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+        minifat = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+        entries = cells.Handles<CfbEntry>()
+        ministream = values.NewOctets(0)
+        root = NoCfbEntry()
+    }
+}
+
+fn freshCfbFile() CfbFile {
+
+    CfbFile { cell = cells.NewCell(cfbFileFields()) }
+}
+
+fn NewCfbFile(bytes values.Octets) Result<CfbFile, values.Fault> {
+    const made = freshCfbFile()
+    made.SetData(bytes.Copy())
+    if !CfbFileIsCfb(made.Data()) {
+        return .Err(values.NewFault("Singularity.Apps.Lettere.PstError.FORMAT", i18n.TrIn("singularity-lettere", "This is not an Outlook message file")))
+    }
+    const sectorShift = i32.From(U16(made.Data(), 0x1E))
+    const miniShift = i32.From(U16(made.Data(), 0x20))
+    if sectorShift != 9 && sectorShift != 12 || miniShift < 6 || miniShift > sectorShift {
+        return .Err(values.NewFault("Singularity.Apps.Lettere.PstError.FORMAT", i18n.TrIn("singularity-lettere", "The Outlook message file is damaged")))
+    }
+    made.SetSectorSize(values.ShlI32(1, sectorShift))
+    made.SetMiniSize(values.ShlI32(1, miniShift))
+    const fatSectors = values.MinUint(U32(made.Data(), 0x2C), values.UintOfI32(made.Data().Size() / made.SectorSize()))
+    const dirStart = U32(made.Data(), 0x30)
+    made.SetMiniCutoff(U32(made.Data(), 0x38))
+    const minifatStart = U32(made.Data(), 0x3C)
+    const difatStart = U32(made.Data(), 0x44)
+    const difatCount = U32(made.Data(), 0x48)
+    const fatList = cells.NewList<u32>(fn(value u32) u32 { value }, fn(left u32, right u32) bool { left == right })
+    var i = 0
+    while i < 109 && values.UintOfI32(fatList.Size()) < fatSectors {
+        const s = U32(made.Data(), 0x4C + i * 4)
+        if s >= 0xFFFFFFFA break
+        fatList.Add(s)
+        i += 1
+    }
+    var d = difatStart
+    var k u32 = 0
+    while k < difatCount && d < 0xFFFFFFFA && values.UintOfI32(fatList.Size()) < fatSectors {
+        if values.AddU64(made.Offset(d), values.UlongOfI32(made.SectorSize())) > values.UlongOfI32(made.Data().Size()) break
+        const per = made.SectorSize() / 4 - 1
+        var i2 = 0
+        while i2 < per && values.UintOfI32(fatList.Size()) < fatSectors {
+            const s = U32(made.Data(), values.IntOfU64(made.Offset(d)) + i2 * 4)
+            if s >= 0xFFFFFFFA {
+                i2 += 1
+                continue
+            }
+            fatList.Add(s)
+            i2 += 1
+        }
+        d = U32(made.Data(), values.IntOfU64(made.Offset(d)) + per * 4)
+        k = values.AddU32(k, 1)
+    }
+    for s in fatList.Items() {
+        if values.AddU64(made.Offset(s), values.UlongOfI32(made.SectorSize())) > values.UlongOfI32(made.Data().Size()) continue
+        const o = values.IntOfU64(made.Offset(s))
+        var i2 = 0
+        while i2 < made.SectorSize() / 4 {
+            made.Fat().Add(U32(made.Data(), o + i2 * 4))
+            i2 += 1
+        }
+    }
+    const mf = made.Chain(minifatStart)
+    var i2 = 0
+    while i2 + 4 <= mf.Size() {
+        made.Minifat().Add(U32(mf, i2))
+        i2 += 4
+    }
+    const dir = made.Chain(dirStart)
+    var o = 0
+    while o + 128 <= dir.Size() {
+        const e = NewCfbEntry()
+        const nameLen = i32.From(U16(dir, o + 64))
+        e.SetName(MapiUtf16(dir.Slice(o, o + numeric.MinInt(64, nameLen))) if nameLen >= 2 else "")
+        e.SetType(i32.From(dir.At(o + 66)))
+        e.SetLeft(U32(dir, o + 68))
+        e.SetRight(U32(dir, o + 72))
+        e.SetChild(U32(dir, o + 76))
+        e.SetStart(U32(dir, o + 116))
+        e.SetSize(u64.From(U32(dir, o + 120)))
+        made.Entries().Add(e.Clone())
+        o += 128
+    }
+    if made.Entries().Size() == 0 {
+        return .Err(values.NewFault("Singularity.Apps.Lettere.PstError.FORMAT", i18n.TrIn("singularity-lettere", "The Outlook message file is damaged")))
+    }
+    made.SetRoot(made.Entries().At(0))
+    made.SetMinistream(made.Chain(made.Root().Start()))
+    made.Link(made.Root(), 0)
+    .Ok(made)
+}
+
+fn CfbFileIsCfb(d values.Octets) bool {
+    return d.Size() > 512 && i32.From(d.At(0)) == 0xD0 && i32.From(d.At(1)) == 0xCF && i32.From(d.At(2)) == 0x11 && i32.From(d.At(3)) == 0xE0 && i32.From(d.At(4)) == 0xA1 && i32.From(d.At(5)) == 0xB1 && i32.From(d.At(6)) == 0x1A && i32.From(d.At(7)) == 0xE1
+}
+
+fn CfbFileChild(parent CfbEntry, name String) CfbEntry {
+    for c in parent.Children().Items() {
+        if values.Down(c.Name()) == values.Down(name) return c
+    }
+    return NoCfbEntry()
+}
+
+struct msgBagData {
+    file CfbFile
+    storage CfbEntry
+    header i32
+    props cells.Map<u16, MapiValue>
+}
+
+struct MsgBag implements cells.Handle<MsgBag> {
+    base MapiBag
+    cell cells.Cell<msgBagData>
+
+    fn Clone(self) MsgBag { MsgBag { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other MsgBag) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn File(self) CfbFile { cells.Read(self.cell, fn(data msgBagData) CfbFile { data.file.Clone() }) }
+
+    fn SetFile(self, value CfbFile) void { self.cell.Edit(fn(&data msgBagData) void capture(value) { data.file = value.Clone() }) }
+
+    fn Storage(self) CfbEntry { cells.Read(self.cell, fn(data msgBagData) CfbEntry { data.storage.Clone() }) }
+
+    fn SetStorage(self, value CfbEntry) void { self.cell.Edit(fn(&data msgBagData) void capture(value) { data.storage = value.Clone() }) }
+
+    fn Header(self) i32 { cells.Read(self.cell, fn(data msgBagData) i32 { data.header }) }
+
+    fn SetHeader(self, value i32) void { self.cell.Edit(fn(&data msgBagData) void capture(value) { data.header = value }) }
+
+    fn Props(self) cells.Map<u16, MapiValue> { cells.Read(self.cell, fn(data msgBagData) cells.Map<u16, MapiValue> { data.props.Clone() }) }
+
+    fn SetProps(self, value cells.Map<u16, MapiValue>) void { self.cell.Edit(fn(&data msgBagData) void capture(value) { data.props = value.Clone() }) }
+
+    fn Load(self) void {
+        self.SetProps(cells.NewMap<u16, MapiValue>(fn(value u16) u16 { value }, fn(left u16, right u16) bool { left == right }, fn(value u16) u64 { u64.From(value) }, fn(value MapiValue) MapiValue { value.Clone() }))
+        const stream = CfbFileChild(self.Storage(), "__properties_version1.0")
+        if stream.IsNull() return
+        const d = self.File().Read(stream)
+        var o = self.Header()
+        while o + 16 <= d.Size() {
+            const tag = U32(d, o)
+            const typeValue = values.UshortOfU32(tag & 0xFFFF)
+            const id = values.UshortOfU32(tag >> 16)
+            if i32.From(typeValue) == 0x001F || i32.From(typeValue) == 0x001E || i32.From(typeValue) == 0x0102 || i32.From(typeValue) == 0x000D || (i32.From(typeValue) & 0x1000) != 0 || i32.From(typeValue) == 0x0048 {
+                const sub = CfbFileChild(self.Storage(), "__substg1.0_" + values.HexUpper(u64.From(id), 4) + values.HexUpper(u64.From(typeValue), 4))
+                if sub.IsNull() {
+                    o += 16
+                    continue
+                }
+                self.Props().Set(id, NewMapiValue(typeValue, self.File().Read(sub) if sub.Type() == 2 else values.NewOctets(0)))
+                o += 16
+                continue
+            }
+            self.Props().Set(id, NewMapiValue(typeValue, d.Slice(o + 8, o + 16)))
+            o += 16
+        }
+    }
+
+    fn GetProp(self, id u16) MapiValue {
+        if self.Props().IsNull() {
+            self.Load()
+        }
+        return values.ValueOr<MapiValue>(self.Props().Get(id), NoMapiValue())
+    }
+
+    fn Recipients(self) cells.List<MapiBag> {
+        const list = cells.Handles<MapiBag>()
+        const names = cells.Handles<CfbEntry>()
+        for c in self.Storage().Children().Items() {
+            if strings.StartsWith(c.Name(), "__recip_version1.0_") {
+                names.Add(c.Clone())
+            }
+        }
+        names.Sort(fn(a CfbEntry, b CfbEntry) i32 {
+            strings.Compare(a.Name(), b.Name())
+        })
+        for c2 in names.Items() {
+            list.Add(NewMsgBag(self.File(), c2, 8).base.Clone())
+        }
+        return list
+    }
+
+    fn Attachments(self) cells.List<MapiBag> {
+        const list = cells.Handles<MapiBag>()
+        const names = cells.Handles<CfbEntry>()
+        for c in self.Storage().Children().Items() {
+            if strings.StartsWith(c.Name(), "__attach_version1.0_") {
+                names.Add(c.Clone())
+            }
+        }
+        names.Sort(fn(a CfbEntry, b CfbEntry) i32 {
+            strings.Compare(a.Name(), b.Name())
+        })
+        for c2 in names.Items() {
+            list.Add(NewMsgBag(self.File(), c2, 8).base.Clone())
+        }
+        return list
+    }
+
+    fn Embedded(self) MapiBag {
+        const sub = CfbFileChild(self.Storage(), "__substg1.0_3701000D")
+        if sub.IsNull() return NoMapiBag()
+        return NewMsgBag(self.File(), sub, 24).base.Clone()
+    }
+}
+
+fn NoMsgBag() MsgBag { MsgBag { base = NoMapiBag() cell = cells.NullCell<msgBagData>() } }
+
+fn msgBagFields() msgBagData {
+
+    msgBagData {
+        file = NoCfbFile()
+        storage = NoCfbEntry()
+        header = 0
+        props = cells.NullMap<u16, MapiValue>()
+    }
+}
+
+fn freshMsgBag() MsgBag {
+    const cell0 = cells.NewCell(msgBagFields())
+    MsgBag { base = MapiBag { cell = cells.NewCell(mapiBagFields()) sort = .MsgBag(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewMsgBag(file CfbFile, storage CfbEntry, header i32) MsgBag {
+    const made = freshMsgBag()
+    made.SetFile(file.Clone())
+    made.SetStorage(storage.Clone())
+    made.SetHeader(header)
+    made
+}
+
+fn IsMsg(data values.Octets) bool {
+    return CfbFileIsCfb(data)
+}
+
+fn MsgFileToMime(data values.Octets) Result<values.Octets, values.Fault> {
+    const got = NewCfbFile(data) else fault { return .Err(fault) }
+    const cfb = got.Clone()
+    return .Ok(MapiToMime(NewMsgBag(cfb, cfb.Root(), 32).base, 0))
+}

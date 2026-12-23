@@ -1,0 +1,760 @@
+package lettere
+
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.platform
+import sinty.streams
+import sinty.values
+import std.format
+import std.text as strings
+
+struct graphBackendData {
+    owner weakAccountSync
+    api ApiClient
+    connected bool
+}
+
+struct GraphBackend implements cells.Handle<GraphBackend> {
+    base MailBackend
+    cell cells.Cell<graphBackendData>
+
+    fn Clone(self) GraphBackend { GraphBackend { base = self.base.Clone() cell = self.cell.Clone() } }
+
+    fn Same(self, other GraphBackend) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn Owner(self) AccountSync { cells.Read(self.cell, fn(data graphBackendData) AccountSync { data.owner.Get() }) }
+
+    fn SetOwner(self, value AccountSync) void { self.cell.Edit(fn(&data graphBackendData) void capture(value) { data.owner = value.Weak() }) }
+
+    fn Api(self) ApiClient { cells.Read(self.cell, fn(data graphBackendData) ApiClient { data.api.Clone() }) }
+
+    fn SetApi(self, value ApiClient) void { self.cell.Edit(fn(&data graphBackendData) void capture(value) { data.api = value.Clone() }) }
+
+    fn Connected(self) bool { cells.Read(self.cell, fn(data graphBackendData) bool { data.connected }) }
+
+    fn SetConnected(self, value bool) void { self.cell.Edit(fn(&data graphBackendData) void capture(value) { data.connected = value }) }
+
+    fn ConcurrentBodies(self) bool {
+        return true
+    }
+
+    fn Online(self) bool {
+        return self.Connected()
+    }
+
+    fn SendsMail(self) bool {
+        return true
+    }
+
+    fn SavesSent(self) bool {
+        return true
+    }
+
+    fn SupportsRules(self) bool {
+        return true
+    }
+
+    fn SupportsAutoReply(self) bool {
+        return true
+    }
+
+    fn ProtocolName(self) String {
+        return "Microsoft Graph"
+    }
+
+    fn Root(self) String {
+        const u = self.base.Account().ApiUrl() if self.base.Account().ApiUrl() != "" else "https://graph.microsoft.com/v1.0/"
+        return strings.Copy(u) if strings.EndsWith(u, "/") else u + "/"
+    }
+
+    fn FolderUrl(self, f Folder) String {
+        return self.Root() + GraphBackendOwnerOf(f.Path()) + "mailFolders/" + platform.UriEscape(GraphBackendIdOf(f.Path()), "", false)
+    }
+
+    fn MessageUrl(self, f Folder, id String) String {
+        return self.Root() + GraphBackendOwnerOf(f.Path()) + "messages/" + platform.UriEscape(id, "", false)
+    }
+
+    fn Connect(self) Result<bool, values.Fault> {
+        const got = self.Api().Json("GET", self.Root() + "me/mailFolders/inbox?$select=id", jsondoc.NoNode(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+        self.SetConnected(true)
+        .Ok(true)
+    }
+
+    fn Disconnect(self) void {
+        self.SetConnected(false)
+    }
+
+    fn CollectFolders(self, url String, ownerPrefix String, parent String, roles cells.Map<String, String>, into cells.List<RemoteFolder>, shared bool) Result<bool, values.Fault> {
+        var next Option<String> = .Some(strings.Copy(url))
+        while !next.IsNone() {
+            const got = self.Api().Json("GET", cells.OrEmpty(next), jsondoc.NoNode(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+            const node = got.Clone()
+            const o = node.GetObject()
+            next = .Some(JsStr(o, "@odata.nextLink", "")) if JsStr(o, "@odata.nextLink", "") != "" else .None
+            const valuesValue = Arr(o, "value")
+            if valuesValue.IsNull() break
+            for n in valuesValue.GetElements().Items() {
+                const fo = n.GetObject()
+                const id = JsStr(fo, "id", "")
+                const r = NewRemoteFolder()
+                r.SetPath(ownerPrefix + id)
+                r.SetName(JsStr(fo, "displayName", ""))
+                r.SetParent(strings.Copy(parent))
+                r.SetRole("" if shared else cells.Or(roles.Get(id), ""))
+                r.SetShared(shared)
+                into.Add(r.Clone())
+                if Num(fo, "childFolderCount", 0) > 0 {
+                    const baseUrl = self.Root() + ("users/" + platform.UriEscape(cells.Substring(ownerPrefix, 0, cells.Length(ownerPrefix) - 1), "@", false) + "/" if ownerPrefix != "" else "me/")
+                    const done = self.CollectFolders(baseUrl + "mailFolders/" + platform.UriEscape(id, "", false) + "/childFolders?$top=100", ownerPrefix, r.Path(), roles, into, shared) else fault { return .Err(fault) }
+                    discard done
+                }
+            }
+        }
+        .Ok(true)
+    }
+
+    fn ListFolders(self) Result<cells.List<RemoteFolder>, values.Fault> {
+        const roles = cells.TextTable()
+        const wellknown = values.GridOf<String>(cells.TextsOf(["inbox", "inbox", "sentitems", "sent", "drafts", "drafts", "deleteditems", "trash", "junkemail", "junk", "archive", "archive"]), 2)
+        var i = 0
+        while i < wellknown.Rows() {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = self.Api().Json("GET", self.Root() + "me/mailFolders/" + wellknown.At(i, 0) + "?$select=id", jsondoc.NoNode(), cells.NullMap<String, String>()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const n = got.Clone()
+                roles.Set(JsStr(n.GetObject(), "id", ""), wellknown.At(i, 1))
+                break
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("Singularity.Apps.Lettere.MailError") {
+                    } else {
+                        return .Err(raised.Clone())
+                    }
+                }
+                None: {}
+            }
+            i += 1
+        }
+        const list = cells.Handles<RemoteFolder>()
+        const done = self.CollectFolders(self.Root() + "me/mailFolders?$top=100", "", "", roles, list, false) else fault { return .Err(fault) }
+        discard done
+        for mb in self.base.Account().SharedMailboxes().Items() {
+            var failure Option<values.Fault> = .None
+            while true {
+                const done2 = self.CollectFolders(self.Root() + "users/" + platform.UriEscape(mb, "@", false) + "/mailFolders?$top=100", mb + "|", "", roles, list, true) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done2
+                break
+            }
+            match failure {
+                Some(e): {
+                    values.Warn("lettere: shared mailbox " + mb + ": " + e.Message)
+                }
+                None: {}
+            }
+        }
+        return .Ok(list)
+    }
+
+    fn OpenShared(self, mailbox String) Result<cells.List<RemoteFolder>, values.Fault> {
+        const list = cells.Handles<RemoteFolder>()
+        const roles = cells.TextTable()
+        const done = self.CollectFolders(self.Root() + "users/" + platform.UriEscape(mailbox, "@", false) + "/mailFolders?$top=100", mailbox + "|", "", roles, list, true) else fault { return .Err(fault) }
+        discard done
+        self.base.Account().AddSharedMailbox(mailbox)
+        return .Ok(list)
+    }
+
+    fn ApplyItem(self, f Folder, o jsondoc.Object, notify bool, fresh cells.List<MessageInfo>) void {
+        const id = JsStr(o, "id", "")
+        if o.HasMember("@removed") {
+            const lid = self.base.Store().IdForRid(f.IdValue(), id)
+            if lid != 0 {
+                self.base.Store().DeleteMessage(lid)
+            }
+            return
+        }
+        const existing = self.base.Store().IdForRid(f.IdValue(), id)
+        const flags = GraphBackendFlagsOf(o)
+        const cats = GraphBackendCategoriesOf(o)
+        if existing != 0 {
+            const m = self.base.Store().Message(existing)
+            const keep = m.Flags() & ((128 | 4) | 32) if !m.IsNull() else 0
+            self.base.Store().SetState(existing, flags | keep, cats)
+            return
+        }
+        if !o.HasMember("subject") && !o.HasMember("from") return
+        const nid = self.base.Store().InsertMessage(f, self.base.Store().MaxUid(f.IdValue()) + 1, flags, 0, values.OctetsOfText(GraphBackendHeaderOf(o)), IsoTime(JsStr(o, "receivedDateTime", "")), id, JsStr(o, "conversationId", ""), cats)
+        const inference = JsStr(o, "inferenceClassification", "")
+        if f.Role() == "inbox" && inference != "" {
+            self.base.Store().SetFocus(nid, 1 if inference == "focused" else 0)
+        }
+        if notify && (flags & 1) == 0 {
+            const m = self.base.Store().Message(nid)
+            if !m.IsNull() {
+                fresh.Add(m.Clone())
+            }
+        }
+    }
+
+    fn SyncFolder(self, f Folder, notify bool, fresh cells.List<MessageInfo>) Result<bool, values.Fault> {
+        var url = f.SyncState() if f.SyncState() != "" else self.FolderUrl(f) + "/messages/delta?$select=" + GraphBackendSelect()
+        const initial = f.SyncState() == ""
+        const headers = cells.TextTable()
+        headers.Set("Prefer", "odata.maxpagesize=200")
+        var pages = 0
+        while true {
+            var node = jsondoc.NoNode()
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = self.Api().Json("GET", url, jsondoc.NoNode(), headers) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                node = got.Clone()
+                break
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("Singularity.Apps.Lettere.MailError") {
+                        const e = raised.Clone()
+                        if !initial && strings.Contains(e.Message, "Not found") {
+                            self.base.Store().ClearFolder(f.IdValue())
+                            f.SetSyncState("")
+                            self.base.Store().SetFolderState(f)
+                            return .Ok(true)
+                        }
+                        return .Err(e.Clone())
+                    } else {
+                        return .Err(raised.Clone())
+                    }
+                }
+                None: {}
+            }
+            const o = node.GetObject()
+            const valuesValue = Arr(o, "value")
+            self.base.Store().Begin()
+            if !valuesValue.IsNull() {
+                for n in valuesValue.GetElements().Items() {
+                    self.ApplyItem(f, n.GetObject(), notify && !initial, fresh)
+                }
+            }
+            self.base.Store().Commit()
+            const next = JsStr(o, "@odata.nextLink", "")
+            const delta = JsStr(o, "@odata.deltaLink", "")
+            if delta != "" {
+                f.SetSyncState(strings.Copy(delta))
+                self.base.Store().SetFolderState(f)
+                break
+            }
+            var holds = next == ""
+            if !holds {
+                pages += 1
+                holds = pages > 50
+            }
+            if holds break
+            url = strings.Copy(next)
+        }
+        .Ok(true)
+    }
+
+    fn Prefetch(self, f Folder, limit i32) Result<bool, values.Fault> {
+        for m in self.base.Store().MissingBodyMessages(f.IdValue(), self.base.MaxBodySize(), limit).Items() {
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = self.FetchBody(f, m) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                const data = got.Clone()
+                if !data.IsNull() {
+                    self.base.Store().SetBody(m.IdValue(), data)
+                }
+                break
+            }
+            match failure {
+                Some(raised): {
+                    if raised.Matches("Singularity.Apps.Lettere.MailError") {
+                    } else {
+                        return .Err(raised.Clone())
+                    }
+                }
+                None: {}
+            }
+        }
+        .Ok(true)
+    }
+
+    fn FetchBody(self, f Folder, m MessageInfo) Result<values.Octets, values.Fault> {
+        const got = self.Api().Raw("GET", self.MessageUrl(f, m.Ident()) + "/$value", .None, values.NoOctets(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+        const bytes = got.Clone()
+        return .Ok(bytes.Copy())
+    }
+
+    fn PatchEach(self, f Folder, ids String, body jsondoc.Node) Result<bool, values.Fault> {
+        for id in cells.Split(ids, ",", 0).Items() {
+            if id == "" continue
+            const got = self.Api().Json("PATCH", self.MessageUrl(f, id), body, cells.NullMap<String, String>()) else fault { return .Err(fault) }
+        }
+        .Ok(true)
+    }
+
+    fn SetFlags(self, f Folder, ids String, flag i32, on bool) Result<bool, values.Fault> {
+        const b = jsondoc.NewBuilder()
+        b.BeginObject()
+        if flag == 1 {
+            b.SetMemberName("isRead")
+            b.AddBooleanValue(on)
+        }
+        if flag == 2 || flag == 64 {
+            b.SetMemberName("flag")
+            b.BeginObject()
+            b.SetMemberName("flagStatus")
+            b.AddStringValue(("complete" if flag == 64 else "flagged") if on else ("flagged" if flag == 64 else "notFlagged"))
+            b.EndObject()
+        }
+        if flag != 1 && flag != 2 && flag != 64 {
+            b.EndObject()
+            return .Ok(true)
+        }
+        b.EndObject()
+        const done = self.PatchEach(f, ids, b.GetRoot()) else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn SetKeywords(self, f Folder, ids String, add cells.List<String>, remove cells.List<String>) Result<bool, values.Fault> {
+        for id in cells.Split(ids, ",", 0).Items() {
+            if id == "" continue
+            const lid = self.base.Store().IdForRid(f.IdValue(), id)
+            const m = self.base.Store().Message(lid) if lid != 0 else NoMessageInfo()
+            const b = jsondoc.NewBuilder()
+            b.BeginObject()
+            b.SetMemberName("categories")
+            b.BeginArray()
+            if !m.IsNull() {
+                for c in m.Categories().Items() {
+                    b.AddStringValue(c)
+                }
+            }
+            b.EndArray()
+            b.EndObject()
+            const got = self.Api().Json("PATCH", self.MessageUrl(f, id), b.GetRoot(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+        }
+        .Ok(true)
+    }
+
+    fn Transfer(self, f Folder, ids String, dest Folder, actionValue String) Result<bool, values.Fault> {
+        for id in cells.Split(ids, ",", 0).Items() {
+            if id == "" continue
+            const b = jsondoc.NewBuilder()
+            b.BeginObject()
+            b.SetMemberName("destinationId")
+            b.AddStringValue(GraphBackendIdOf(dest.Path()))
+            b.EndObject()
+            const got = self.Api().Json("POST", self.MessageUrl(f, id) + "/" + actionValue, b.GetRoot(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+        }
+        .Ok(true)
+    }
+
+    fn Move(self, f Folder, ids String, dest Folder) Result<bool, values.Fault> {
+        const done = self.Transfer(f, ids, dest, "move") else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn Copy(self, f Folder, ids String, dest Folder) Result<bool, values.Fault> {
+        const done = self.Transfer(f, ids, dest, "copy") else fault { return .Err(fault) }
+        discard done
+        .Ok(true)
+    }
+
+    fn Expunge(self, f Folder, ids String) Result<bool, values.Fault> {
+        for id in cells.Split(ids, ",", 0).Items() {
+            if id == "" continue
+            if f.Role() == "trash" {
+                const got = self.Api().Json("POST", self.MessageUrl(f, id) + "/permanentDelete", jsondoc.NoNode(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+            } else {
+                const got = self.Api().Raw("DELETE", self.MessageUrl(f, id), .None, values.NoOctets(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+            }
+        }
+        .Ok(true)
+    }
+
+    fn Append(self, f Folder, flags String, raw values.Octets) Result<String, values.Fault> {
+        const got = self.Api().Raw("POST", self.Root() + GraphBackendOwnerOf(f.Path()) + "mailFolders/" + platform.UriEscape(GraphBackendIdOf(f.Path()), "", false) + "/messages", .Some("text/plain"), values.OctetsOfText(values.EncodeBase64(raw)), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+        const reply = got.Clone()
+        const got2 = JsParse(BytesToString(reply)) else fault { return .Err(fault) }
+        const o = got2.GetObject()
+        const id = JsStr(o, "id", "")
+        if strings.Contains(flags, "\\Seen") && id != "" {
+            var failure Option<values.Fault> = .None
+            while true {
+                const done = self.SetFlags(f, id, 1, true) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                discard done
+                break
+            }
+        }
+        return .Ok(id)
+    }
+
+    fn CreateFolder(self, name String, parent Folder) Result<RemoteFolder, values.Fault> {
+        const b = jsondoc.NewBuilder()
+        b.BeginObject()
+        b.SetMemberName("displayName")
+        b.AddStringValue(name)
+        b.EndObject()
+        const url = self.FolderUrl(parent) + "/childFolders" if !parent.IsNull() else self.Root() + "me/mailFolders"
+        const got = self.Api().Json("POST", url, b.GetRoot(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+        const node = got.Clone()
+        const r = NewRemoteFolder()
+        const prefix = cells.Substring(parent.Path(), 0, cells.IndexOfChar(parent.Path(), 124, 0) + 1) if !parent.IsNull() && strings.Contains(parent.Path(), "|") else ""
+        r.SetPath(prefix + JsStr(node.GetObject(), "id", ""))
+        r.SetName(strings.Copy(name))
+        r.SetParent(parent.Path() if !parent.IsNull() else "")
+        return .Ok(r)
+    }
+
+    fn RenameFolder(self, f Folder, name String) Result<bool, values.Fault> {
+        const b = jsondoc.NewBuilder()
+        b.BeginObject()
+        b.SetMemberName("displayName")
+        b.AddStringValue(name)
+        b.EndObject()
+        const got = self.Api().Json("PATCH", self.FolderUrl(f), b.GetRoot(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn DeleteFolder(self, f Folder) Result<bool, values.Fault> {
+        const got = self.Api().Raw("DELETE", self.FolderUrl(f), .None, values.NoOctets(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn Search(self, f Folder, q SearchQuery) Result<cells.List<String>, values.Fault> {
+        const list = cells.Texts()
+        const kql = q.ToKql()
+        if kql == "" return .Ok(list)
+        const headers = cells.TextTable()
+        headers.Set("ConsistencyLevel", "eventual")
+        const got = self.Api().Json("GET", self.FolderUrl(f) + "/messages?$select=id&$top=100&$search=" + platform.UriEscape("\"" + values.Replaced(kql, "\"", "'") + "\"", "", false), jsondoc.NoNode(), headers) else fault { return .Err(fault) }
+        const node = got.Clone()
+        const valuesValue = Arr(node.GetObject(), "value")
+        if !valuesValue.IsNull() {
+            for n in valuesValue.GetElements().Items() {
+                list.Add(JsStr(n.GetObject(), "id", ""))
+            }
+        }
+        return .Ok(list)
+    }
+
+    fn WaitChanges(self, stop streams.Cancellable) Result<bool, values.Fault> {
+        return .Ok(false)
+    }
+
+    fn Send(self, raw values.Octets, sender String, recipients cells.List<String>) Result<bool, values.Fault> {
+        var url = self.Root() + "me/sendMail"
+        const from = values.Down(sender)
+        for mb in self.base.Account().SharedMailboxes().Items() {
+            if values.Down(mb) == from {
+                url = self.Root() + "users/" + platform.UriEscape(mb, "@", false) + "/sendMail"
+            }
+        }
+        const got = self.Api().Raw("POST", url, .Some("text/plain"), values.OctetsOfText(values.EncodeBase64(raw)), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn GetAutoReply(self) Result<AutoReply, values.Fault> {
+        const got = self.Api().Json("GET", self.Root() + "me/mailboxSettings/automaticRepliesSetting", jsondoc.NoNode(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+        const node = got.Clone()
+        const o = node.GetObject()
+        const r = NewAutoReply()
+        const status = JsStr(o, "status", "")
+        r.SetEnabled(status != "disabled" && status != "")
+        r.SetMessage(ToText(JsStr(o, "internalReplyMessage", "")))
+        r.SetExternalMessage(ToText(JsStr(o, "externalReplyMessage", "")))
+        r.SetExternal(JsStr(o, "externalAudience", "") != "none")
+        if status == "scheduled" {
+            r.SetStart(IsoTime(JsStr(Obj(o, "scheduledStartDateTime"), "dateTime", "") + "Z"))
+            r.SetEnd(IsoTime(JsStr(Obj(o, "scheduledEndDateTime"), "dateTime", "") + "Z"))
+        }
+        return .Ok(r)
+    }
+
+    fn SetAutoReply(self, r AutoReply) Result<bool, values.Fault> {
+        const b = jsondoc.NewBuilder()
+        b.BeginObject()
+        b.SetMemberName("automaticRepliesSetting")
+        b.BeginObject()
+        b.SetMemberName("status")
+        b.AddStringValue("disabled" if !r.Enabled() else ("scheduled" if r.Start() > 0 && r.End() > 0 else "alwaysEnabled"))
+        b.SetMemberName("externalAudience")
+        b.AddStringValue("all" if r.External() else "none")
+        b.SetMemberName("internalReplyMessage")
+        b.AddStringValue(FromText(r.Message()))
+        b.SetMemberName("externalReplyMessage")
+        b.AddStringValue(FromText(r.ExternalMessage() if r.ExternalMessage() != "" else r.Message()))
+        if r.Start() > 0 && r.End() > 0 {
+            b.SetMemberName("scheduledStartDateTime")
+            b.BeginObject()
+            b.SetMemberName("dateTime")
+            b.AddStringValue(platform.DateTimeFromUnixUtc(r.Start()).Format("%Y-%m-%dT%H:%M:%S"))
+            b.SetMemberName("timeZone")
+            b.AddStringValue("UTC")
+            b.EndObject()
+            b.SetMemberName("scheduledEndDateTime")
+            b.BeginObject()
+            b.SetMemberName("dateTime")
+            b.AddStringValue(platform.DateTimeFromUnixUtc(r.End()).Format("%Y-%m-%dT%H:%M:%S"))
+            b.SetMemberName("timeZone")
+            b.AddStringValue("UTC")
+            b.EndObject()
+        }
+        b.EndObject()
+        b.EndObject()
+        const got = self.Api().Json("PATCH", self.Root() + "me/mailboxSettings", b.GetRoot(), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+        .Ok(true)
+    }
+
+    fn UploadRules(self, rules RuleStore) Result<bool, values.Fault> {
+        const baseUrl = self.Root() + "me/mailFolders/inbox/messageRules"
+        const known = cells.Or(self.base.Store().GetValue(self.base.Account().IdValue(), "graph-rules"), "")
+        for id in cells.Split(known, "\n", 0).Items() {
+            if id == "" continue
+            var failure Option<values.Fault> = .None
+            while true {
+                const got = self.Api().Raw("DELETE", baseUrl + "/" + platform.UriEscape(id, "", false), .None, values.NoOctets(), cells.NullMap<String, String>()) else fault {
+                    failure = .Some(fault)
+                    break
+                }
+                break
+            }
+        }
+        const made = cells.Texts()
+        var seq = 1
+        for r in rules.Rules().Items() {
+            if !r.Enabled() || !r.OnServer() || r.Account() != "" && r.Account() != self.base.Account().IdValue() continue
+            const before = seq
+            seq += 1
+            const got = self.Api().Json("POST", baseUrl, self.RuleJson(r, before), cells.NullMap<String, String>()) else fault { return .Err(fault) }
+            const node = got.Clone()
+            made.Add(JsStr(node.GetObject(), "id", ""))
+        }
+        self.base.Store().SetValue(self.base.Account().IdValue(), "graph-rules", .Some(cells.Join("\n", made.Copy())))
+        .Ok(true)
+    }
+
+    fn RuleJson(self, r Rule, seq i32) jsondoc.Node {
+        const b = jsondoc.NewBuilder()
+        b.BeginObject()
+        b.SetMemberName("displayName")
+        b.AddStringValue(r.Name() if r.Name() != "" else i18n.Fill1(i18n.TrIn("singularity-lettere", "Rule %d"), format.I32(seq)))
+        b.SetMemberName("sequence")
+        b.AddIntValue(i64.From(seq))
+        b.SetMemberName("isEnabled")
+        b.AddBooleanValue(true)
+        b.SetMemberName("conditions")
+        b.BeginObject()
+        for c in r.Conditions().Items() {
+            const subject = c.Field()
+            if subject == "from" {
+                b.SetMemberName("senderContains")
+                b.BeginArray()
+                b.AddStringValue(c.Value())
+                b.EndArray()
+            }
+            if subject == "to" || subject == "recipients" {
+                b.SetMemberName("recipientContains")
+                b.BeginArray()
+                b.AddStringValue(c.Value())
+                b.EndArray()
+            }
+            if subject == "subject" {
+                b.SetMemberName("subjectContains")
+                b.BeginArray()
+                b.AddStringValue(c.Value())
+                b.EndArray()
+            }
+            if subject == "body" {
+                b.SetMemberName("bodyContains")
+                b.BeginArray()
+                b.AddStringValue(c.Value())
+                b.EndArray()
+            }
+            if subject == "has-attachment" {
+                b.SetMemberName("hasAttachments")
+                b.AddBooleanValue(true)
+            }
+            if subject == "importance" {
+                b.SetMemberName("importance")
+                b.AddStringValue(c.Value())
+            }
+            if subject == "list-id" {
+                b.SetMemberName("headerContains")
+                b.BeginArray()
+                b.AddStringValue(c.Value())
+                b.EndArray()
+            }
+        }
+        b.EndObject()
+        b.SetMemberName("actions")
+        b.BeginObject()
+        for a in r.Actions().Items() {
+            const subject = a.Kind()
+            if subject == "move" {
+                const dest = self.base.Store().FolderByPath(self.base.Account().IdValue(), a.Value())
+                if !dest.IsNull() {
+                    b.SetMemberName("moveToFolder")
+                    b.AddStringValue(GraphBackendIdOf(dest.Path()))
+                }
+            }
+            if subject == "copy" {
+                const dest = self.base.Store().FolderByPath(self.base.Account().IdValue(), a.Value())
+                if !dest.IsNull() {
+                    b.SetMemberName("copyToFolder")
+                    b.AddStringValue(GraphBackendIdOf(dest.Path()))
+                }
+            }
+            if subject == "read" {
+                b.SetMemberName("markAsRead")
+                b.AddBooleanValue(true)
+            }
+            if subject == "delete" {
+                b.SetMemberName("delete")
+                b.AddBooleanValue(true)
+            }
+            if subject == "category" {
+                b.SetMemberName("assignCategories")
+                b.BeginArray()
+                b.AddStringValue(a.Value())
+                b.EndArray()
+            }
+            if subject == "forward" || subject == "redirect" {
+                b.SetMemberName("forwardTo" if a.Kind() == "forward" else "redirectTo")
+                b.BeginArray()
+                b.BeginObject()
+                b.SetMemberName("emailAddress")
+                b.BeginObject()
+                b.SetMemberName("address")
+                b.AddStringValue(a.Value())
+                b.EndObject()
+                b.EndObject()
+                b.EndArray()
+            }
+        }
+        if r.Stop() {
+            b.SetMemberName("stopProcessingRules")
+            b.AddBooleanValue(true)
+        }
+        b.EndObject()
+        b.EndObject()
+        return b.GetRoot()
+    }
+}
+
+fn NoGraphBackend() GraphBackend { GraphBackend { base = NoMailBackend() cell = cells.NullCell<graphBackendData>() } }
+
+fn graphBackendFields() graphBackendData {
+
+    graphBackendData {
+        owner = NoAccountSync().Weak()
+        api = NoApiClient()
+        connected = false
+    }
+}
+
+fn freshGraphBackend() GraphBackend {
+    const cell0 = cells.NewCell(graphBackendFields())
+    GraphBackend { base = MailBackend { cell = cells.NewCell(mailBackendFields()) sort = .GraphBackend(cell0.Clone()) } cell = cell0 }
+}
+
+fn NewGraphBackend(owner AccountSync) GraphBackend {
+    const made = freshGraphBackend()
+    made.SetOwner(owner.Clone())
+    made.base.SetAccount(owner.Account())
+    made.base.SetStore(owner.Store())
+    made.SetApi(NewApiClient(owner, false))
+    made
+}
+
+fn GraphBackendSelect() String { "id,subject,from,toRecipients,ccRecipients,receivedDateTime,internetMessageId,conversationId,isRead,flag,hasAttachments,categories,importance,inferenceClassification,isDraft,parentFolderId" }
+
+fn GraphBackendOwnerOf(path String) String {
+    const bar = cells.IndexOfChar(path, 124, 0)
+    return "users/" + platform.UriEscape(cells.Substring(path, 0, bar), "@", false) + "/" if bar > 0 else "me/"
+}
+
+fn GraphBackendIdOf(path String) String {
+    const bar = cells.IndexOfChar(path, 124, 0)
+    return cells.Substring(path, bar + 1, -1) if bar > 0 else strings.Copy(path)
+}
+
+fn GraphBackendAddr(recipient jsondoc.Object) String {
+    const ea = Obj(recipient, "emailAddress")
+    if ea.IsNull() return ""
+    return NewAddress(JsStr(ea, "name", ""), JsStr(ea, "address", "")).ToHeader()
+}
+
+fn GraphBackendAddrs(list jsondoc.Array) String {
+    if list.IsNull() return ""
+    const parts = cells.Texts()
+    for n in list.GetElements().Items() {
+        const a = GraphBackendAddr(n.GetObject())
+        if a != "" {
+            parts.Add(strings.Copy(a))
+        }
+    }
+    return cells.Join(", ", parts.Copy())
+}
+
+fn GraphBackendFlagsOf(o jsondoc.Object) i32 {
+    var flags = 0
+    if Flag(o, "isRead") {
+        flags = flags | 1
+    }
+    if Flag(o, "isDraft") {
+        flags = flags | 8
+    }
+    const st = JsStr(Obj(o, "flag"), "flagStatus", "")
+    if st == "flagged" {
+        flags = flags | 2
+    }
+    if st == "complete" {
+        flags = flags | (2 | 64)
+    }
+    return flags
+}
+
+fn GraphBackendCategoriesOf(o jsondoc.Object) String {
+    const parts = cells.Texts()
+    const a = Arr(o, "categories")
+    if !a.IsNull() {
+        for n in a.GetElements().Items() {
+            parts.Add(cells.OrEmpty(n.GetString()))
+        }
+    }
+    return cells.Join(cells.CharText(31), parts.Copy())
+}
+
+fn GraphBackendHeaderOf(o jsondoc.Object) String {
+    const imp = JsStr(o, "importance", "")
+    var extra = "Importance: high\r\n" if imp == "high" else ("Importance: low\r\n" if imp == "low" else "")
+    if Flag(o, "hasAttachments") {
+        extra += "Content-Type: multipart/mixed\r\n"
+    }
+    return MailBackendSynthHeader(GraphBackendAddr(Obj(o, "from")), GraphBackendAddrs(Arr(o, "toRecipients")), GraphBackendAddrs(Arr(o, "ccRecipients")), JsStr(o, "subject", ""), IsoTime(JsStr(o, "receivedDateTime", "")), JsStr(o, "internetMessageId", ""), "", "", extra)
+}

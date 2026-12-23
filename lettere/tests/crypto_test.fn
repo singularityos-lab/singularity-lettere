@@ -1,0 +1,79 @@
+package lettere
+
+import sinty.cells
+import sinty.streams
+import sinty.platform
+import sinty.values
+import sit.gio as gio
+import std.text as strings
+
+fn shell(command String) bool {
+    const ran = streams.NewSubprocess(cells.TextsOf(["/bin/sh", "-c", strings.Copy(command)]), 32 | 8) else { return false }
+    const waited = ran.Wait(streams.NoCancellable()) else { return false }
+    waited && ran.Successful()
+}
+
+fn protectAndOpen() void {
+    const a = NewAccount()
+    a.SetEmail("alex@lettere.test")
+    a.SetFullName("Alex Tester")
+    a.SetPgpKey("alex@lettere.test")
+    a.SetSmimeCert("alex@lettere.test")
+    for smime in values.FlagsOf([false, true]).Items() {
+        const tech = "S/MIME" if smime else "OpenPGP"
+        const b = NewMessageBuilder()
+        b.SetFrom(a.Address())
+        b.To().Add(NewAddress("Alex Tester", "alex@lettere.test"))
+        b.SetSubject("Secret plan")
+        b.SetText("Meet at noon.")
+        b.SetHtml(.Some("<p>Meet at <b>noon</b>.</p>"))
+        var failure Option<values.Fault> = .None
+        while true {
+            const got = Protect(b, a, true, false, smime) else fault {
+                failure = .Some(fault)
+                break
+            }
+            b.SetBodyOverride(got.Clone())
+            const signed = Open(b.Build(false), false)
+            Check(signed.IsSigned() && signed.Ok(), tech + ": signature verifies (" + signed.Problem() + ")")
+            Check(strings.Contains(signed.Message().BodyText(), "Meet at noon"), tech + ": signed body readable")
+            const tampered = values.Replaced(BytesToString(b.Build(false)), "Meet at noon.", "Meet at five.")
+            const bad = Open(values.OctetsOfText(tampered), false)
+            Check(bad.IsSigned() && !bad.Ok(), tech + ": tampering is detected")
+            b.SetBodyOverride(values.NoOctets())
+            const got2 = Protect(b, a, true, true, smime) else fault {
+                failure = .Some(fault)
+                break
+            }
+            b.SetBodyOverride(got2.Clone())
+            const wire = BytesToString(b.Build(false))
+            Check(!strings.Contains(wire, "Meet at noon"), tech + ": body is not readable on the wire")
+            const opened = Open(b.Build(false), false)
+            Check(opened.Encrypted() && opened.Ok(), tech + ": decrypted (" + opened.Problem() + ")")
+            Check(opened.IsSigned(), tech + ": signature inside the encryption verified")
+            Check(strings.Contains(opened.Message().TextHtml(), "<b>noon</b>"), tech + ": html restored")
+            break
+        }
+        match failure {
+            Some(e): {
+                Check(false, tech + ": " + e.Message)
+            }
+            None: {}
+        }
+    }
+}
+
+fn runCrypto() void {
+    if !Have("gpg") || !Have("gpgsm") || !Have("openssl") return
+    const home = platform.MakeTemporaryFolder("lettere-gpg-XXXXXX") else fault { panic(fault.Message) }
+    discard gio.Setenv("GNUPGHOME", home, true)
+    const ok = shell("gpg --batch --pinentry-mode loopback --passphrase '' --quick-gen-key 'Alex Tester <alex@lettere.test>' default default never") && shell("cd " + home + " && openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 3 -subj '/CN=Alex Tester/emailAddress=alex@lettere.test' -addext 'keyUsage=digitalSignature,keyEncipherment' -addext 'subjectAltName=email:alex@lettere.test' 2>/dev/null") && shell("cd " + home + " && openssl pkcs12 -export -inkey key.pem -in cert.pem -out id.p12 -passout pass: 2>/dev/null") && shell("echo disable-crl-checks > " + home + "/gpgsm.conf && echo allow-loopback-pinentry > " + home + "/gpg-agent.conf") && shell("gpgsm --batch --pinentry-mode loopback --passphrase '' --import " + home + "/id.p12") && shell("gpgsm --with-colons --list-keys alex@lettere.test | awk -F: '/^fpr/ {print $10 \" S relax\"; exit}' >> " + home + "/trustlist.txt && gpgconf --reload gpg-agent")
+    if ok { protectAndOpen() }
+    discard shell("gpgconf --kill all")
+    discard shell("rm -rf -- '" + home + "'")
+}
+
+test "mail is signed and encrypted, and tampering shows" {
+    waitFor(fn() void { runCrypto() })
+    expect(Failures() == 0)
+}
