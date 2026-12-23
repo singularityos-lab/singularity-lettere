@@ -160,7 +160,9 @@ struct HtmlEditor implements cells.Handle<HtmlEditor> {
     }
 
     fn Dispose(self) void {
-        const popover = self.cell.Edit(fn(&data htmlEditorData) Option<sit.Popover> { replace data.mentionPopover with .None }) else { return }
+        var held Option<sit.Popover> = .None
+        self.cell.Edit(fn(&data htmlEditorData) void capture(&held) { held = replace data.mentionPopover with .None })
+        const popover = held else { return }
         popover.Unparent()
     }
 

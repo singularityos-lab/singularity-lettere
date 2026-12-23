@@ -935,7 +935,7 @@ fn Latin1ToUtf8(data values.Octets) String {
 
 fn BytesToString(data values.Octets) String {
     const sb = cells.NewWriter()
-    sb.Append(cells.Substring(data.Text(), 0, data.Size()))
+    sb.Append(values.TextFrom(data, 0))
     const s = sb.Text()
     if values.IsUtf8(s) return s
     return Latin1ToUtf8(data)
@@ -955,7 +955,7 @@ fn ToUtf8(data values.Octets, charset String) String {
     const cs = NormalizeCharset(charset)
     if cs == "utf-8" {
         const sb = cells.NewWriter()
-        sb.Append(cells.Substring(data.Text(), 0, data.Size()))
+        sb.Append(values.TextFrom(data, 0))
         const s = sb.Text()
         if values.IsUtf8(s) return s
         return values.ValidText(s)
@@ -970,7 +970,7 @@ fn ToUtf8(data values.Octets, charset String) String {
         }
         read = values.UlongOfI32(got.Size())
         written = values.UlongOfI32(got.Size())
-        const converted = got.Text()
+        const converted = values.TextFrom(got, 0)
         if values.IsUtf8(converted) return converted
         break
     }
@@ -1657,7 +1657,7 @@ fn ParseDate(header String) platform.DateTime {
     var month = -1
     var year = 0
     var ti = 0
-    if values.TryInt(tokens.At(0), &day) {
+    if values.TryIntIn(tokens.At(0), 10, &day) {
         for m in range(0, 12, 1) {
             if strings.StartsWith(values.Down(tokens.At(1)), Months().At(m)) {
                 month = m + 1
@@ -1670,11 +1670,11 @@ fn ParseDate(header String) platform.DateTime {
                 month = m + 1
             }
         }
-        if !values.TryInt(tokens.At(1), &day) return platform.NoDateTime()
+        if !values.TryIntIn(tokens.At(1), 10, &day) return platform.NoDateTime()
         ti = 2
     }
     if month < 0 return platform.NoDateTime()
-    if !values.TryInt(tokens.At(ti), &year) return platform.NoDateTime()
+    if !values.TryIntIn(tokens.At(ti), 10, &year) return platform.NoDateTime()
     if year < 50 {
         year += 2000
     } else {

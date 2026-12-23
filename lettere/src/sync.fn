@@ -122,6 +122,8 @@ struct accountSyncData {
     newMailEvent cells.Signal<cells.List<MessageInfo>>
     arrivedEvent cells.Signal<cells.List<MessageInfo>>
     dataChangedEvent cells.Signal<bool>
+    stateEvent cells.Signal0
+    busyEvent cells.Signal0
     foldersRemappedEvent cells.Signal<cells.Map<String, String>>
 }
 
@@ -192,7 +194,15 @@ struct AccountSync implements cells.Handle<AccountSync> {
 
     fn State(self) SyncState { cells.Read(self.cell, fn(data accountSyncData) SyncState { data.stateValue }) }
 
-    fn SetState(self, value SyncState) void { self.cell.Edit(fn(&data accountSyncData) void capture(value) { data.stateValue = value }) }
+    fn SetState(self, value SyncState) void {
+        if value == self.State() return
+        self.cell.Edit(fn(&data accountSyncData) void capture(value) { data.stateValue = value })
+        cells.Read(self.cell, fn(data accountSyncData) cells.Signal0 { data.stateEvent.Clone() }).Emit()
+    }
+
+    fn OnStateChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data accountSyncData) cells.Signal0 { data.stateEvent.Clone() }).Connect($handler) }
+
+    fn ForgetStateChanged(self, id u64) void { cells.Read(self.cell, fn(data accountSyncData) cells.Signal0 { data.stateEvent.Clone() }).Disconnect(id) }
 
     fn ErrorText(self) String { cells.Read(self.cell, fn(data accountSyncData) String { strings.Copy(data.errorText) }) }
 
@@ -208,7 +218,15 @@ struct AccountSync implements cells.Handle<AccountSync> {
 
     fn Busy(self) bool { cells.Read(self.cell, fn(data accountSyncData) bool { data.busy }) }
 
-    fn SetBusy(self, value bool) void { self.cell.Edit(fn(&data accountSyncData) void capture(value) { data.busy = value }) }
+    fn SetBusy(self, value bool) void {
+        if value == self.Busy() return
+        self.cell.Edit(fn(&data accountSyncData) void capture(value) { data.busy = value })
+        cells.Read(self.cell, fn(data accountSyncData) cells.Signal0 { data.busyEvent.Clone() }).Emit()
+    }
+
+    fn OnBusyChanged(self, $handler fn() void) u64 { cells.Read(self.cell, fn(data accountSyncData) cells.Signal0 { data.busyEvent.Clone() }).Connect($handler) }
+
+    fn ForgetBusyChanged(self, id u64) void { cells.Read(self.cell, fn(data accountSyncData) cells.Signal0 { data.busyEvent.Clone() }).Disconnect(id) }
 
     fn WorkOffline(self) bool { cells.Read(self.cell, fn(data accountSyncData) bool { data.workOffline }) }
 
@@ -1687,6 +1705,8 @@ fn accountSyncFields() accountSyncData {
         newMailEvent = cells.NewSignal<cells.List<MessageInfo>>()
         arrivedEvent = cells.NewSignal<cells.List<MessageInfo>>()
         dataChangedEvent = cells.NewSignal<bool>()
+        stateEvent = cells.NewSignal0()
+        busyEvent = cells.NewSignal0()
         foldersRemappedEvent = cells.NewSignal<cells.Map<String, String>>()
     }
 }

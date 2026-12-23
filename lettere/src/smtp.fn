@@ -205,8 +205,8 @@ struct SmtpClient implements cells.Handle<SmtpClient> {
     }
 
     fn Open(self, host String, port u16, security Security, trustedFingerprint String) Result<bool, values.Fault> {
-        var client = streams.NewSocketClient()
-        client.Timeout = 30
+        const client = streams.NewSocketClient()
+        client.SetTimeout(30)
         var failure Option<values.Fault> = .None
         while true {
             const got = client.ConnectToHost(host, port, self.Cancel()) else fault {

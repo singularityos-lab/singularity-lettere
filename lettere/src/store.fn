@@ -413,6 +413,7 @@ struct messageInfoData {
     ccList String
     date i64
     flags i32
+    flagsEvent Option<cells.Signal0>
     size i64
     hasAttachment bool
     preview String
@@ -507,7 +508,31 @@ struct MessageInfo implements cells.Handle<MessageInfo> {
 
     fn Flags(self) i32 { cells.Read(self.cell, fn(data messageInfoData) i32 { data.flags }) }
 
-    fn SetFlags(self, value i32) void { self.cell.Edit(fn(&data messageInfoData) void capture(value) { data.flags = value }) }
+    fn SetFlags(self, value i32) void {
+        if value == self.Flags() return
+        self.cell.Edit(fn(&data messageInfoData) void capture(value) { data.flags = value })
+        match cells.Read(self.cell, fn(data messageInfoData) Option<cells.Signal0> { signalCopy(data.flagsEvent) }) {
+            Some(event): event.Emit()
+            None: {}
+        }
+    }
+
+    /// Calls the handler after the flags of the message changed.
+    fn OnFlagsChanged(self, $handler fn() void) u64 {
+        const event = match cells.Read(self.cell, fn(data messageInfoData) Option<cells.Signal0> { signalCopy(data.flagsEvent) }) {
+            Some(held): held
+            None: cells.NewSignal0()
+        }
+        self.cell.Edit(fn(&data messageInfoData) void capture(event) { data.flagsEvent = .Some(event.Clone()) })
+        event.Connect($handler)
+    }
+
+    fn ForgetFlagsChanged(self, id u64) void {
+        match cells.Read(self.cell, fn(data messageInfoData) Option<cells.Signal0> { signalCopy(data.flagsEvent) }) {
+            Some(event): event.Disconnect(id)
+            None: {}
+        }
+    }
 
     fn Size(self) i64 { cells.Read(self.cell, fn(data messageInfoData) i64 { data.size }) }
 
@@ -611,6 +636,13 @@ struct MessageInfo implements cells.Handle<MessageInfo> {
     }
 }
 
+fn signalCopy(held Option<cells.Signal0>) Option<cells.Signal0> {
+    match held {
+        Some(event): .Some(event.Clone())
+        None: .None
+    }
+}
+
 fn NoMessageInfo() MessageInfo { MessageInfo { cell = cells.NullCell<messageInfoData>() } }
 
 fn messageInfoFields() messageInfoData {
@@ -633,6 +665,7 @@ fn messageInfoFields() messageInfoData {
         ccList = ""
         date = 0
         flags = 0
+        flagsEvent = .None
         size = 0
         hasAttachment = false
         preview = ""

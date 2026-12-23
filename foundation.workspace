@@ -3,3 +3,4 @@ member lettere lettere library
 member lettere.card card library
 member singularity-lettere singularity-lettere
 member lettere-inspect lettere-inspect
+member letterecardmodule card-module library

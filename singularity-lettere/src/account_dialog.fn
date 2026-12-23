@@ -211,6 +211,8 @@ struct AccountDialog implements cells.Handle<AccountDialog> {
 
     fn SetPasswordRow(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.passwordRow = .Some(value) }) }
 
+    fn HasLabelRow(self) bool { cells.Read(self.cell, fn(data accountDialogData) bool { sinty.IsPresent(data.labelRow) }) }
+
     fn LabelRow(self) sinty.EntryRow { cells.Read(self.cell, fn(data accountDialogData) sinty.EntryRow { values.Must(data.labelRow) }) }
 
     fn SetLabelRow(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.labelRow = .Some(value) }) }
@@ -223,6 +225,8 @@ struct AccountDialog implements cells.Handle<AccountDialog> {
 
     fn SetSmtp(self, value ServerRows) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.smtp = value.Clone() }) }
 
+    fn HasSignature(self) bool { cells.Read(self.cell, fn(data accountDialogData) bool { sinty.IsPresent(data.signature) }) }
+
     fn Signature(self) sit.TextView { cells.Read(self.cell, fn(data accountDialogData) sit.TextView { values.Must(data.signature) }) }
 
     fn SetSignature(self, value sit.TextView) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.signature = .Some(value) }) }
@@ -234,6 +238,8 @@ struct AccountDialog implements cells.Handle<AccountDialog> {
     fn Spinner(self) sit.Spinner { cells.Read(self.cell, fn(data accountDialogData) sit.Spinner { values.Must(data.spinner) }) }
 
     fn SetSpinner(self, value sit.Spinner) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.spinner = .Some(value) }) }
+
+    fn HasKindRow(self) bool { cells.Read(self.cell, fn(data accountDialogData) bool { sinty.IsPresent(data.kindRow) }) }
 
     fn KindRow(self) sinty.SelectionRow { cells.Read(self.cell, fn(data accountDialogData) sinty.SelectionRow { values.Must(data.kindRow) }) }
 
@@ -259,37 +265,55 @@ struct AccountDialog implements cells.Handle<AccountDialog> {
 
     fn SetServersGroup(self, value sinty.PreferencesGroup) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.serversGroup = .Some(value) }) }
 
+    fn HasIdentitiesRow(self) bool { cells.Read(self.cell, fn(data accountDialogData) bool { sinty.IsPresent(data.identitiesRow) }) }
+
     fn IdentitiesRow(self) sinty.EntryRow { cells.Read(self.cell, fn(data accountDialogData) sinty.EntryRow { values.Must(data.identitiesRow) }) }
 
     fn SetIdentitiesRow(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.identitiesRow = .Some(value) }) }
+
+    fn HasSharedRow(self) bool { cells.Read(self.cell, fn(data accountDialogData) bool { sinty.IsPresent(data.sharedRow) }) }
 
     fn SharedRow(self) sinty.EntryRow { cells.Read(self.cell, fn(data accountDialogData) sinty.EntryRow { values.Must(data.sharedRow) }) }
 
     fn SetSharedRow(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.sharedRow = .Some(value) }) }
 
+    fn HasSieveRow(self) bool { cells.Read(self.cell, fn(data accountDialogData) bool { sinty.IsPresent(data.sieveRow) }) }
+
     fn SieveRow(self) sinty.EntryRow { cells.Read(self.cell, fn(data accountDialogData) sinty.EntryRow { values.Must(data.sieveRow) }) }
 
     fn SetSieveRow(self, value sinty.EntryRow) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.sieveRow = .Some(value) }) }
+
+    fn HasSigNewRow(self) bool { cells.Read(self.cell, fn(data accountDialogData) bool { sinty.IsPresent(data.sigNewRow) }) }
 
     fn SigNewRow(self) sinty.SelectionRow { cells.Read(self.cell, fn(data accountDialogData) sinty.SelectionRow { values.Must(data.sigNewRow) }) }
 
     fn SetSigNewRow(self, value sinty.SelectionRow) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.sigNewRow = .Some(value) }) }
 
+    fn HasSigReplyRow(self) bool { cells.Read(self.cell, fn(data accountDialogData) bool { sinty.IsPresent(data.sigReplyRow) }) }
+
     fn SigReplyRow(self) sinty.SelectionRow { cells.Read(self.cell, fn(data accountDialogData) sinty.SelectionRow { values.Must(data.sigReplyRow) }) }
 
     fn SetSigReplyRow(self, value sinty.SelectionRow) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.sigReplyRow = .Some(value) }) }
+
+    fn HasSmimeRow(self) bool { cells.Read(self.cell, fn(data accountDialogData) bool { sinty.IsPresent(data.smimeRow) }) }
 
     fn SmimeRow(self) sinty.SelectionRow { cells.Read(self.cell, fn(data accountDialogData) sinty.SelectionRow { values.Must(data.smimeRow) }) }
 
     fn SetSmimeRow(self, value sinty.SelectionRow) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.smimeRow = .Some(value) }) }
 
+    fn HasPgpRow(self) bool { cells.Read(self.cell, fn(data accountDialogData) bool { sinty.IsPresent(data.pgpRow) }) }
+
     fn PgpRow(self) sinty.SelectionRow { cells.Read(self.cell, fn(data accountDialogData) sinty.SelectionRow { values.Must(data.pgpRow) }) }
 
     fn SetPgpRow(self, value sinty.SelectionRow) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.pgpRow = .Some(value) }) }
 
+    fn HasSignRow(self) bool { cells.Read(self.cell, fn(data accountDialogData) bool { sinty.IsPresent(data.signRow) }) }
+
     fn SignRow(self) sinty.SwitchRow { cells.Read(self.cell, fn(data accountDialogData) sinty.SwitchRow { values.Must(data.signRow) }) }
 
     fn SetSignRow(self, value sinty.SwitchRow) void { self.cell.Edit(fn(&data accountDialogData) void capture(value) { data.signRow = .Some(value) }) }
+
+    fn HasEncryptRow(self) bool { cells.Read(self.cell, fn(data accountDialogData) bool { sinty.IsPresent(data.encryptRow) }) }
 
     fn EncryptRow(self) sinty.SwitchRow { cells.Read(self.cell, fn(data accountDialogData) sinty.SwitchRow { values.Must(data.encryptRow) }) }
 
@@ -436,19 +460,17 @@ struct AccountDialog implements cells.Handle<AccountDialog> {
                     failure = .Some(fault)
                     break
                 }
-                data.Set(got)
+                data.Set($got)
                 const data2 = data.Clone()
                 const owner2 = owner3.Clone()
                 const f2 = f.Clone()
                 fibers.Start(fn() void capture($data2, $owner2, $f2) {
-                    const outcome2 = lettere.ImportKey(data2.Get())
                     var failure2 Option<values.Fault> = .None
                     while true {
-                        const got2 = outcome2 else fault {
+                        const ok = lettere.ImportKey(data2.Get()) else fault {
                             failure2 = .Some(fault)
                             break
                         }
-                        const ok = got2
                         owner2.ShowHint(i18n.Fill1(i18n.TrIn("singularity-lettere", "Imported %s"), cells.OrEmpty(f2.GetBasename())) if ok else i18n.Fill1(i18n.TrIn("singularity-lettere", "Can't import %s"), cells.OrEmpty(f2.GetBasename())), false, !ok)
                         const owner = owner2.Clone()
                         fibers.Start(fn() void capture($owner) {
@@ -469,20 +491,20 @@ struct AccountDialog implements cells.Handle<AccountDialog> {
     }
 
     fn SaveAdvanced(self, a lettere.Account) void {
-        if !self.SigNewRow().IsNull() {
+        if self.HasSigNewRow() {
             a.SetSigNew("" if self.SigNewRow().CurrentValue() == i18n.TrIn("singularity-lettere", "Account Signature") else self.SigNewRow().CurrentValue())
         }
-        if !self.SigReplyRow().IsNull() {
+        if self.HasSigReplyRow() {
             a.SetSigReply("" if self.SigReplyRow().CurrentValue() == i18n.TrIn("singularity-lettere", "Account Signature") else self.SigReplyRow().CurrentValue())
         }
-        if !self.IdentitiesRow().IsNull() {
+        if self.HasIdentitiesRow() {
             const parts = cells.Texts()
             for ad in lettere.ParseAddresses(self.IdentitiesRow().Entry.GetText()).Items() {
                 parts.Add(ad.ToString())
             }
             a.SetIdentities(cells.Join("\n", parts.Copy()))
         }
-        if !self.SharedRow().IsNull() {
+        if self.HasSharedRow() {
             const parts = cells.Texts()
             for x in cells.Split(self.SharedRow().Entry.GetText(), ",", 0).Items() {
                 if cells.Strip(x) != "" {
@@ -491,22 +513,22 @@ struct AccountDialog implements cells.Handle<AccountDialog> {
             }
             a.SetShared(cells.Join("\n", parts.Copy()))
         }
-        if !self.SieveRow().IsNull() {
+        if self.HasSieveRow() {
             const v = cells.Strip(self.SieveRow().Entry.GetText())
             const colon = values.LastIndexOfChar(v, 58, 0)
             a.SetSieveHost(cells.Substring(v, 0, colon) if colon > 0 else strings.Copy(v))
             a.SetSievePort(numeric.ParseInt(cells.Substring(v, colon + 1, -1)) if colon > 0 else 0)
         }
-        if !self.SmimeRow().IsNull() {
+        if self.HasSmimeRow() {
             a.SetSmimeCert(cells.Or(self.KeyIds().Get(self.SmimeRow().CurrentValue()), ""))
         }
-        if !self.PgpRow().IsNull() {
+        if self.HasPgpRow() {
             a.SetPgpKey(cells.Or(self.KeyIds().Get(self.PgpRow().CurrentValue()), ""))
         }
-        if !self.SignRow().IsNull() {
+        if self.HasSignRow() {
             a.SetSignDefault(self.SignRow().GetActive())
         }
-        if !self.EncryptRow().IsNull() {
+        if self.HasEncryptRow() {
             a.SetEncryptDefault(self.EncryptRow().GetActive())
         }
     }
@@ -515,10 +537,12 @@ struct AccountDialog implements cells.Handle<AccountDialog> {
         const group = sinty.NewDescribedPreferencesGroup(i18n.TrIn("singularity-lettere", "Online Account"), i18n.TrIn("singularity-lettere", "Server and sign-in are managed in Settings."))
         var provider = i18n.TrIn("singularity-lettere", "Online Account")
         var icon = "folder-remote-symbolic"
-        const creds = self.Existing().Online().AsOnlineCredentials()
-        if !creds.IsNull() {
-            provider = creds.Origin().ProviderName()
-            icon = creds.Origin().SymbolicIconName()
+        match self.App().Online().Attached().Get(self.Existing().IdValue()) {
+            Some(origin): {
+                provider = origin.ProviderName()
+                icon = origin.SymbolicIconName()
+            }
+            None: {}
         }
         const row = sinty.NewActionRow(provider, i18n.TrIn("singularity-lettere", "Managed in Settings, Online Accounts"))
         row.SetIconName(icon)
@@ -532,10 +556,10 @@ struct AccountDialog implements cells.Handle<AccountDialog> {
     }
 
     fn SaveManaged(self) void {
-        if !self.LabelRow().IsNull() {
+        if self.HasLabelRow() {
             self.Existing().SetLabel(cells.Strip(self.LabelRow().Entry.GetText()))
         }
-        if !self.Signature().IsNull() {
+        if self.HasSignature() {
             self.Existing().SetSignature(cells.Strip(sit.TextBufferText(self.Signature().GetBuffer())))
         }
         self.SaveAdvanced(self.Existing())
@@ -593,7 +617,7 @@ struct AccountDialog implements cells.Handle<AccountDialog> {
         if self.Existing().IsNull() {
             ok = ok && self.PasswordRow().Entry.GetText() != ""
         }
-        const api = !self.KindRow().IsNull() && (self.Protocol() == "ews" || self.Protocol() == "jmap" || self.FixedProtocol() != "")
+        const api = self.HasKindRow() && (self.Protocol() == "ews" || self.Protocol() == "jmap" || self.FixedProtocol() != "")
         if self.ServersTouched() && !api {
             ok = ok && self.Imap().Filled() && (self.Protocol() == "pop3" || self.Smtp().Filled())
         }
@@ -642,10 +666,10 @@ struct AccountDialog implements cells.Handle<AccountDialog> {
         a.SetApiUrl(cells.Strip(self.ApiRow().Entry.GetText()))
         a.SetAuthMechanism("ntlm" if self.NtlmRow().GetActive() else "")
         a.SetPopKeep(self.KeepRow().GetActive())
-        if !self.Signature().IsNull() {
+        if self.HasSignature() {
             a.SetSignature(cells.Strip(sit.TextBufferText(self.Signature().GetBuffer())))
         }
-        if !self.LabelRow().IsNull() {
+        if self.HasLabelRow() {
             a.SetLabel(cells.Strip(self.LabelRow().Entry.GetText()))
         }
         return a
@@ -790,7 +814,7 @@ struct AccountDialog implements cells.Handle<AccountDialog> {
             probe.SetAuthMechanism(a.AuthMechanism())
             probe.SetSource("online:probe")
             probe.SetImapUser(a.ImapUser())
-            probe.SetOnline(lettere.NewStaticCredentials(a.ImapUser() if a.ImapUser() != "" else a.Email(), password, false).base.Clone())
+            probe.SetOnline(lettere.NewStaticCredentials(a.ImapUser() if a.ImapUser() != "" else a.Email(), password, false).AsSource())
             self.ShowHint(i18n.Fill1(i18n.TrIn("singularity-lettere", "Connecting to %s…"), (a.ApiUrl() if a.ApiUrl() != "" else lettere.DomainOf(a.Email()))), true, false)
             var failure Option<values.Fault> = .None
             while true {
@@ -928,11 +952,11 @@ struct AccountDialog implements cells.Handle<AccountDialog> {
 
     fn ConfirmRemove(self) void {
         const dlg = sinty.NewApplicationConfirmDialog(self.App().base().Native, i18n.TrIn("singularity-lettere", "Remove Account?"), "dev.sinty.lettere", i18n.Fill1(i18n.TrIn("singularity-lettere", "Removes the local messages and password of %s. The server stays unchanged."), self.Existing().Email()), i18n.TrIn("singularity-lettere", "Remove"), sinty.ConfirmActionStyle.Destructive)
-        dlg.Dialog.Window.SetTransientFor(self.Clone())
+        dlg.Dialog.Window.SetTransientFor(self.base().Dialog.Window)
         dlg.Dialog.Window.SetModal(true)
         const owner2 = self.Clone()
         discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($owner2) {
-            if !r.Same(sinty.ConfirmResponse.Primary) return
+            if r != sinty.ConfirmResponse.Primary return
             const owner = owner2.Clone()
             fibers.Start(fn() void capture($owner) {
                 lettere.SecretsClear(owner.Existing())
@@ -1199,12 +1223,12 @@ fn NewAccountDialog(app LettereApp, existing lettere.Account) AccountDialog {
         made.SetServersTouched(true)
     }
     const owner8 = made.Clone()
-    discard made.EmailRow().OnChanged(fn() void capture($owner8) {
+    made.EmailRow().Row.OnChanged(fn() void capture($owner8) {
         owner8.UpdateHint()
         owner8.Validate()
     })
     const owner4 = made.Clone()
-    discard made.PasswordRow().OnChanged(fn() void capture($owner4) { discard owner4.Validate() })
+    made.PasswordRow().OnChanged(fn() void capture($owner4) { owner4.Validate() })
     const items = cells.NewList<sinty.EntryRow>(fn(value sinty.EntryRow) sinty.EntryRow { value }, fn(left sinty.EntryRow, right sinty.EntryRow) bool { false })
     items.Add(made.Imap().Host())
     items.Add(made.Imap().Port())
@@ -1214,7 +1238,7 @@ fn NewAccountDialog(app LettereApp, existing lettere.Account) AccountDialog {
     items.Add(made.Smtp().User())
     for r in items.Items() {
         const owner5 = made.Clone()
-        discard r.OnChanged(fn() void capture($owner5) {
+        r.OnChanged(fn() void capture($owner5) {
             if !owner5.AutoFilling() {
                 owner5.SetServersTouched(true)
             }
@@ -1231,14 +1255,14 @@ fn NewAccountDialog(app LettereApp, existing lettere.Account) AccountDialog {
     const owner7 = made.Clone()
     const existing2 = existing.Clone()
     discard made.base().OnResponse(fn(r2 sinty.ConfirmResponse) void capture($owner7, $existing2) {
-        if r2.Same(sinty.ConfirmResponse.Primary) {
+        if r2 == sinty.ConfirmResponse.Primary {
             owner7.SetHold(true)
             const owner6 = owner7.Clone()
             fibers.Start(fn() void capture($owner6) {
                 owner6.Start()
             })
         } else {
-            if r2.Same(sinty.ConfirmResponse.Secondary) && !existing2.IsNull() {
+            if r2 == sinty.ConfirmResponse.Secondary && !existing2.IsNull() {
                 owner7.SetHold(true)
                 owner7.ConfirmRemove()
             } else {

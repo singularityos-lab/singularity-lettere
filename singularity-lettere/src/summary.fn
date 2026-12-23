@@ -175,14 +175,14 @@ struct DailySummary implements cells.Handle<DailySummary> {
 
     fn EventsBetween(self, start platform.DateTime, end platform.DateTime) cells.List<sinty.CalendarEvent> {
         const calendars = self.Calendars()
-        const first = gio.NewDateTimeFromUnixLocal(start.ToUnix())
-        const last = gio.NewDateTimeFromUnixLocal(end.ToUnix())
+        const first = gio.NewDateTimeFromUnixLocal(start.ToUnix()) else { return noEvents() }
+        const last = gio.NewDateTimeFromUnixLocal(end.ToUnix()) else { return noEvents() }
         fibers.Await<cells.List<sinty.CalendarEvent>>(fn(answer fibers.Answer<cells.List<sinty.CalendarEvent>>) void capture(calendars, first, last) {
             const answer2 = answer.Clone()
-            calendars.GetEvents(first, last, fn(found collections.Vec<sinty.CalendarEvent>) void capture($answer2) {
-                const list = cells.NewList<sinty.CalendarEvent>(fn(value sinty.CalendarEvent) sinty.CalendarEvent { value.Clone() }, fn(left sinty.CalendarEvent, right sinty.CalendarEvent) bool { false })
+            calendars.GetEvents(first, last, fn($found collections.Vec<sinty.CalendarEvent>) void capture($answer2) {
+                const list = noEvents()
                 found.Each(fn(index i32, event sinty.CalendarEvent) void capture(list) { list.Add(event.Clone()) })
-                answer2.Give(list)
+                answer2.Give($list)
             })
         })
     }
@@ -215,7 +215,7 @@ struct DailySummary implements cells.Handle<DailySummary> {
             const owner2 = self.Clone()
             const message2 = message.Clone()
             discard row2.OnActivated(fn() void capture($owner2, $message2) {
-                owner2.App().base().Native.ActivateAction("show-message", .Some(appcore.VariantInt64(message2.IdValue())))
+                owner2.App().base().Native.ActivateAction("show-message", .Some(appcore.VariantInt64(message2.IdValue()).Value()))
             })
             self.Mail().AddRow(row2.AsWidget())
         }
@@ -235,7 +235,7 @@ struct DailySummary implements cells.Handle<DailySummary> {
             const owner = self.Clone()
             const message2 = message.Clone()
             discard row2.OnActivated(fn() void capture($owner, $message2) {
-                owner.App().base().Native.ActivateAction("show-message", .Some(appcore.VariantInt64(message2.IdValue())))
+                owner.App().base().Native.ActivateAction("show-message", .Some(appcore.VariantInt64(message2.IdValue()).Value()))
             })
             self.Follow().AddRow(row2.AsWidget())
         }
@@ -403,4 +403,8 @@ fn NewDailySummary(app LettereApp) DailySummary {
         owner8.Refresh()
     })
     made
+}
+
+fn noEvents() cells.List<sinty.CalendarEvent> {
+    cells.NewList<sinty.CalendarEvent>(fn(value sinty.CalendarEvent) sinty.CalendarEvent { value.Clone() }, fn(left sinty.CalendarEvent, right sinty.CalendarEvent) bool { false })
 }

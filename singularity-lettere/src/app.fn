@@ -260,6 +260,8 @@ struct LettereApp implements cells.Handle<LettereApp> {
 
     fn SetSentHooks(self, value cells.Map<i64, SentHook>) void { self.cell.Edit(fn(&data lettereAppData) void capture(value) { data.sentHooks = value.Clone() }) }
 
+    fn HasFolderSection(self) bool { cells.Read(self.cell, fn(data lettereAppData) bool { sinty.IsPresent(data.folderSection) }) }
+
     fn FolderSection(self) sit.Menu { cells.Read(self.cell, fn(data lettereAppData) sit.Menu { values.Must(data.folderSection) }) }
 
     fn SetFolderSection(self, value sit.Menu) void { self.cell.Edit(fn(&data lettereAppData) void capture(value) { data.folderSection = .Some(value) }) }
@@ -437,14 +439,14 @@ struct LettereApp implements cells.Handle<LettereApp> {
             w.base().Present()
             w.ShowMessageId(v.GetInt64())
         }
-        discard show.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+        discard show.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantSeen(value)) })
         self.base().Native.AddAction(show)
         const deleteCode = sit.NewSimpleAction("delete-one-time-code", .Some("s"))
         const owner16 = self.Clone()
         const chosen2 = fn(v appcore.Variant) void capture($owner16) {
             owner16.DeleteCodeMessage(numeric.ParseInt64(v.GetString()))
         }
-        discard deleteCode.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen2) { chosen2(appcore.VariantFrom(value)) })
+        discard deleteCode.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen2) { chosen2(appcore.VariantSeen(value)) })
         self.base().Native.AddAction(deleteCode)
         const showInbox = sit.NewSimpleAction("show-inbox", .None)
         const owner17 = self.Clone()
@@ -453,14 +455,14 @@ struct LettereApp implements cells.Handle<LettereApp> {
             w.base().Present()
             w.ShowUnified()
         }
-        discard showInbox.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen3) { chosen3(appcore.VariantFrom(value)) })
+        discard showInbox.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen3) { chosen3(appcore.VariantSeen(value)) })
         self.base().Native.AddAction(showInbox)
         const daily = sit.NewSimpleAction("daily-summary", .None)
         const owner18 = self.Clone()
         const chosen4 = fn(parameter appcore.Variant) void capture($owner18) {
             owner18.ShowDailySummary(false)
         }
-        discard daily.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen4) { chosen4(appcore.VariantFrom(value)) })
+        discard daily.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen4) { chosen4(appcore.VariantSeen(value)) })
         self.base().Native.AddAction(daily)
         const composeFiles = sit.NewSimpleAction("compose-files", .Some("as"))
         const owner20 = self.Clone()
@@ -471,7 +473,7 @@ struct LettereApp implements cells.Handle<LettereApp> {
                 owner19.ComposeShared(v2.GetStrv(), .None)
             })
         }
-        discard composeFiles.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen5) { chosen5(appcore.VariantFrom(value)) })
+        discard composeFiles.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen5) { chosen5(appcore.VariantSeen(value)) })
         self.base().Native.AddAction(composeFiles)
         const composeText = sit.NewSimpleAction("compose-text", .Some("s"))
         const owner22 = self.Clone()
@@ -482,7 +484,7 @@ struct LettereApp implements cells.Handle<LettereApp> {
                 owner21.ComposeShared(cells.Texts(), .Some(v2.GetString()))
             })
         }
-        discard composeText.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen6) { chosen6(appcore.VariantFrom(value)) })
+        discard composeText.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen6) { chosen6(appcore.VariantSeen(value)) })
         self.base().Native.AddAction(composeText)
     }
 
@@ -496,7 +498,7 @@ struct LettereApp implements cells.Handle<LettereApp> {
             w.ComposeText(cells.OrEmpty(text))
             return
         }
-        var list = cells.NewList<platform.File>(fn(value platform.File) platform.File { value.Clone() }, fn(left platform.File, right platform.File) bool { false })
+        const list = fileList()
         for uri in uris.Items() {
             list.Add(platform.FileForUri(uri))
         }
@@ -547,7 +549,7 @@ struct LettereApp implements cells.Handle<LettereApp> {
         var i = 0
         while i < panes.Rows() {
             const it = sit.NewMenuItem(.Some(panes.At(i, 0)), .None)
-            it.SetActionAndTargetValue(.Some("win.reading-pane"), .Some(appcore.VariantString(panes.At(i, 1))))
+            it.SetActionAndTargetValue(.Some("win.reading-pane"), .Some(appcore.VariantString(panes.At(i, 1)).Value()))
             pane.AppendItem(it)
             i += 1
         }
@@ -584,7 +586,7 @@ struct LettereApp implements cells.Handle<LettereApp> {
         const chosen = fn(parameter appcore.Variant) void capture($owner) {
             sinty.ApplicationWindows(owner.base().Native).Each(fn(index i32, window sit.Window) void { window.Close() })
         }
-        discard quit.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+        discard quit.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantSeen(value)) })
         self.base().Native.AddAction(quit)
         const settingsAction = sit.NewSimpleAction("settings", .None)
         const owner2 = self.Clone()
@@ -594,7 +596,7 @@ struct LettereApp implements cells.Handle<LettereApp> {
                 owner2.EmitToast(i18n.TrIn("singularity-lettere", "The Settings app is not available"), .None, NoToastAction())
             }
         }
-        discard settingsAction.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen2) { chosen2(appcore.VariantFrom(value)) })
+        discard settingsAction.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen2) { chosen2(appcore.VariantSeen(value)) })
         self.base().Native.AddAction(settingsAction)
         var about = sinty.NewAboutInfo()
         about.Name = "Lettere"
@@ -602,7 +604,7 @@ struct LettereApp implements cells.Handle<LettereApp> {
         about.Description = i18n.TrIn("singularity-lettere", "Read and write email with any IMAP and SMTP account, online or offline.")
         about.Website = "https://github.com/singularityos-lab/singularity-desktop"
         about.License = i18n.TrIn("singularity-lettere", "GNU General Public License, version 3 only")
-        self.base().SetAbout(about)
+        self.base().SetAbout($about)
         self.base().SetAccels("app.quit", ["<Control>q"])
         self.base().SetAccels("app.settings", ["<Control>comma"])
         self.base().SetAccels("win.compose", ["<Control>n"])
@@ -646,14 +648,14 @@ struct LettereApp implements cells.Handle<LettereApp> {
     }
 
     fn RebuildFolderMenu(self) void {
-        if self.FolderSection().IsNull() return
+        if !self.HasFolderSection() return
         self.FolderSection().RemoveAll()
         const many = self.Accounts().Accounts().Size() > 1
         for a in self.Accounts().Accounts().Items() {
             for f in self.Store().Folders(a.IdValue()).Items() {
                 const label = a.DisplayName() + ": " + f.DisplayName() if many else f.DisplayName()
                 const item = sit.NewMenuItem(.Some(strings.Copy(label)), .None)
-                item.SetActionAndTargetValue(.Some("win.folder"), .Some(appcore.VariantInt64(f.IdValue())))
+                item.SetActionAndTargetValue(.Some("win.folder"), .Some(appcore.VariantInt64(f.IdValue()).Value()))
                 self.FolderSection().AppendItem(item)
             }
         }
@@ -1220,10 +1222,10 @@ struct LettereApp implements cells.Handle<LettereApp> {
         b.SetSubject(tpl.Subject() if tpl.Subject() != "" else "Re: " + m.Subject())
         b.SetInReplyTo(m.MessageId())
         b.SetReferences(cells.Strip(m.References() + " " + m.MessageId()))
-        b.SetHtml(tpl.Html())
+        b.SetHtml(.Some(tpl.Html()))
         b.SetText(lettere.ToText(tpl.Html()))
         b.ExtraHeaders().Add(lettere.NewHeaderField("Auto-Submitted", "auto-replied"))
-        discard self.QueueMessage(s.Account(), b, NoSentHook())
+        discard self.QueueMessage(s.Account(), b, NoSentHook(), 0)
     }
 
     fn ForwardAsAttachment(self, a lettere.Account, m lettere.MessageInfo, to String) void {
@@ -1441,7 +1443,7 @@ struct LettereApp implements cells.Handle<LettereApp> {
         if target.Url() != "" {
             const target2 = target.Clone()
             fibers.Start(fn() void capture($target2, parent) {
-                discard sit.NewUriLauncher(target2.Url()).Launch(parent, .None)
+                discard appcore.OpenUri(target2.Url(), parent)
             })
             return
         }

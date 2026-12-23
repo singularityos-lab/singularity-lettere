@@ -191,7 +191,7 @@ fn addIntent(app LettereApp, name String, description String, schema String, ris
         const held2 = held.Clone()
         fibers.Start(fn() void capture($kept, $app3, $held2) {
             const args = decodeShared(kept.Arguments)
-            const outcome = held2.With(fn(work intentWork) Result<jsondoc.Node, values.Fault> capture(app3, args) { callIntent(work.run, app3, args) })
+            const outcome = cells.Read(held2, fn(work intentWork) Result<jsondoc.Node, values.Fault> capture(app3, args) { callIntent(work.run, app3, args) })
             match outcome {
                 Ok(node): { sinty.ReplyIntent(kept, nodeText(node)) }
                 Err(fault): { sinty.FailIntent(kept, intentFailure(fault), fault.Message) }
@@ -314,7 +314,7 @@ fn intentSearch(app LettereApp, args jsondoc.Object) Result<jsondoc.Node, values
     const limit = clamped(args.GetIntMember("limit"), 1, 200) if args.HasMember("limit") else 30
     const hits = app.Store().Search(LettereIntentsText(args, "query"))
     const list = cells.Handles<lettere.MessageInfo>()
-    for id in hits.Items() {
+    for id in hits.Keys().Items() {
         const m = app.Store().Message(id)
         if !m.IsNull() { list.Add(m.Clone()) }
     }

@@ -265,17 +265,9 @@ struct HubBridge implements cells.Handle<HubBridge> {
         }
         const f2 = f.Clone()
         fibers.Start(fn() void capture($f2) {
-            const outcome = sit.NewFileLauncher(.Some(f2.Clone())).Launch(.None, .None)
-            var failure2 Option<values.Fault> = .None
-            while true {
-                discard outcome
-                break
-            }
-            match failure2 {
-                Some(e): {
-                    values.Warn("lettere: hub: " + e.Message)
-                }
-                None: {}
+            match appcore.OpenFile(f2, .None) {
+                Ok(_): {}
+                Err(e): { values.Warn("lettere: hub: " + e.Message) }
             }
         })
     }
@@ -338,7 +330,7 @@ struct HubBridge implements cells.Handle<HubBridge> {
             }
         }
         if actionValue == "open" {
-            self.App().base().Native.ActivateAction("show-message", .Some(appcore.VariantInt64(m.IdValue())))
+            self.App().base().Native.ActivateAction("show-message", .Some(appcore.VariantInt64(m.IdValue()).Value()))
         }
         if actionValue == "reply" || actionValue == "reply-all" || actionValue == "forward" {
             self.App().Respond(m.IdValue(), actionValue)

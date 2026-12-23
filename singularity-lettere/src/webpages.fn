@@ -29,7 +29,7 @@ fn evaluate(page webview.WebView, script String, world Option<String>) Result<pa
             given.Give(pageAnswer { Text = strings.Copy(found.Value.Text) Json = strings.Copy(found.Value.Json) Error = cells.CopyOption(found.Error) })
         })
     })
-    match answer.Error {
+    match cells.CopyOption(answer.Error) {
         Some(message): { return .Err(values.NewFault("WebKit.JavascriptError.SCRIPT_FAILED", message)) }
         None: {}
     }
@@ -43,7 +43,7 @@ fn evaluateText(page webview.WebView, script String) String {
 }
 
 /// Returns the languages as the page context takes them.
-fn languageList(names cells.List<String>) own col.Vec<String> {
+fn languageList(names cells.List<String>) col.Vec<String> {
     var made = col.NewVec<String>()
     for name in names.Items() { made.Push(strings.Copy(name)) }
     made

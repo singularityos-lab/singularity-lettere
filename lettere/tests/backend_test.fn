@@ -606,21 +606,13 @@ fn RunBodyPriority(store Store) void {
         const target2 = target3.Clone()
         const downloaded2 = downloaded3.Clone()
         fibers.Start(fn() void capture($s2, $store2, $target2, $downloaded2) {
-            const outcome = s2.LoadBody(store2.Message(target2.Get()))
-            var failure Option<values.Fault> = .None
-            while true {
-                const got = outcome else fault {
-                    failure = .Some(fault)
-                    break
+            match s2.LoadBody(store2.Message(target2.Get())) {
+                Ok(got): {
+                    downloaded2.Set(!got.IsNull())
                 }
-                downloaded2.Set(!got.IsNull())
-                break
-            }
-            match failure {
-                Some(e): {
+                Err(e): {
                     Check(false, "foreground body: " + e.Message)
                 }
-                None: {}
             }
         })
     })
@@ -651,22 +643,14 @@ fn RunBodyDuringHeaders(store Store) void {
         const downloaded2 = downloaded3.Clone()
         const backend2 = backend3.Clone()
         fibers.Start(fn() void capture($s2, $store2, id, $downloaded2, $backend2) {
-            const outcome = s2.LoadBody(store2.Message(id))
-            var failure Option<values.Fault> = .None
-            while true {
-                const got = outcome else fault {
-                    failure = .Some(fault)
-                    break
+            match s2.LoadBody(store2.Message(id)) {
+                Ok(got): {
+                    downloaded2.Set(!got.IsNull())
+                    Check(!backend2.HeadersFinished(), "stateless body fetch does not wait for header sync")
                 }
-                downloaded2.Set(!got.IsNull())
-                Check(!backend2.HeadersFinished(), "stateless body fetch does not wait for header sync")
-                break
-            }
-            match failure {
-                Some(e): {
+                Err(e): {
                     Check(false, "foreground body during header sync: " + e.Message)
                 }
-                None: {}
             }
         })
     })

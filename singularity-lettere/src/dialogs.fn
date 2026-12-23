@@ -87,7 +87,7 @@ fn NewWhenDialog(app LettereApp, title String, initial i64, actionValue String) 
     made.base().CustomArea().Append(row)
     const owner = made.Clone()
     discard made.base().OnResponse(fn(r sinty.ConfirmResponse) void capture($owner) {
-        if !r.Same(sinty.ConfirmResponse.Primary) return
+        if r != sinty.ConfirmResponse.Primary return
         const place = owner.DatePicker()
         const d = platform.DateTimeLocal(place.GetYear(), place.GetMonth() + 1, place.GetDay(), 0, 0, 0.0)
         const t = platform.DateTimeLocal(d.GetYear(), d.GetMonth(), d.GetDayOfMonth(), owner.TimePicker().Hour(), owner.TimePicker().Minute(), 0.0)
@@ -125,7 +125,7 @@ struct CategoriesDialog implements cells.Handle<CategoriesDialog> {
 
     fn Fill(self) void {
         self.Group().Clear()
-        for c in self.App().Categories().base.Items().Items() {
+        for c in self.App().Categories().Items().Items() {
             const row = sinty.NewActionRow(c.Name(), "")
             const color = sinty.NewColorPickerButton(CategoriesDialogParse(c.Color()))
             color.Button.SetValign(sit.Align.Center)
@@ -135,7 +135,7 @@ struct CategoriesDialog implements cells.Handle<CategoriesDialog> {
             const owner = self.Clone()
             discard color.OnColorChanged(fn(rgba sinty.Color) void capture($item2, $owner) {
                 item2.SetColor("#" + values.Hex(values.UlongOfI32(values.IntOfF64(rgba.Red * 255.0)), 2) + values.Hex(values.UlongOfI32(values.IntOfF64(rgba.Green * 255.0)), 2) + values.Hex(values.UlongOfI32(values.IntOfF64(rgba.Blue * 255.0)), 2))
-                owner.App().Categories().base.Save()
+                owner.App().Categories().Save()
             })
             row.AddSuffix(color.Button)
             const del = sit.NewButtonFromIconName("user-trash-symbolic")
@@ -145,7 +145,7 @@ struct CategoriesDialog implements cells.Handle<CategoriesDialog> {
             const owner2 = self.Clone()
             const item3 = item.Clone()
             discard del.OnClicked(fn() void capture($owner2, $item3) {
-                owner2.App().Categories().base.Remove(item3.Name())
+                owner2.App().Categories().Remove(item3.Name())
                 owner2.Fill()
             })
             row.AddSuffix(del)
@@ -207,22 +207,12 @@ fn NewCategoriesDialog(app LettereApp) CategoriesDialog {
     made
 }
 
-fn CategoriesDialogParse(hex String) sit.Rgba {
-    const c = sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
-    const parsed = sit.ParseRgba(hex)
-    match parsed {
-        Some(color): { c = color }
-        None: {}
+fn CategoriesDialogParse(hex String) sinty.Color {
+    const parsed = sinty.ParseColor(hex) else {
+        const fallback = sinty.ParseColor("#3584e4") else { return sinty.Rgba(0.0, 0.0, 0.0, 0.0) }
+        return fallback
     }
-    if !parsed.IsSome() {
-        const parsed2 = sit.ParseRgba("#3584e4")
-        match parsed2 {
-            Some(color2): { c = color2 }
-            None: {}
-        }
-        discard parsed2.IsSome()
-    }
-    return c
+    parsed
 }
 
 struct rulesDialogData {
@@ -295,7 +285,7 @@ struct RulesDialog implements cells.Handle<RulesDialog> {
 
     fn Edit(self, rule lettere.Rule, m lettere.MessageInfo) void {
         const dlg = NewRuleEditor(self.App(), rule, m)
-        dlg.base().Dialog.Window.SetTransientFor(self.Clone())
+        dlg.base().Dialog.Window.SetTransientFor(self.base().Window)
         const owner = self.Clone()
         discard dlg.OnSaved(fn() void capture($owner) {
             owner.Fill()
@@ -610,7 +600,7 @@ struct RuleEditor implements cells.Handle<RuleEditor> {
         }
         if ac.Kind() == "category" {
             var names = cells.Texts()
-            for cat in self.App().Categories().base.Items().Items() {
+            for cat in self.App().Categories().Items().Items() {
                 names.Add(cat.Name())
             }
             if names.Size() == 0 return
@@ -790,7 +780,7 @@ fn NewRuleEditor(app LettereApp, existing lettere.Rule, m lettere.MessageInfo) R
     const owner4 = made.Clone()
     const app3 = app.Clone()
     discard made.base().OnResponse(fn(r sinty.ConfirmResponse) void capture($owner4, $app3) {
-        if !r.Same(sinty.ConfirmResponse.Primary) return
+        if r != sinty.ConfirmResponse.Primary return
         owner4.Rule().SetName(cells.Strip(owner4.NameRow().Entry.GetText()))
         owner4.Rule().SetMatchAll(owner4.AllRow().GetActive())
         owner4.Rule().SetStop(owner4.StopRow().GetActive())
@@ -889,7 +879,7 @@ struct QuickStepsDialog implements cells.Handle<QuickStepsDialog> {
             rule.Actions().Add(lettere.NewRuleAction("read", ""))
         }
         const dlg = NewStepEditor(self.App(), rule)
-        dlg.base().Dialog.Window.SetTransientFor(self.Clone())
+        dlg.base().Dialog.Window.SetTransientFor(self.base().Window)
         const existing2 = existing.Clone()
         const owner = self.Clone()
         const rule2 = rule.Clone()
@@ -1057,7 +1047,7 @@ fn NewStepEditor(app LettereApp, rule lettere.Rule) StepEditor {
         for act in rule3.Actions().Items() {
             const ac = act.Clone()
             const row = sit.NewBox(sit.Orientation.Horizontal, 6)
-            const d = sinty.NewChoiceButtonFromStrings(values.PlainTexts(alabels3))
+            const d = sinty.NewChoiceButtonFromStrings(values.PlainTexts(alabels2.Get()))
             for i in range(0, aids3.Size(), 1) {
                 if strings.Equal(aids3.At(i), ac.Kind()) {
                     d.SetSelected(values.UintOfI32(i))
@@ -1102,7 +1092,7 @@ fn NewStepEditor(app LettereApp, rule lettere.Rule) StepEditor {
     const rule5 = rule.Clone()
     const owner2 = made.Clone()
     discard made.base().OnResponse(fn(r sinty.ConfirmResponse) void capture($rule5, name, $owner2) {
-        if !r.Same(sinty.ConfirmResponse.Primary) return
+        if r != sinty.ConfirmResponse.Primary return
         rule5.SetName(cells.Strip(name.Entry.GetText()) if cells.Strip(name.Entry.GetText()) != "" else i18n.TrIn("singularity-lettere", "Quick Step"))
         owner2.EmitDone()
     })
@@ -1178,7 +1168,7 @@ struct TextItemsDialog implements cells.Handle<TextItemsDialog> {
 
     fn Edit(self, existing lettere.NamedItem) void {
         const dlg = sinty.NewApplicationConfirmDialog(self.App().base().Native, (i18n.TrIn("singularity-lettere", "New Template") if self.Template() else i18n.TrIn("singularity-lettere", "New Signature")) if existing.IsNull() else existing.Name(), "", "", i18n.TrIn("singularity-lettere", "Save"), sinty.ConfirmActionStyle.Suggested)
-        dlg.Dialog.Window.SetTransientFor(self.Clone())
+        dlg.Dialog.Window.SetTransientFor(self.base().Window)
         dlg.Dialog.Window.SetModal(true)
         const g = sinty.NewPreferencesGroup("")
         const name = sinty.NewEntryRow(i18n.TrIn("singularity-lettere", "Name"), "")
@@ -1253,7 +1243,7 @@ struct TextItemsDialog implements cells.Handle<TextItemsDialog> {
         const subj3 = subj.Clone()
         const owner2 = self.Clone()
         discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture(name, $editor6, $existing3, $subj3, $owner2) {
-            if !r.Same(sinty.ConfirmResponse.Primary) || cells.Strip(name.Entry.GetText()) == "" return
+            if r != sinty.ConfirmResponse.Primary || cells.Strip(name.Entry.GetText()) == "" return
             const editor5 = editor6.Clone()
             const existing2 = existing3.Clone()
             const owner = owner2.Clone()
@@ -1463,7 +1453,7 @@ fn NewSweepDialog(app LettereApp, m lettere.MessageInfo) SweepDialog {
     const choices2 = choices.Clone()
     const owner = made.Clone()
     discard made.base().OnResponse(fn(r sinty.ConfirmResponse) void capture($app3, $m2, $all2, $choices2, sel, always, $owner) {
-        if !r.Same(sinty.ConfirmResponse.Primary) return
+        if r != sinty.ConfirmResponse.Primary return
         const s = values.ValueOr<lettere.AccountSync>(app3.Syncs().Get(m2.Account()), lettere.NoAccountSync())
         if s.IsNull() || all2.Size() == 0 return
         const targets = cells.Handles<lettere.MessageInfo>()
@@ -1659,7 +1649,7 @@ struct AutoReplyDialog implements cells.Handle<AutoReplyDialog> {
 
     fn Pick(self, isStart bool) void {
         const dlg = NewWhenDialog(self.App(), i18n.TrIn("singularity-lettere", "From") if isStart else i18n.TrIn("singularity-lettere", "Until"), self.Start() if isStart else self.End(), i18n.TrIn("singularity-lettere", "Choose"))
-        dlg.base().Dialog.Window.SetTransientFor(self.Clone())
+        dlg.base().Dialog.Window.SetTransientFor(self.base().Dialog.Window)
         const owner = self.Clone()
         discard dlg.OnChosen(fn(t i64) void capture(isStart, $owner) {
             if isStart {
@@ -1818,7 +1808,7 @@ fn NewAutoReplyDialog(app LettereApp, sync lettere.AccountSync) AutoReplyDialog 
     })
     const owner5 = made.Clone()
     discard made.base().OnResponse(fn(r sinty.ConfirmResponse) void capture($owner5) {
-        if r.Same(sinty.ConfirmResponse.Primary) {
+        if r == sinty.ConfirmResponse.Primary {
             const owner4 = owner5.Clone()
             fibers.Start(fn() void capture($owner4) {
                 owner4.Save()
@@ -2067,7 +2057,7 @@ fn NewMergeDialog(app LettereApp, account lettere.Account) MergeDialog {
     made.base().SetPrimarySensitive(false)
     const owner6 = made.Clone()
     discard made.base().OnResponse(fn(r sinty.ConfirmResponse) void capture($owner6) {
-        if r.Same(sinty.ConfirmResponse.Primary) {
+        if r == sinty.ConfirmResponse.Primary {
             const owner5 = owner6.Clone()
             fibers.Start(fn() void capture($owner5) {
                 owner5.Send()

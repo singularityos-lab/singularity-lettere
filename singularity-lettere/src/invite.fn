@@ -96,7 +96,7 @@ fn CalendarInviteParse(text String) CalendarInvite {
     const doc = sinty.IcsParse(text)
     if doc.Events.Len() == 0 return NoCalendarInvite()
     const inv = NewCalendarInvite()
-    inv.SetMethod(doc.Method if doc.Method != "" else "PUBLISH")
+    inv.SetMethod(strings.Copy(doc.Method) if doc.Method != "" else "PUBLISH")
     inv.SetText(text)
     doc.Events.Visit(0, fn(event sinty.CalendarEvent) void capture(inv) { inv.SetEvt(event) })
     inv
@@ -105,9 +105,11 @@ fn CalendarInviteParse(text String) CalendarInvite {
 fn eventOf(held Option<sinty.CalendarEvent>) sinty.CalendarEvent {
     match held {
         Some(event): event.Clone()
-        None: sinty.NewCalendarEvent(gio.NewDateTimeFromUnixLocal(0), gio.NewDateTimeFromUnixLocal(0))
+        None: sinty.NewCalendarEvent(localMoment(0), localMoment(0))
     }
 }
+
+fn localMoment(seconds i64) gio.DateTime { values.Must(gio.NewDateTimeFromUnixLocal(seconds)) }
 
 fn localFormat(moment gio.DateTime, pattern String) String {
     const here = moment.ToLocal() else { return "" }
@@ -119,7 +121,7 @@ fn attendeeStatus(attendees collections.Vec<sinty.CalendarAttendee>, email Strin
     const wanted = values.Down(email)
     for index in range(0, attendees.Len(), 1) {
         const person = attendeeAt(attendees, index)
-        if values.Down(person.Email) == wanted return person.Status
+        if values.Down(person.Email) == wanted return strings.Copy(person.Status)
     }
     ""
 }
@@ -199,14 +201,14 @@ struct CalendarBridge implements cells.Handle<CalendarBridge> {
     fn BusyBetween(self, start platform.DateTime, end platform.DateTime) cells.List<sinty.CalendarEvent> {
         self.Ensure()
         const manager = self.Manager()
-        const first = gio.NewDateTimeFromUnixLocal(start.ToUnix())
-        const last = gio.NewDateTimeFromUnixLocal(end.ToUnix())
+        const first = localMoment(start.ToUnix())
+        const last = localMoment(end.ToUnix())
         fibers.Await<cells.List<sinty.CalendarEvent>>(fn(answer fibers.Answer<cells.List<sinty.CalendarEvent>>) void capture(manager, first, last) {
             const answer2 = answer.Clone()
-            manager.GetEvents(first, last, fn(found collections.Vec<sinty.CalendarEvent>) void capture($answer2) {
+            manager.GetEvents(first, last, fn($found collections.Vec<sinty.CalendarEvent>) void capture($answer2) {
                 const list = cells.NewList<sinty.CalendarEvent>(fn(value sinty.CalendarEvent) sinty.CalendarEvent { value.Clone() }, fn(left sinty.CalendarEvent, right sinty.CalendarEvent) bool { false })
                 found.Each(fn(index i32, event sinty.CalendarEvent) void capture(list) { list.Add(event.Clone()) })
-                answer2.Give(list)
+                answer2.Give($list)
             })
         })
     }
@@ -337,11 +339,11 @@ struct InviteCard implements cells.Handle<InviteCard> {
     fn MyEmail(self) String {
         const a = self.MyAccount()
         if a.IsNull() return ""
-        const attendees = self.Invite().Evt().Attendees
+        const attendeesOf = self.Invite().Evt()
         for id in a.IdentityList().Items() {
-            for index in range(0, attendees.Len(), 1) {
-                const person = attendeeAt(attendees, index)
-                if values.Down(person.Email) == values.Down(id.Email()) return person.Email
+            for index in range(0, attendeesOf.Attendees.Len(), 1) {
+                const person = attendeeAt(attendeesOf.Attendees, index)
+                if values.Down(person.Email) == values.Down(id.Email()) return strings.Copy(person.Email)
             }
         }
         a.Email()
@@ -390,9 +392,9 @@ struct InviteCard implements cells.Handle<InviteCard> {
             if known { self.offer(i18n.TrIn("singularity-lettere", "Remove from Calendar"), true, fn(card InviteCard) void { card.RemoveEvent() }) }
         }
         if subject == "REPLY" {
-            const attendees = self.Invite().Evt().Attendees
-            const who = attendeeAt(attendees, 0).DisplayName() if attendees.Len() > 0 else i18n.TrIn("singularity-lettere", "An attendee")
-            self.Status().SetLabel(InviteCardReplyText(who, attendeeAt(attendees, 0).Status))
+            const attendeesOf = self.Invite().Evt()
+            const who = attendeeAt(attendeesOf.Attendees, 0).DisplayName() if attendeesOf.Attendees.Len() > 0 else i18n.TrIn("singularity-lettere", "An attendee")
+            self.Status().SetLabel(InviteCardReplyText(who, attendeeAt(attendeesOf.Attendees, 0).Status))
             if known { self.offer(i18n.TrIn("singularity-lettere", "Update Calendar"), true, fn(card InviteCard) void { card.ApplyReply() }) }
         }
         if subject == "COUNTER" {
@@ -461,14 +463,14 @@ struct InviteCard implements cells.Handle<InviteCard> {
     }
 
     fn dropEvent(self) void {
-        const id = self.Invite().Evt().Id
+        const id = strings.Copy(self.Invite().Evt().Id)
         const held = CalendarBridgeGetDefault().HolderOf(id) else { return }
         held.holder.DeleteEvent(id)
     }
 
     fn SendReply(self, st String, ics String, method String) void {
         const a = self.MyAccount()
-        const found = self.Invite().Evt().Organizer
+        const found = strings.Copy(self.Invite().Evt().Organizer)
         const organizer = strings.Copy(found)
         if a.IsNull() || organizer == "" return
         var word Option<String> = .None
@@ -491,17 +493,17 @@ struct InviteCard implements cells.Handle<InviteCard> {
             ident = lettere.NewAddress(a.FullName(), me)
         }
         b.SetFrom(ident.Clone())
-        const found2 = self.Invite().Evt().OrganizerName
+        const found2 = strings.Copy(self.Invite().Evt().OrganizerName)
         b.To().Add(lettere.NewAddress(strings.Copy(found2), organizer))
-        const found3 = self.Invite().Evt().Title
+        const found3 = strings.Copy(self.Invite().Evt().Title)
         b.SetSubject(cells.OrEmpty(word) + ": " + (strings.Copy(found3)))
-        const found4 = self.Invite().Evt().Title
+        const found4 = strings.Copy(self.Invite().Evt().Title)
         b.SetText(cells.OrEmpty(word) + "\n\n" + (strings.Copy(found4)) + "\n" + self.Invite().WhenText())
         const att = lettere.NewOutgoingAttachment("invite.ics", "text/calendar; method=" + method, values.OctetsOfText(ics))
         att.SetMethod(strings.Copy(method))
         b.Attachments().Add(att.Clone())
         discard self.App().QueueMessage(a, b, NoSentHook(), 0)
-        self.EmitToast(i18n.Fill1(i18n.TrIn("singularity-lettere", "Your answer was sent to %s"), (self.Invite().Evt().OrganizerName if self.Invite().Evt().OrganizerName != "" else strings.Copy(organizer))))
+        self.EmitToast(i18n.Fill1(i18n.TrIn("singularity-lettere", "Your answer was sent to %s"), (strings.Copy(self.Invite().Evt().OrganizerName) if self.Invite().Evt().OrganizerName != "" else strings.Copy(organizer))))
     }
 
     fn Propose(self) void {
@@ -518,8 +520,8 @@ struct InviteCard implements cells.Handle<InviteCard> {
         const owner = self.Clone()
         discard dlg.OnChosen(fn(start platform.DateTime, end platform.DateTime) void capture($owner) {
             var e = owner.WithStatus(owner.Invite().Evt(), "TENTATIVE")
-            e.StartTime = gio.NewDateTimeFromUnixLocal(start.ToUnix())
-            e.EndTime = gio.NewDateTimeFromUnixLocal(end.ToUnix())
+            e.StartTime = localMoment(start.ToUnix())
+            e.EndTime = localMoment(end.ToUnix())
             var list = collections.NewVec<sinty.CalendarEvent>()
             list.Push($e)
             owner.SendReply("COUNTER", sinty.IcsSerialize(list, "COUNTER"), "COUNTER")
@@ -534,21 +536,21 @@ struct InviteCard implements cells.Handle<InviteCard> {
     }
 
     fn ApplyReply(self) void {
-        const answers = self.Invite().Evt().Attendees
+        const answersOf = self.Invite().Evt()
         const held = CalendarBridgeGetDefault().HolderOf(self.Invite().Evt().Id) else { return }
-        if answers.Len() == 0 return
+        if answersOf.Attendees.Len() == 0 return
         var e = held.event.Clone()
         var list = collections.NewVec<sinty.CalendarAttendee>()
         for index in range(0, held.event.Attendees.Len(), 1) {
             var person = attendeeAt(held.event.Attendees, index)
-            for at in range(0, answers.Len(), 1) {
-                const answer = attendeeAt(answers, at)
+            for at in range(0, answersOf.Attendees.Len(), 1) {
+                const answer = attendeeAt(answersOf.Attendees, at)
                 if values.Down(person.Email) == values.Down(answer.Email) { person.Status = strings.Copy(answer.Status) }
             }
             list.Push($person)
         }
-        for at in range(0, answers.Len(), 1) {
-            const answer = attendeeAt(answers, at)
+        for at in range(0, answersOf.Attendees.Len(), 1) {
+            const answer = attendeeAt(answersOf.Attendees, at)
             if !hasAttendee(list, answer.Email) { list.Push(answer.Clone()) }
         }
         e.Attendees = list
@@ -626,7 +628,7 @@ fn NewInviteCard(app LettereApp, invite CalendarInvite, message lettere.MessageI
     head.Append(icon)
     const textsValue = sit.NewBox(sit.Orientation.Vertical, 2)
     textsValue.SetHexpand(true)
-    const found = invite.Evt().Title
+    const found = strings.Copy(invite.Evt().Title)
     const title = sit.NewLabel(strings.Copy(found) if found != "" else i18n.TrIn("singularity-lettere", "Event"))
     title.SetXalign(0)
     title.SetWrap(true)
@@ -644,7 +646,7 @@ fn NewInviteCard(app LettereApp, invite CalendarInvite, message lettere.MessageI
         textsValue.Append(where)
     }
     if invite.Evt().Organizer != "" {
-        const org = invite.Evt().OrganizerName if invite.Evt().OrganizerName != "" else invite.Evt().Organizer
+        const org = strings.Copy(invite.Evt().OrganizerName) if invite.Evt().OrganizerName != "" else strings.Copy(invite.Evt().Organizer)
         const o = sit.NewLabel(i18n.Fill1(i18n.TrIn("singularity-lettere", "Organizer: %s"), org))
         o.SetXalign(0)
         o.AddCssClass("caption")
@@ -830,7 +832,7 @@ fn NewProposeTimeDialog(app LettereApp, evt sinty.CalendarEvent) ProposeTimeDial
     })
     const owner8 = made.Clone()
     discard made.base().OnResponse(fn(r sinty.ConfirmResponse) void capture($owner8) {
-        if !r.Same(sinty.ConfirmResponse.Primary) return
+        if r != sinty.ConfirmResponse.Primary return
         const s = owner8.Picked()
         owner8.EmitChosen(s, s.AddMinutes(values.IntOfF64(owner8.Length().GetValue())))
     })

@@ -1,5 +1,6 @@
 package main
 
+import sinty
 import sinty.cells
 import sinty.i18n
 import lettere
@@ -45,6 +46,8 @@ struct MessageRow implements cells.Handle<MessageRow> {
     fn Sender(self) sit.Label { cells.Read(self.cell, fn(data messageRowData) sit.Label { values.Must(data.sender) }) }
 
     fn SetSender(self, value sit.Label) void { self.cell.Edit(fn(&data messageRowData) void capture(value) { data.sender = .Some(value) }) }
+
+    fn HasDate(self) bool { cells.Read(self.cell, fn(data messageRowData) bool { sinty.IsPresent(data.date) }) }
 
     fn Date(self) sit.Label { cells.Read(self.cell, fn(data messageRowData) sit.Label { values.Must(data.date) }) }
 
@@ -142,7 +145,7 @@ struct MessageRow implements cells.Handle<MessageRow> {
         }
         self.Cats().SetVisible(!self.Cats().GetFirstChild().IsNone())
         const owner = self.Clone()
-        self.SetFlagsHandler(m.OnNotify("flags", fn() void capture($owner) { discard owner.Sync() }))
+        self.SetFlagsHandler(m.OnFlagsChanged(fn() void capture($owner) { discard owner.Sync() }))
         self.Sync()
     }
 
@@ -182,7 +185,7 @@ struct MessageRow implements cells.Handle<MessageRow> {
 
     fn Unbind(self) void {
         if !self.Message().IsNull() && self.FlagsHandler() != 0 {
-            self.Message().DisconnectHandler(self.FlagsHandler())
+            self.Message().ForgetFlagsChanged(self.FlagsHandler())
         }
         self.SetFlagsHandler(0)
         self.SetMessage(lettere.NoMessageInfo())
@@ -422,7 +425,7 @@ fn NewAttachmentChip(a lettere.Attachment, provider DragFile) AttachmentChip {
     })
     discard drag.OnDragBegin(fn(d sit.Drag) void capture(icon, drag) {
         const paintable = sit.NewWidgetPaintable(icon)
-        drag.SetIcon(.Some(paintable), 16, 16)
+        drag.SetIcon(.Some(paintable.AsPaintable()), 16, 16)
     })
     made.base().AddController(drag)
     const click = sit.NewGestureClick()
@@ -434,7 +437,7 @@ fn NewAttachmentChip(a lettere.Attachment, provider DragFile) AttachmentChip {
         }
     })
     made.base().AddController(click)
-    made.base().SetCursor(.Some(sit.NewCursorFromName("pointer")))
+    made.base().SetCursor(sit.NewCursorFromName("pointer"))
     made
 }
 

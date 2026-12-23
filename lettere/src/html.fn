@@ -175,7 +175,7 @@ fn Entity(name String) String {
     } else {
         if strings.StartsWith(name, "#") {
             var v i64 = 0
-            if values.TryLong(cells.Substring(name, 1, -1), &v) && v > 0 && v < 0x110000 return cells.CharText(values.UintOfI64(v))
+            if values.TryLongIn(cells.Substring(name, 1, -1), 10, &v) && v > 0 && v < 0x110000 return cells.CharText(values.UintOfI64(v))
         }
     }
     return "&" + name + ";"

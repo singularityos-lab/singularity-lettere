@@ -72,9 +72,9 @@ struct MailNotifications implements cells.Handle<MailNotifications> {
 
     fn SetMessages(self, value cells.Map<u32, i64>) void { self.cell.Edit(fn(&data mailNotificationsData) void capture(value) { data.messages = value.Clone() }) }
 
-    fn Sound(self) Option<sinty.SoundPlayback> { cells.Read(self.cell, fn(data mailNotificationsData) Option<sinty.SoundPlayback> { data.sound }) }
+    fn Sound(self) Option<sinty.SoundPlayback> { cells.Read(self.cell, fn(data mailNotificationsData) Option<sinty.SoundPlayback> { playbackCopy(data.sound) }) }
 
-    fn SetSound(self, value Option<sinty.SoundPlayback>) void { self.cell.Edit(fn(&data mailNotificationsData) void capture(value) { data.sound = value }) }
+    fn SetSound(self, value Option<sinty.SoundPlayback>) void { self.cell.Edit(fn(&data mailNotificationsData) void capture(value) { data.sound = playbackCopy(value) }) }
 
     fn SoundTimer(self) u32 { cells.Read(self.cell, fn(data mailNotificationsData) u32 { data.soundTimer }) }
 
@@ -156,7 +156,7 @@ struct MailNotifications implements cells.Handle<MailNotifications> {
         if name == "ActionInvoked" && args.GetChildValue(1).GetString() == "default" {
             const message = values.ValueOr<i64>(self.Messages().Get(id), 0)
             if message > 0 {
-                self.App().ActivateAction("show-message", .Some(appcore.VariantInt64(message)))
+                self.App().ActivateAction("show-message", .Some(appcore.VariantInt64(message).Value()))
             } else {
                 self.App().ActivateAction("show-inbox", .None)
             }
@@ -281,4 +281,11 @@ fn MailNotificationsSoundFile() Option<String> {
         }
     }
     return .None
+}
+
+fn playbackCopy(held Option<sinty.SoundPlayback>) Option<sinty.SoundPlayback> {
+    match held {
+        Some(value): .Some(value.Clone())
+        None: .None
+    }
 }

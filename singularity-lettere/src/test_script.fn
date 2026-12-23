@@ -72,7 +72,7 @@ struct TestScript implements cells.Handle<TestScript> {
     }
 
     fn Top(self) Option<sit.Window> {
-        const list = self.App().base().Native.GetWindows()
+        var list = self.App().base().Native.GetWindows()
         return list.At(0, fn(value sit.Window) sit.Window { value })
     }
 
@@ -117,20 +117,16 @@ struct TestScript implements cells.Handle<TestScript> {
         if subject == "top-action" {
             const t = self.Top()
             if !t.IsNone() {
-                discard values.Must(t).ActivateAction(arg, .None)
+                discard values.Must(t).ActivateActionVariant(arg, .None)
             }
             return .Ok(1200)
         }
         if subject == "respond" {
             const open = cells.NewList<sit.Window>(fn(value sit.Window) sit.Window { value }, fn(left sit.Window, right sit.Window) bool { false })
-            const found = self.App().base().Native.GetWindows()
-            const each = cells.NewList<sit.Window>(fn(value sit.Window) sit.Window { value })
-            for at in range(0, found.Len()) {
+            var found = self.App().base().Native.GetWindows()
+            for at in range(0, found.Len(), 1) {
                 const taken = found.At(at, fn(value sit.Window) sit.Window { value }) else { break }
-                each.Add(taken)
-            }
-            for win in each.Items() {
-                open.Add(win)
+                open.Add(taken)
             }
             for win2 in open.Items() {
                 sinty.AnswerConfirmDialog(win2, sinty.ConfirmResponse.Primary if arg == "primary" else sinty.ConfirmResponse.Cancel)
@@ -201,7 +197,7 @@ fn TestScriptMaybeRun(app LettereApp) void {
             failure = .Some(fault)
             break
         }
-        text = .Some(got.Text())
+        text = .Some(values.TextFrom(got, 0))
         break
     }
     match failure {

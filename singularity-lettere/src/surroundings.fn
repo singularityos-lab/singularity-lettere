@@ -2,6 +2,7 @@ package main
 
 import sinty.appcore
 import sinty.cells
+import sinty.platform
 import sinty
 import sit
 import std.text as strings
@@ -10,6 +11,11 @@ import std.text as strings
 fn windowAround(widget sit.Widget) Option<sit.Window> {
     const root = widget.GetRoot() else { return .None }
     root.AsWindow()
+}
+
+/// An empty list of files.
+fn fileList() cells.List<platform.File> {
+    cells.NewList<platform.File>(fn(value platform.File) platform.File { value.Clone() }, fn(left platform.File, right platform.File) bool { left.Same(right) })
 }
 
 /// The popover that holds a widget.

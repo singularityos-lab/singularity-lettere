@@ -99,6 +99,8 @@ struct AddressEntry implements cells.Handle<AddressEntry> {
 
     fn SetEntry(self, value sit.Entry) void { self.cell.Edit(fn(&data addressEntryData) void capture(value) { data.entry = .Some(value) }) }
 
+    fn HasPopover(self) bool { cells.Read(self.cell, fn(data addressEntryData) bool { sinty.IsPresent(data.popover) }) }
+
     fn Popover(self) sit.Popover { cells.Read(self.cell, fn(data addressEntryData) sit.Popover { values.Must(data.popover) }) }
 
     fn SetPopover(self, value sit.Popover) void { self.cell.Edit(fn(&data addressEntryData) void capture(value) { data.popover = .Some(value) }) }
@@ -130,10 +132,10 @@ struct AddressEntry implements cells.Handle<AddressEntry> {
     }
 
     fn Dispose(self) void {
-        if !self.Popover().IsNull() {
+        if self.HasPopover() {
             self.Popover().Unparent()
         }
-        self.SetPopover(.None)
+        self.cell.Edit(fn(&data addressEntryData) void { data.popover = .None })
     }
 
     fn CurrentToken(self) String {
@@ -582,6 +584,8 @@ struct ComposerView implements cells.Handle<ComposerView> {
     fn ImportanceSelector(self) sinty.RibbonSelector { cells.Read(self.cell, fn(data composerViewData) sinty.RibbonSelector { values.Must(data.importanceSelector) }) }
 
     fn SetImportanceSelector(self, value sinty.RibbonSelector) void { self.cell.Edit(fn(&data composerViewData) void capture(value) { data.importanceSelector = .Some(value) }) }
+
+    fn HasPlainToggle(self) bool { cells.Read(self.cell, fn(data composerViewData) bool { sinty.IsPresent(data.plainToggle) }) }
 
     fn PlainToggle(self) sinty.RibbonToggle { cells.Read(self.cell, fn(data composerViewData) sinty.RibbonToggle { values.Must(data.plainToggle) }) }
 
@@ -1163,7 +1167,9 @@ struct ComposerView implements cells.Handle<ComposerView> {
             }
         }
         self.SetSyncingFrom(true)
-        self.FromDrop().SetModel(.Some(sit.NewStringList(values.Must(names.Clone()))))
+        const model = sit.NewStringList([])
+        for name in names.Items() { model.Append(name) }
+        self.FromDrop().SetModel(.Some(model.AsListModel()))
         const many = names.Size() > 1
         self.FromDrop().Button.SetVisible(many)
         self.FromLabel().SetVisible(!many)
@@ -1284,9 +1290,8 @@ struct ComposerView implements cells.Handle<ComposerView> {
             var start = sit.TextBufferStartIter(sit.NewTextBuffer(.None))
             start = sit.TextBufferIterAtOffset(self.Plain().GetBuffer(), 0)
             const offset = sit.TextIterOffset(start)
-            const inserted = text
-            sit.TextBufferInsertAt(self.Plain().GetBuffer(), start, inserted)
-            start = sit.TextBufferIterAtOffset(self.Plain().GetBuffer(), offset + cells.CharCount(inserted))
+            sit.TextBufferInsertAt(self.Plain().GetBuffer(), start, text)
+            start = sit.TextBufferIterAtOffset(self.Plain().GetBuffer(), offset + cells.CharCount(text))
             return
         }
         self.Editor().FocusStart()
@@ -1492,7 +1497,7 @@ struct ComposerView implements cells.Handle<ComposerView> {
         })
         const owner2 = self.Clone()
         discard dlg.OnResponse(fn(resp sinty.ConfirmResponse) void capture(urlRow, textRow, $owner2) {
-            if !resp.Same(sinty.ConfirmResponse.Primary) return
+            if resp != sinty.ConfirmResponse.Primary return
             const url = cells.Strip(urlRow.Entry.GetText())
             if url == "" || url == "https://" return
             const label = cells.Strip(textRow.Entry.GetText()) if cells.Strip(textRow.Entry.GetText()) != "" else strings.Copy(url)
@@ -1555,7 +1560,7 @@ struct ComposerView implements cells.Handle<ComposerView> {
         dlg.CustomArea().Append(group.AsWidget())
         const owner = self.Clone()
         discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture($owner, rows, cols) {
-            if r.Same(sinty.ConfirmResponse.Primary) {
+            if r == sinty.ConfirmResponse.Primary {
                 owner.Editor().InsertTable(values.IntOfF64(rows.Spin.GetValue()), values.IntOfF64(cols.Spin.GetValue()))
             }
         })
@@ -1649,7 +1654,7 @@ struct ComposerView implements cells.Handle<ComposerView> {
         dlg.CustomArea().Append(group.AsWidget())
         const cb2 = cb.Clone()
         discard dlg.OnResponse(fn(r sinty.ConfirmResponse) void capture(name, $cb2) {
-            if r.Same(sinty.ConfirmResponse.Primary) && cells.Strip(name.Entry.GetText()) != "" {
+            if r == sinty.ConfirmResponse.Primary && cells.Strip(name.Entry.GetText()) != "" {
                 cb2.Call(cells.Strip(name.Entry.GetText()))
             }
         })
@@ -1675,7 +1680,7 @@ struct ComposerView implements cells.Handle<ComposerView> {
         const entry = file.Entry.Clone()
         const outcome = fibers.Await<Result<services.SharedLink, services.CloudError>>(fn(answer fibers.Answer<Result<services.SharedLink, services.CloudError>>) void capture(sharing, entry) {
             const reply = answer.Clone()
-            sharing.CreateLink(entry, .View, .None, fn($made Result<services.SharedLink, services.CloudError>) void capture($reply) { reply.Give($made) })
+            sharing.CreateLink(entry, .View, .None, fn(made Result<services.SharedLink, services.CloudError>) void capture($reply) { reply.Give(copyShared(made)) })
         })
         match outcome {
             Ok(link): {
@@ -1757,7 +1762,7 @@ struct ComposerView implements cells.Handle<ComposerView> {
             }
             const info = got.Clone()
             const found = gio.ContentTypeGetMimeType(cells.Or(info.GetContentType(), ""))
-            const ct = strings.Copy(found) if !false else ""
+            const ct = strings.Copy(found)
             if strings.StartsWith(ct, "image/") && !self.PlainMode() {
                 self.Editor().InsertImage(f)
                 return
@@ -1784,7 +1789,7 @@ struct ComposerView implements cells.Handle<ComposerView> {
                 break
             }
             const found = gio.ContentTypeGetMimeType(cells.Or(info.GetContentType(), "application/octet-stream"))
-            const ctype = strings.Copy(found) if !false else "application/octet-stream"
+            const ctype = strings.Copy(found) if found != "" else "application/octet-stream"
             self.AddAttachment(lettere.NewOutgoingAttachment(info.GetDisplayName(), ctype, data.Copy()))
             self.MarkDirty()
             break
@@ -2170,7 +2175,7 @@ struct ComposerView implements cells.Handle<ComposerView> {
             owner7.UnbindTogether()
             owner7.App().EmitToast(i18n.TrIn("singularity-lettere", "Message no longer shared"), .None, NoToastAction())
         })
-        if !self.PlainToggle().IsNull() {
+        if self.HasPlainToggle() {
             self.PlainToggle().Button().SetSensitive(false)
         }
         self.UpdateStatus()
@@ -2180,7 +2185,7 @@ struct ComposerView implements cells.Handle<ComposerView> {
         self.SetTogether(collab.NoSession())
         self.SetBodyBinding(collab.NoTextBinding())
         self.SetFieldsBinding(collab.NoUnitsBinding())
-        if !self.PlainToggle().IsNull() {
+        if self.HasPlainToggle() {
             self.PlainToggle().Button().SetSensitive(true)
         }
         self.UpdateStatus()
@@ -2576,4 +2581,11 @@ fn ComposerViewNewRecord(html String) collab.Record {
     r.Add("body", collab.NewText(html).Base())
     r.Add("fields", collab.NewDocument().Base())
     return r
+}
+
+fn copyShared(made Result<services.SharedLink, services.CloudError>) Result<services.SharedLink, services.CloudError> {
+    match made {
+        Ok(link): .Ok(link.Clone())
+        Err(problem): .Err(problem.Clone())
+    }
 }

@@ -37,8 +37,10 @@ fn serveFixture($answer fn(fixtureRequest) fixtureReply) streams.SocketListener 
         var head = "HTTP/1.1 " + format.I32(reply.status) + " Fixture\r\nConnection: close\r\nContent-Length: " + format.I32(cells.Length(reply.body)) + "\r\n"
         if reply.location != "" { head += "Location: " + reply.location + "\r\n" }
         if reply.kind != "" { head += "Content-Type: " + reply.kind + "\r\n" }
-        connection.Output().PutString(head + "\r\n" + reply.body, streams.NoCancellable()) else { return }
-        connection.Close(streams.NoCancellable()) else { return }
+        const written = connection.Output().PutString(head + "\r\n" + reply.body, streams.NoCancellable()) else { return }
+        discard written
+        const closed = connection.Close(streams.NoCancellable()) else { return }
+        discard closed
     })
     listener
 }

@@ -270,6 +270,12 @@ struct CategoryStore implements cells.Handle<CategoryStore> {
 
     fn Id(self) u64 { self.cell.Id() }
 
+    fn Items(self) cells.List<NamedItem> { self.base.Items() }
+
+    fn Save(self) void { self.base.Save() }
+
+    fn Remove(self, name String) void { self.base.Remove(name) }
+
     fn ColorOf(self, name String) String {
         const it = self.base.Find(name)
         if !it.IsNull() && it.Color() != "" return it.Color()

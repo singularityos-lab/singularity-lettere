@@ -1,0 +1,22 @@
+package letterecardmodule
+
+import lettere.card
+import sinty
+import sinty.i18n as i18n
+import texts
+
+extern c fn ModuleAbi() u32 as sinty_module_abi { 1 }
+
+extern c fn CardEntry(intent *const u8, arguments *const u8, result *const u8) String as singularity_lettere_card_new {
+    var name = ""
+    var given = ""
+    var answer = ""
+    // SAFETY: the caller passes three texts that end with a zero and live across this call.
+    unsafe {
+        name = texts.TextFromPointer(intent)
+        given = texts.TextFromPointer(arguments)
+        answer = texts.TextFromPointer(result)
+    }
+    i18n.BindDomain("singularity-lettere", i18n.ProgramLocaleDirectory())
+    sinty.AgentCardHandle(card.NewAgentCard(name, given, answer))
+}

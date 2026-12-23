@@ -153,6 +153,31 @@ else
   )
 endif
 
+foundation_card = get_option('foundation_card')
+
+if not get_option('legacy_vala') and foundation_card == ''
+  card_bundle = custom_target('card-bundle',
+    output: 'card-bundle',
+    command: [find_program('foundationc'), 'build-library', meson.current_source_dir() / 'card-module',
+              '--backend', 'llvm', '--kind', 'shared', '-o', '@OUTPUT@'],
+    build_always_stale: true
+  )
+  custom_target('card-module',
+    input: card_bundle,
+    output: 'libsingularity-lettere-card.so',
+    command: ['cp', '@INPUT@' / 'lib' / 'libsingularity_lettere_card.so', '@OUTPUT@'],
+    build_by_default: true,
+    install: true,
+    install_dir: get_option('libdir') / 'singularity' / 'cards'
+  )
+elif not get_option('legacy_vala')
+  install_data(foundation_card,
+    rename: 'libsingularity-lettere-card.so',
+    install_mode: 'rwxr-xr-x',
+    install_dir: get_option('libdir') / 'singularity' / 'cards'
+  )
+endif
+
 install_data('card/dev.sinty.lettere.card',
   install_dir: get_option('datadir') / 'singularity' / 'cards'
 )

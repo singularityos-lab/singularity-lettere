@@ -5,8 +5,10 @@ import sinty.appcore
 import sinty.cells
 import sinty.fibers
 import sinty.i18n
+import sinty.platform
 import sinty.values
 import sit
+import std.text as strings
 import texts
 
 /// The state the desktop drives: every call goes to the application.
@@ -38,7 +40,7 @@ struct LettereState implements sinty.AppState<LettereState> {
         plan.Add($window)
         var opening = sinty.MainTask<LettereState>("open-file", .Content, fn(&state LettereState, context sinty.StartupContext) Result<void, sinty.StartupError> capture($files) {
             discard context
-            state.app.OpenFiles(listOf(files))
+            state.app.OpenFiles(filesOf(files))
             .Ok
         })
         opening.DependsOn("window")
@@ -51,14 +53,14 @@ struct LettereState implements sinty.AppState<LettereState> {
     fn HandleRequest(&self, $request sinty.StartupRequest) void {
         if sinty.IsOpenRequest(request) {
             discard self.app.PresentWindow()
-            self.app.OpenFiles(listOf(request.Files()))
+            self.app.OpenFiles(filesOf(request.Files()))
             return
         }
         discard self.app.ShowWindow()
     }
 
     fn PrepareMove(&self) Result<void, sinty.MigrationError> {
-        const ready = self.app.PrepareMove() else fault { return .Err(sinty.MigrationError { Failure = .Unsupported Message = fault.Message }) }
+        const ready = self.app.PrepareMove() else fault { return .Err(sinty.MigrationError { Failure = .Unsupported Message = strings.Copy(fault.Message) }) }
         discard ready
         .Ok
     }
@@ -84,9 +86,9 @@ struct LettereState implements sinty.AppState<LettereState> {
     }
 }
 
-fn listOf(names texts.List) cells.List<String> {
-    const list = cells.Texts()
-    for index in range(0, names.Len(), 1) { list.Add(names.At(index)) }
+fn filesOf(names texts.List) cells.List<platform.File> {
+    const list = fileList()
+    for index in range(0, names.Len(), 1) { list.Add(platform.FileForUri(names.At(index))) }
     list
 }
 

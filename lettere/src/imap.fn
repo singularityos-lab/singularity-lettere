@@ -951,8 +951,8 @@ struct ImapClient implements cells.Handle<ImapClient> {
     }
 
     fn Open(self, host String, port u16, security Security, trustedFingerprint String, timeoutValue i32) Result<bool, values.Fault> {
-        var client = streams.NewSocketClient()
-        client.Timeout = values.UintOfI32(timeoutValue)
+        const client = streams.NewSocketClient()
+        client.SetTimeout(values.UintOfI32(timeoutValue))
         var failure Option<values.Fault> = .None
         while true {
             const got = client.ConnectToHost(host, port, self.Cancel()) else fault {

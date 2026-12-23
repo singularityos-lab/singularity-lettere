@@ -222,7 +222,7 @@ struct ContactBook implements cells.Handle<ContactBook> {
             for n in names.Items() {
                 if !strings.EndsWith(n, ".vcf") continue
                 const got = values.ReadFile(values.JoinPath([strings.Copy(dir), strings.Copy(n)])) else { break }
-                self.Take(got.Text(), all)
+                self.Take(values.TextFrom(got, 0), all)
             }
         }
         for dir2 in self.ExtraDirs().Items() {

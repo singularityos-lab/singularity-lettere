@@ -574,7 +574,7 @@ struct ReaderView implements cells.Handle<ReaderView> {
                 return
             }
         }
-        const result = lettere.Open(raw, .Some(self.App().base().Native))
+        const result = lettere.Open(raw, true)
         l.SetCrypto(result.Clone())
         l.SetMime(result.Message())
     }
@@ -964,7 +964,8 @@ struct ReaderView implements cells.Handle<ReaderView> {
                 failure = .Some(fault)
                 break
             }
-            return f
+            discard got
+            return f.Clone()
         }
         match failure {
             Some(e): {
@@ -1033,22 +1034,22 @@ struct ReaderView implements cells.Handle<ReaderView> {
         const owner = self.Clone()
         const target2 = target.Clone()
         menu.AddItem(i18n.TrIn("singularity-lettere", "Preview"), "view-reveal-symbolic", fn() void capture($owner, $target2) {
-            discard owner.base().ActivateActionVariant("reader.preview-attachment", .Some(target2.Clone()))
+            discard owner.base().ActivateActionVariant("reader.preview-attachment", appcore.PlainVariant(target2))
         })
         const owner2 = self.Clone()
         const target3 = target.Clone()
         menu.AddItem(i18n.TrIn("singularity-lettere", "Open"), "document-open-symbolic", fn() void capture($owner2, $target3) {
-            discard owner2.base().ActivateActionVariant("reader.open-attachment", .Some(target3.Clone()))
+            discard owner2.base().ActivateActionVariant("reader.open-attachment", appcore.PlainVariant(target3))
         })
         const owner3 = self.Clone()
         const target4 = target.Clone()
         menu.AddItem(i18n.TrIn("singularity-lettere", "Save…"), "document-save-symbolic", fn() void capture($owner3, $target4) {
-            discard owner3.base().ActivateActionVariant("reader.save-attachment", .Some(target4.Clone()))
+            discard owner3.base().ActivateActionVariant("reader.save-attachment", appcore.PlainVariant(target4))
         })
         const owner4 = self.Clone()
         const target5 = target.Clone()
         menu.AddItem(i18n.TrIn("singularity-lettere", "Share…"), "singularity-share-symbolic", fn() void capture($owner4, $target5) {
-            discard owner4.base().ActivateActionVariant("reader.share-attachment", .Some(target5.Clone()))
+            discard owner4.base().ActivateActionVariant("reader.share-attachment", appcore.PlainVariant(target5))
         })
         menu.Popover.SetPointingTo(.Some(sit.Rectangle { X = values.IntOfF64(x) Y = values.IntOfF64(y) Width = 1 Height = 1 }))
         menu.Popup()
@@ -1081,17 +1082,9 @@ struct ReaderView implements cells.Handle<ReaderView> {
         const owner = self.Clone()
         const a2 = a.Clone()
         fibers.Start(fn() void capture($f2, $owner, $a2) {
-            const outcome = sit.NewFileLauncher(.Some(f2.Clone())).Launch(values.Must(owner.base().GetRoot()).AsWindow(), .None)
-            var failure Option<values.Fault> = .None
-            while true {
-                discard outcome
-                break
-            }
-            match failure {
-                Some(e): {
-                    owner.EmitToast(i18n.Fill1(i18n.TrIn("singularity-lettere", "No app can open %s"), a2.Filename()))
-                }
-                None: {}
+            match appcore.OpenFile(f2, windowAround(owner.base())) {
+                Ok(_): {}
+                Err(_): { owner.EmitToast(i18n.Fill1(i18n.TrIn("singularity-lettere", "No app can open %s"), a2.Filename())) }
             }
         })
     }
@@ -1101,7 +1094,8 @@ struct ReaderView implements cells.Handle<ReaderView> {
         if f.IsNull() return
         var files = texts.NewList()
         files.Append(cells.OrEmpty(f.GetPath()))
-        discard services.ShareFiles(windowAround(self.base()), files)
+        const around = windowAround(self.base()) else { return }
+        discard services.ShareFiles(around, files)
     }
 
     fn SaveAttachment(self, a lettere.Attachment) void {
@@ -1193,8 +1187,7 @@ struct ReaderView implements cells.Handle<ReaderView> {
         const header = MailPrintSourceHeaderBlock(self.Subject().GetLabel(), from, to, cc, FormatFull(d))
         const html = self.Mime().TextHtml() if self.Mime().TextHtml() != "" else lettere.PlainBody(self.Mime().TextPlain())
         const source = NewMailPrintSource(self.Subject().GetLabel(), html, self.Mime().InlineParts(), self.ImagesAllowed(), header)
-        const over = parent.Clone()
-        fibers.Start(fn() void capture($over, $source) { discard printing.RunSource(.Some(over), source, printing.NoJobOptions()) })
+        fibers.Start(fn() void capture(parent, $source) { discard printing.RunSource(.Some(parent), source, printing.NoJobOptions()) })
     }
 
     fn PrintConversation(self, parent sit.Window) void {
@@ -1214,8 +1207,7 @@ struct ReaderView implements cells.Handle<ReaderView> {
             }
         }
         const source = NewMailPrintSource(self.Subject().GetLabel(), sb.Text(), parts, self.ImagesAllowed(), "")
-        const over = parent.Clone()
-        fibers.Start(fn() void capture($over, $source) { discard printing.RunSource(.Some(over), source, printing.NoJobOptions()) })
+        fibers.Start(fn() void capture(parent, $source) { discard printing.RunSource(.Some(parent), source, printing.NoJobOptions()) })
     }
 }
 
@@ -1470,7 +1462,7 @@ fn NewReaderView(app LettereApp) ReaderView {
             owner8.OpenAttachment(a)
         }
     }
-    discard openAction.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantFrom(value)) })
+    discard openAction.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen) { chosen(appcore.VariantSeen(value)) })
     group.AddAction(openAction)
     const saveAction = sit.NewSimpleAction("save-attachment", .Some("i"))
     const owner9 = made.Clone()
@@ -1480,7 +1472,7 @@ fn NewReaderView(app LettereApp) ReaderView {
             owner9.SaveAttachment(a)
         }
     }
-    discard saveAction.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen2) { chosen2(appcore.VariantFrom(value)) })
+    discard saveAction.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen2) { chosen2(appcore.VariantSeen(value)) })
     group.AddAction(saveAction)
     const shareAction = sit.NewSimpleAction("share-attachment", .Some("i"))
     const owner10 = made.Clone()
@@ -1490,7 +1482,7 @@ fn NewReaderView(app LettereApp) ReaderView {
             owner10.ShareAttachment(a)
         }
     }
-    discard shareAction.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen3) { chosen3(appcore.VariantFrom(value)) })
+    discard shareAction.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen3) { chosen3(appcore.VariantSeen(value)) })
     group.AddAction(shareAction)
     const previewAction = sit.NewSimpleAction("preview-attachment", .Some("i"))
     const owner11 = made.Clone()
@@ -1500,7 +1492,7 @@ fn NewReaderView(app LettereApp) ReaderView {
             owner11.PreviewAttachment(a)
         }
     }
-    discard previewAction.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen4) { chosen4(appcore.VariantFrom(value)) })
+    discard previewAction.OnActivate(fn(value Option<gvariant.Variant>) void capture($chosen4) { chosen4(appcore.VariantSeen(value)) })
     group.AddAction(previewAction)
     made.base().InsertActionGroup("reader", group)
     made

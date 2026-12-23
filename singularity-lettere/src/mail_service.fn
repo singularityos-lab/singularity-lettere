@@ -129,7 +129,7 @@ struct MailService implements cells.Handle<MailService> {
     }
 
     fn ShowMessage(self, id i64) Result<bool, values.Fault> {
-        self.App().base().Native.ActivateAction("show-message", .Some(appcore.VariantInt64(id)))
+        self.App().base().Native.ActivateAction("show-message", .Some(appcore.VariantInt64(id).Value()))
         .Ok(true)
     }
 
@@ -257,7 +257,7 @@ struct MailService implements cells.Handle<MailService> {
         self.Forget(token)
         const from = o.PickFrom(a)
         const id = self.App().QueueRaw(a, o.WithFrom(from), o.Recipients(), from.Email(), o.Subject(), NoSentHook(), 0)
-        self.Owners().Set(id, sender)
+        self.Owners().Set(id, strings.Copy(sender))
         return .Ok(id)
     }
 
@@ -432,7 +432,7 @@ struct MailService implements cells.Handle<MailService> {
         const done2 = done.Clone()
         const resume2 = resume.Clone()
         discard dialog.OnResponse(fn(r sinty.ConfirmResponse) void capture($allowed2, $done2, $resume2) {
-            allowed2.Set(r.Same(sinty.ConfirmResponse.Primary))
+            allowed2.Set(r == sinty.ConfirmResponse.Primary)
             if !done2.Get() {
                 done2.Set(true)
                 const resume2 = resume2.Clone()

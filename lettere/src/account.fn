@@ -569,6 +569,9 @@ struct StaticCredentials implements cells.Handle<StaticCredentials> {
     base CredentialSource
     cell cells.Cell<staticCredentialsData>
 
+    /// The same credentials as the source an account keeps.
+    fn AsSource(self) CredentialSource { self.base.Clone() }
+
     fn Clone(self) StaticCredentials { StaticCredentials { base = self.base.Clone() cell = self.cell.Clone() } }
 
     fn Same(self, other StaticCredentials) bool { self.cell.Same(other.cell) }
