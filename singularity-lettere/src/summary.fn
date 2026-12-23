@@ -9,7 +9,6 @@ import sinty.i18n
 import lettere
 import sinty.platform
 import sinty.services
-import sinty.collections
 import sinty.values
 import sit
 import sit.gio

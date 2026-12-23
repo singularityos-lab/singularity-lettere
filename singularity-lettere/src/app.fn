@@ -7,6 +7,7 @@ import sinty.cells
 import sinty.fibers
 import sinty.i18n
 import lettere
+import lettere.card as agentcard
 import sinty.numeric
 import sinty.platform
 import sinty.values
@@ -117,6 +118,7 @@ struct weakLettereApp {
 }
 
 struct lettereAppData {
+    host Option<sinty.AppHost>
     settings appcore.Settings
     store lettere.Store
     hub HubBridge
@@ -315,7 +317,7 @@ struct LettereApp implements cells.Handle<LettereApp> {
     }
 
     fn Startup(self) void {
-        gio.SetApplicationName("Lettere")
+        sit.SetApplicationName("Lettere")
         self.SetSettings(appcore.NewSettings("dev.sinty.lettere"))
         self.SetNotifications(NewMailNotifications(self.base().Native, self.Settings()))
         discard sinty.DefaultFocusStatus()
@@ -416,7 +418,7 @@ struct LettereApp implements cells.Handle<LettereApp> {
             owner12.RemindFollowUps()
             return true
         }))
-        sinty.LoadCss(LettereAppCss() + ComposeFieldsStyle())
+        sinty.LoadCss(LettereAppCss() + agentcard.ComposeFieldsStyle())
         LettereIntentsInstall(self)
         self.BuildMenu()
         self.RebuildFolderMenu()
@@ -1514,6 +1516,9 @@ struct LettereApp implements cells.Handle<LettereApp> {
         return .Some(w.base().Window)
     }
 
+    /// Returns the host that makes the windows.
+    fn Host(self) sinty.AppHost { cells.Read(self.cell, fn(data lettereAppData) sinty.AppHost { values.Must(data.host) }) }
+
     fn openWindows(self) cells.List<sit.Window> {
         const each = cells.NewList<sit.Window>(fn(value sit.Window) sit.Window { value }, fn(left sit.Window, right sit.Window) bool { false })
         sinty.ApplicationWindows(self.base().Native).Each(fn(index i32, window sit.Window) void capture(each) { each.Add(window) })
@@ -1534,6 +1539,7 @@ fn NoLettereApp() LettereApp { LettereApp { native = .None cell = cells.NullCell
 fn lettereAppFields() lettereAppData {
 
     lettereAppData {
+        host = .None
         settings = appcore.NoSettings()
         store = lettere.NoStore()
         hub = NoHubBridge()
@@ -1570,7 +1576,9 @@ fn lettereAppFields() lettereAppData {
 
 /// Builds the application around the one the desktop runs.
 fn NewLettereApp(host sinty.AppHost) LettereApp {
-    LettereApp { native = .Some(host.Application) cell = cells.NewCell(lettereAppFields()) }
+    const made = LettereApp { native = .Some(host.Application) cell = cells.NewCell(lettereAppFields()) }
+    made.cell.Edit(fn(&data lettereAppData) void capture(host) { data.host = .Some(host) })
+    made
 }
 
 fn LettereAppCss() String { "\n.lettere-list {\n    background: transparent;\n    padding: 0 6px 6px 6px;\n}\n\n.lettere-list > row {\n    border-radius: 12px;\n    padding: 9px 10px;\n    margin: 1px 0;\n}\n\n.lettere-list > row:selected {\n    background-color: @hover_btn_bg;\n    color: @hover_btn_fg;\n}\n\n.lettere-list-pane {\n    border-right: 1px solid alpha(@borders, 0.6);\n}\n\n.lettere-unread-dot {\n    border-radius: 99px;\n    background-color: @accent_bg_color;\n    min-width: 8px;\n    min-height: 8px;\n}\n\n.lettere-list > row:selected .lettere-unread-dot {\n    background-color: @hover_btn_fg;\n}\n\n.lettere-row-sender {\n    font-weight: 600;\n}\n\n.lettere-row-sender.unread,\n.lettere-row-subject.unread {\n    font-weight: 800;\n}\n\n.lettere-row-date,\n.lettere-row-preview {\n    font-size: 12px;\n    opacity: 0.7;\n}\n\n.lettere-count {\n    font-size: 11px;\n    font-weight: 700;\n    font-feature-settings: \"tnum\";\n    padding: 0 6px;\n    border-radius: 99px;\n    background-color: alpha(@window_fg_color, 0.1);\n}\n\n.lettere-badge {\n    font-size: 12px;\n    font-feature-settings: \"tnum\";\n    opacity: 0.65;\n}\n\n.lettere-subject {\n    font-size: 20px;\n    font-weight: 800;\n}\n\n.lettere-strip {\n    padding: 0 16px;\n}\n\n.lettere-strip > row {\n    border-radius: 10px;\n    padding: 6px 10px;\n}\n\n.lettere-strip > row:selected {\n    background-color: alpha(@accent_bg_color, 0.14);\n    color: @window_fg_color;\n}\n\n.lettere-header {\n    padding: 4px 20px 10px 20px;\n}\n\n.lettere-paper {\n    border-radius: 14px;\n    background-color: transparent;\n    margin: 0 16px 12px 16px;\n}\n\n.lettere-plain,\n.lettere-plain text {\n    background: transparent;\n    font-size: 14px;\n}\n\n.lettere-plain {\n    margin: 0 16px 12px 16px;\n    padding: 16px 20px;\n    border-radius: 14px;\n    background-color: alpha(@window_fg_color, 0.035);\n}\n\n.lettere-notice {\n    margin: 0 16px 10px 16px;\n    padding: 6px 6px 6px 14px;\n    border-radius: 12px;\n    background-color: alpha(@accent_bg_color, 0.1);\n}\n\n.lettere-attachment {\n    padding: 6px 10px;\n    border-radius: 12px;\n    background-color: alpha(@window_fg_color, 0.06);\n}\n\n.lettere-attachments {\n    margin: 0 16px 14px 16px;\n}\n\n.lettere-composer {\n    padding: 12px 20px 20px 20px;\n}\n\n.lettere-filter-chip {\n    min-height: 24px;\n    padding: 0 10px;\n    border-radius: 99px;\n    font-size: 12px;\n    font-weight: 600;\n    background-color: alpha(@accent_bg_color, 0.14);\n    color: @accent_color;\n}\n\n.lettere-list-header {\n    padding: 6px 10px 2px 10px;\n}\n\n.context-ribbon button.context-ribbon-item.lettere-send {\n    background-color: @accent_bg_color;\n    color: @accent_fg_color;\n}\n\n.context-ribbon button.context-ribbon-item.lettere-send image,\n.context-ribbon button.context-ribbon-item.lettere-send label {\n    color: @accent_fg_color;\n}\n\n.lettere-drop {\n    background-color: alpha(@accent_bg_color, 0.2);\n    border-radius: 10px;\n}\n" }

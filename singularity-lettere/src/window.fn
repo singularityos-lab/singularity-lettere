@@ -11,6 +11,7 @@ import lettere
 import sinty.numeric
 import sinty.platform
 import sinty.streams
+import sinty.system
 import sinty.values
 import sit
 import sit.gio
@@ -70,6 +71,8 @@ struct lettereWindowData {
     sidebar Option<sinty.AppSidebar>
     stack Option<sit.Stack>
     model Option<sit.ListStore>
+    messages cells.Map<u64, lettere.MessageInfo>
+    messageRows cells.Map<u64, MessageRow>
     selection Option<sit.MultiSelection>
     selectionAnchor i64
     list Option<sit.ListView>
@@ -115,7 +118,7 @@ struct lettereWindowData {
     layoutAction Option<sit.SimpleAction>
     rows cells.Map<String, sinty.SidebarRow>
     badges cells.Map<String, sit.Label>
-    watched cells.Set<lettere.AccountSync>
+    watched cells.List<lettere.AccountSync>
     source String
     query String
     serverHits cells.List<i64>
@@ -345,9 +348,9 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
 
     fn SetBadges(self, value cells.Map<String, sit.Label>) void { self.cell.Edit(fn(&data lettereWindowData) void capture(value) { data.badges = value.Clone() }) }
 
-    fn Watched(self) cells.Set<lettere.AccountSync> { cells.Read(self.cell, fn(data lettereWindowData) cells.Set<lettere.AccountSync> { data.watched.Clone() }) }
+    fn Watched(self) cells.List<lettere.AccountSync> { cells.Read(self.cell, fn(data lettereWindowData) cells.List<lettere.AccountSync> { data.watched.Clone() }) }
 
-    fn SetWatched(self, value cells.Set<lettere.AccountSync>) void { self.cell.Edit(fn(&data lettereWindowData) void capture(value) { data.watched = value.Clone() }) }
+    fn SetWatched(self, value cells.List<lettere.AccountSync>) void { self.cell.Edit(fn(&data lettereWindowData) void capture(value) { data.watched = value.Clone() }) }
 
     fn Source(self) String { cells.Read(self.cell, fn(data lettereWindowData) String { strings.Copy(data.source) }) }
 
@@ -433,9 +436,45 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         cells.Read(self.cell, fn(data lettereWindowData) cells.Signal<String> { data.noticeEvent.Clone() }).Disconnect(id)
     }
 
+    fn messages(self) cells.Map<u64, lettere.MessageInfo> { cells.Read(self.cell, fn(data lettereWindowData) cells.Map<u64, lettere.MessageInfo> { data.messages.Clone() }) }
+
+    fn messageRows(self) cells.Map<u64, MessageRow> { cells.Read(self.cell, fn(data lettereWindowData) cells.Map<u64, MessageRow> { data.messageRows.Clone() }) }
+
+    /// Returns the message of an entry of the list, null when there is none.
+    fn messageOf(self, entry Option<sit.ModelItem>) lettere.MessageInfo {
+        match entry {
+            Some(item): {
+                match item {
+                    Key(id): { return values.ValueOr<lettere.MessageInfo>(self.messages().Get(id), lettere.NoMessageInfo()) }
+                    _: {}
+                }
+            }
+            None: {}
+        }
+        lettere.NoMessageInfo()
+    }
+
+    fn messageAt(self, position u32) lettere.MessageInfo { self.messageOf(self.Model().GetItem(position)) }
+
+    fn itemMessage(self, item sit.ListItem) lettere.MessageInfo { self.messageOf(item.GetItem()) }
+
+    /// Returns the row that an entry of the list shows, null before it has one.
+    fn itemRow(self, item sit.ListItem) MessageRow {
+        const child = item.GetChild() else { return NoMessageRow() }
+        values.ValueOr<MessageRow>(self.messageRows().Get(u64.From(child.Id().Slot)), NoMessageRow())
+    }
+
+    /// Fills the list with messages.
+    fn showMessages(self, items cells.List<lettere.MessageInfo>) void {
+        const kept = self.messages()
+        kept.Clear()
+        for item in items.Items() { kept.Set(item.Id(), item.Clone()) }
+        self.Model().SpliceWith(0, self.Model().GetNItems(), values.UintOfI32(items.Size()), fn(index u32) sit.ModelItem capture(items) { .Key(items.At(values.IntOfU32(index)).Id()) })
+    }
+
     fn BuildWelcome(self) sit.WidgetRef {
         const wp = sinty.NewWelcomePage("", "", "")
-        unported("window:166", "assignment to Singularity.Widgets.WelcomePage.app_icon_name")
+        wp.SetIconName("dev.sinty.lettere")
         wp.SetTitle("Lettere")
         wp.SetSubtitle(i18n.TrIn("singularity-lettere", "Read and write email from all your accounts, even offline"))
         const owner = self.Clone()
@@ -453,12 +492,11 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         wp.AddAction("text-x-generic", i18n.TrIn("singularity-lettere", "Open a Message File"), i18n.TrIn("singularity-lettere", "View a message saved as an .eml or .msg file"), fn() void capture($owner3) {
             owner3.OpenFileDialog()
         })
-        unported("window:173", "signal Singularity.Widgets.WelcomePage.close_requested")
         return wp.AsWidget()
     }
 
     fn BuildMail(self) sit.WidgetRef {
-        self.SetModel(unported("window:178", "NewListStore takes only nothing"))
+        self.SetModel(sit.NewListStore())
         self.SetSelection(sit.NewMultiSelection(self.Model()))
         const owner = self.Clone()
         discard self.Selection().OnSelectionChanged(fn(pos u32, n u32) void capture($owner) {
@@ -471,11 +509,12 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
             const item = o
             const row = NewMessageRow(owner6.App())
             item.SetChild(row.base())
+            owner6.messageRows().Set(u64.From(row.base().Id().Slot), row.Clone())
             const drag = sit.NewDragSource()
             drag.SetActions(sit.DragActionMove() | sit.DragActionCopy())
             const owner2 = owner6.Clone()
             discard drag.OnPrepare(fn(x f64, y f64) Option<sit.ContentProvider> capture(item, $owner2) {
-                const m = unported("window:193", "cast from #sit.ModelItem? to Singularity.Apps.Lettere.MessageInfo?")
+                const m = owner2.itemMessage(item)
                 if m.IsNull() return .None
                 if !owner2.Selection().IsSelected(item.GetPosition()) {
                     owner2.SetRebuilding(true)
@@ -483,7 +522,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
                     owner2.SetRebuilding(false)
                     owner2.OnSelection()
                 }
-                return .Some(sit.NewContentProviderForValue("lettere-ids:" + owner2.IdsString(owner2.SelectedTargets())))
+                return .Some(sit.NewContentProviderForValue(sit.ContentValueOfString("lettere-ids:" + owner2.IdsString(owner2.SelectedTargets()))))
             })
             const row2 = row.Clone()
             discard drag.OnDragBegin(fn(d sit.Drag) void capture(drag, $row2) {
@@ -496,7 +535,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
             const row3 = row.Clone()
             discard click.OnPressed(fn(n i32, x f64, y f64) void capture(click, item, $owner3, $row3) {
                 discard click.SetState(sit.EventSequenceState.Claimed)
-                const m = unported("window:209", "cast from #sit.ModelItem? to Singularity.Apps.Lettere.MessageInfo?")
+                const m = owner3.itemMessage(item)
                 if !m.IsNull() {
                     if !owner3.Selection().IsSelected(item.GetPosition()) {
                         discard owner3.Selection().SelectItem(item.GetPosition(), true)
@@ -510,7 +549,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
             dbl.SetPropagationPhase(sit.PropagationPhase.Capture)
             const owner4 = owner6.Clone()
             discard dbl.OnPressed(fn(n i32, x f64, y f64) void capture(item, dbl, $owner4) {
-                const m = unported("window:220", "cast from #sit.ModelItem? to Singularity.Apps.Lettere.MessageInfo?")
+                const m = owner4.itemMessage(item)
                 if m.IsNull() || n != 1 return
                 const stateValue = dbl.GetCurrentEventState()
                 const ctrl = (stateValue & sit.ModifierTypeControlMask()) != 0
@@ -518,7 +557,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
                     var anchor = item.GetPosition()
                     var i u32 = 0
                     while i < owner4.Model().GetNItems() {
-                        if unported("window:227", "cast from #sit.ModelItem? to Singularity.Apps.Lettere.MessageInfo").IdValue() == owner4.SelectionAnchor() {
+                        if owner4.messageAt(i).IdValue() == owner4.SelectionAnchor() {
                             anchor = i
                             break
                         }
@@ -542,7 +581,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
             const owner5 = owner6.Clone()
             discard dbl.OnReleased(fn(n i32, x f64, y f64) void capture(item, $owner5) {
                 if n == 2 {
-                    const m = unported("window:246", "cast from #sit.ModelItem? to Singularity.Apps.Lettere.MessageInfo?")
+                    const m = owner5.itemMessage(item)
                     if !m.IsNull() && owner5.Source() != "outbox" {
                         owner5.OpenInWindow(m)
                     }
@@ -553,19 +592,20 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         const owner7 = self.Clone()
         discard factory.OnBind(fn(o sit.ListItem) void capture($owner7) {
             const item = o
-            const m = unported("window:254", "cast from #sit.ModelItem? to Singularity.Apps.Lettere.MessageInfo")
+            const m = owner7.itemMessage(item)
             const f = owner7.App().Store().Folder(m.Folder())
-            unported("window:256", "cast from Sit.Widget? to Singularity.Apps.Lettere.MessageRow").Bind(m, owner7.Source() == "outbox" || !f.IsNull() && (f.Role() == "sent" || f.Role() == "drafts"))
+            owner7.itemRow(item).Bind(m, owner7.Source() == "outbox" || !f.IsNull() && (f.Role() == "sent" || f.Role() == "drafts"))
         })
-        discard factory.OnUnbind(fn(o sit.ListItem) void {
-            unported("window:259", "cast from Sit.Widget? to Singularity.Apps.Lettere.MessageRow").Unbind()
+        const unbinding = self.Clone()
+        discard factory.OnUnbind(fn(o sit.ListItem) void capture($unbinding) {
+            unbinding.itemRow(o).Unbind()
         })
         self.SetList(sit.NewListView(.Some(self.Selection()), .Some(factory)))
         self.List().AddCssClass("lettere-list")
         self.List().UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.TrIn("singularity-lettere", "Messages")))
         const owner8 = self.Clone()
         discard self.List().OnActivate(fn(pos u32) void capture($owner8) {
-            const m = unported("window:265", "cast from #sit.ModelItem? to Singularity.Apps.Lettere.MessageInfo")
+            const m = owner8.messageAt(pos)
             const f = owner8.App().Store().Folder(m.Folder()) if !m.IsNull() else lettere.NoFolder()
             if !f.IsNull() && f.Role() == "drafts" {
                 owner8.EditDraft()
@@ -588,7 +628,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         discard self.ListStack().AddNamed(scroll, "list")
         discard self.ListStack().AddNamed(self.ListEmpty(), "empty")
         self.ListStack().SetVexpand(true)
-        self.SetBanner(unported("window:284", "NewBanner wants title String, style BannerStyle"))
+        self.SetBanner(sinty.NewBanner("", sinty.BannerStyle.Info))
         self.Banner().Root.SetVisible(false)
         const owner9 = self.Clone()
         discard self.Banner().OnButtonClicked(fn() void capture($owner9) { discard owner9.OnBannerAction() })
@@ -633,8 +673,8 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         listPane.Append(self.ListStack())
         self.SetReader(NewReaderView(self.App()))
         const none = sinty.NewWelcomePage("", "", "")
-        unported("window:326", "assignment to Singularity.Widgets.WelcomePage.is_section")
-        unported("window:327", "assignment to Singularity.Widgets.WelcomePage.app_icon_name")
+        none.SetSection(true)
+        none.SetIconName("dev.sinty.lettere")
         none.SetTitle(i18n.TrIn("singularity-lettere", "No Message Selected"))
         none.SetSubtitle(i18n.TrIn("singularity-lettere", "Choose a message from the list. Use the arrow keys, or J and K, to move between messages. Hold Ctrl or Shift to choose several."))
         const owner13 = self.Clone()
@@ -650,8 +690,8 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
             owner15.Search().GrabFocusEntry()
         })
         self.SetMultiPage(sinty.NewWelcomePage("", "", ""))
-        unported("window:335", "assignment to Singularity.Widgets.WelcomePage.is_section")
-        unported("window:336", "assignment to Singularity.Widgets.WelcomePage.app_icon_name")
+        self.MultiPage().SetSection(true)
+        self.MultiPage().SetIconName("dev.sinty.lettere")
         self.MultiPage().SetSubtitle(i18n.TrIn("singularity-lettere", "Choose what to do with all of them. Flag, categorize and the rest are in the toolbar."))
         const owner16 = self.Clone()
         self.MultiPage().AddAction("mail-archive", i18n.TrIn("singularity-lettere", "Archive"), i18n.TrIn("singularity-lettere", "Move them to the archive"), fn() void capture($owner16) {
@@ -733,7 +773,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         self.Paned().SetShrinkEndChild(false)
         self.Paned().SetPosition(numeric.MaxInt(300, self.App().Settings().GetInt("list-width")))
         self.Paned().SetVexpand(true)
-        self.SetMailRibbon(unported("window:398", "NewContextRibbon wants appId String"))
+        self.SetMailRibbon(sinty.NewContextRibbon("dev.sinty.lettere"))
         self.BuildHome(self.MailRibbon().AddContext("home", i18n.TrIn("singularity-lettere", "Home"), "go-home-symbolic"))
         self.BuildSendReceive(self.MailRibbon().AddContext("send-receive", i18n.TrIn("singularity-lettere", "Send / Receive"), "mail-send-receive-symbolic"))
         self.BuildFolder(self.MailRibbon().AddContext("folder", i18n.TrIn("singularity-lettere", "Folder"), "folder-symbolic"))
@@ -746,7 +786,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
     }
 
     fn BuildComposePage(self) sit.WidgetRef {
-        self.SetComposeRibbon(unported("window:412", "NewContextRibbon wants appId String"))
+        self.SetComposeRibbon(sinty.NewContextRibbon("dev.sinty.lettere"))
         const message = self.ComposeRibbon().AddContext("message", i18n.TrIn("singularity-lettere", "Message"), "mail-message-new-symbolic")
         const sendItem = message.AddButton("mail-send-symbolic", i18n.TrIn("singularity-lettere", "Send"), i18n.TrIn("singularity-lettere", "Send the message"), "", .None)
         sendItem.Item.SetLabelInCompact(true)
@@ -902,7 +942,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
             pane.AppendItem(it)
             i3 += 1
         }
-        const paneMenu = unported("window:512", "AddMenu wants icon String, label String, tooltip String")
+        const paneMenu = c.AddMenu("view-dual-symbolic", i18n.TrIn("singularity-lettere", "Reading Pane"), "")
         paneMenu.Item.SetLabelInCompact(true)
         paneMenu.SetMenuModel(pane)
         discard c.AddButton("sidebar-show-symbolic", i18n.TrIn("singularity-lettere", "Folder Pane"), "", "win.sidebar", .None)
@@ -918,14 +958,19 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
     }
 
     fn PopupMenu(self, item Option<sinty.RibbonMenu>, build RibbonMenuBuilder) void {
-        if !item.IsNone() && unported("window:528", "member Singularity.Widgets.RibbonMenu.button of Singularity.Widgets.RibbonMenu?").GetMapped() && unported("window:528", "member Singularity.Widgets.RibbonMenu.button of Singularity.Widgets.RibbonMenu?").GetChildVisible() {
-            values.Must(item).Popup()
-            return
+        match item {
+            Some(entry): {
+                if entry.Item.Widget.GetMapped() && entry.Item.Widget.GetChildVisible() {
+                    entry.Popup()
+                    return
+                }
+            }
+            None: {}
         }
         const m = sinty.NewContextMenu(self.List())
         m.Popover.AddCssClass("context-ribbon-menu")
         build.Call(m)
-        const r = unported("window:535", "initializer list for Sit.Rectangle")
+        const r = sit.Rectangle { X = self.List().GetWidth() / 2 Y = 8 Width = 1 Height = 1 }
         m.Popover.SetPointingTo(.Some(r))
         discard m.Popover.OnClosed(fn() void capture(m) {
             discard sit.AddIdle(200, fn() bool capture(m) {
@@ -1030,12 +1075,12 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
     fn SnoozeChoice(self, idx i32) void {
         if idx == 4 {
             const dlg = NewWhenDialog(self.App(), i18n.TrIn("singularity-lettere", "Snooze Until"), LettereWindowPresetTime(1), i18n.TrIn("singularity-lettere", "Snooze"))
-            dlg.base().Dialog.Window.SetTransientFor(self.Clone())
+            dlg.base().Dialog.Window.SetTransientFor(self.base().Window)
             const owner = self.Clone()
             discard dlg.OnChosen(fn(t i64) void capture($owner) {
                 owner.DoSnooze(t)
             })
-            dlg.base().Dialog.OpenDialog()
+            dlg.base().Present()
             return
         }
         self.DoSnooze(LettereWindowPresetTime(idx))
@@ -1079,7 +1124,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         const owner = self.Clone()
         m.AddItem(i18n.TrIn("singularity-lettere", "Manage Categories…"), "", fn() void capture($owner) {
             const dlg = NewCategoriesDialog(owner.App())
-            dlg.base().Window.SetTransientFor(owner.Clone())
+            dlg.base().Window.SetTransientFor(owner.base().Window)
             dlg.base().OpenDialog()
         })
     }
@@ -1132,7 +1177,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         const owner = self.Clone()
         m.AddItem(i18n.TrIn("singularity-lettere", "Manage Quick Steps…"), "", fn() void capture($owner) {
             const dlg = NewQuickStepsDialog(owner.App())
-            dlg.base().Window.SetTransientFor(owner.Clone())
+            dlg.base().Window.SetTransientFor(owner.base().Window)
             dlg.base().OpenDialog()
         })
     }
@@ -1152,8 +1197,11 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
             self.AdvanceAfterRemoval()
         }
         const owner = self.Clone()
-        const owner2 = self.Clone()
-        unported("window:707", "call Singularity.Apps.Lettere.LettereApp.execute on void")
+        const running = step.Clone()
+        fibers.Start(fn() void capture($owner, $s, $targets, $running) {
+            discard owner.App().Execute(s, targets, running.Actions())
+            owner.ShowToast(i18n.Fill1(i18n.TrIn("singularity-lettere", "Quick step “%s” done"), running.Name()), .None, NoToastAction(), 5)
+        })
     }
 
     fn InstallActions(self) void {
@@ -1252,12 +1300,12 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
             var inWeb = false
             var w = focus
             while !w.IsNone() {
-                if unported("window:774", "type test WebKit.WebView") && values.Must(w).IsAncestor(owner11.Composer().base()) {
+                if values.Must(w).Id().Slot == owner11.Composer().Editor().Web().Id().Slot {
                     inWeb = true
                 }
                 w = values.Must(w).GetParent()
             }
-            if !values.Must(focus).AsEditable().IsNone() || !values.Must(focus).AsTextView().IsNone() || inWeb {
+            if !focus.IsNone() && (!values.Must(focus).AsEditable().IsNone() || !values.Must(focus).AsTextView().IsNone() || inWeb) {
                 if keyval == sit.KeyEscape() && values.Must(focus).IsAncestor(owner11.Search().Root) && owner11.Search().Text() != "" {
                     owner11.Search().Clear()
                     discard owner11.List().GrabFocus()
@@ -1308,7 +1356,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
             }
             return false
         })
-        unported("window:820", "cast from Singularity.Apps.Lettere.LettereWindow to Sit.Widget").AddController(keys)
+        self.base().Window.AddController(keys)
     }
 
     fn RunAction(self, name String) void {
@@ -1343,19 +1391,19 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
             self.ForwardEdit("text.redo", .Some("Redo"))
         }
         if name == "cut" {
-            self.ForwardEdit("clipboard.cut", .Some(unported("window:834", "constant WebKit.EDITING_COMMAND_CUT")))
+            self.ForwardEdit("clipboard.cut", .Some("Cut"))
         }
         if name == "copy" {
-            self.ForwardEdit("clipboard.copy", .Some(unported("window:835", "constant WebKit.EDITING_COMMAND_COPY")))
+            self.ForwardEdit("clipboard.copy", .Some("Copy"))
         }
         if name == "paste" {
-            self.ForwardEdit("clipboard.paste", .Some(unported("window:836", "constant WebKit.EDITING_COMMAND_PASTE")))
+            self.ForwardEdit("clipboard.paste", .Some("Paste"))
         }
         if name == "select-all" {
             if !self.Composing() && self.Stack().GetVisibleChildName() == "mail" && self.List().HasFocus() {
                 discard self.Selection().SelectAll()
             } else {
-                self.ForwardEdit("selection.select-all", .Some(unported("window:839", "constant WebKit.EDITING_COMMAND_SELECT_ALL")))
+                self.ForwardEdit("selection.select-all", .Some("SelectAll"))
             }
         }
         if name == "find" {
@@ -1550,22 +1598,22 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         }
         if name == "categories" {
             const dlg = NewCategoriesDialog(self.App())
-            dlg.base().Window.SetTransientFor(self.Clone())
+            dlg.base().Window.SetTransientFor(self.base().Window)
             dlg.base().OpenDialog()
         }
         if name == "quick-steps" {
             const dlg = NewQuickStepsDialog(self.App())
-            dlg.base().Window.SetTransientFor(self.Clone())
+            dlg.base().Window.SetTransientFor(self.base().Window)
             dlg.base().OpenDialog()
         }
         if name == "templates" {
             const dlg = NewTextItemsDialog(self.App(), self.App().Templates(), i18n.TrIn("singularity-lettere", "Templates"), true)
-            dlg.base().Window.SetTransientFor(self.Clone())
+            dlg.base().Window.SetTransientFor(self.base().Window)
             dlg.base().OpenDialog()
         }
         if name == "signatures" {
             const dlg = NewTextItemsDialog(self.App(), self.App().Signatures(), i18n.TrIn("singularity-lettere", "Signatures"), false)
-            dlg.base().Window.SetTransientFor(self.Clone())
+            dlg.base().Window.SetTransientFor(self.base().Window)
             dlg.base().OpenDialog()
         }
         if name == "new-from-template" {
@@ -1596,16 +1644,15 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         if focus.IsNone() return
         var w = focus
         while !w.IsNone() {
-            const web = unported("window:942", "cast from Sit.Widget? to WebKit.WebView?")
-            if !web.IsNone() {
-                if !webCommand.IsNone() {
-                    unported("window:944", "call WebKit.WebView.execute_editing_command on WebKit.WebView?")
-                }
+            for page in cells.TextsOf(["composer", "reader"]).Items() {
+                const web = self.Composer().Editor().Web() if page == "composer" else self.Reader().Web()
+                if web.Id().Slot != values.Must(w).Id().Slot continue
+                if !webCommand.IsNone() { web.Execute(cells.OrEmpty(webCommand)) }
                 return
             }
             w = values.Must(w).GetParent()
         }
-        unported("window:948", "call Sit.Widget.activate_action on Sit.Widget?")
+        discard values.Must(focus).ActivateAction(gtkAction, .None)
     }
 
     fn SetEnabled(self, name String, on bool) void {
@@ -1679,7 +1726,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         items.Add(self.CategoryItem())
         items.Add(self.StepsItem())
         for item in items.Items() {
-            unported("window:1011", "member Singularity.Widgets.RibbonMenu.button of Singularity.Widgets.RibbonMenu").SetSensitive(hasMsg)
+            item.Item.Widget.SetSensitive(hasMsg)
         }
         var busy = false
         for s in self.App().Syncs().Values().Items() {
@@ -1715,14 +1762,14 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
     }
 
     fn OnAccountsChanged(self) void {
-        for old in self.Watched().Keys().Items() {
+        for old in self.Watched().Copy().Items() {
             if !values.ValueOr<lettere.AccountSync>(self.App().Syncs().Get(old.Account().IdValue()), lettere.NoAccountSync()).Same(old) {
                 discard self.Watched().Remove(old)
             }
         }
         for s in self.App().Syncs().Values().Items() {
-            if self.Watched().Has(s) continue
-            discard self.Watched().Add(s.Clone())
+            if self.Watched().Contains(s) continue
+            self.Watched().Add(s.Clone())
             const owner = self.Clone()
             discard s.OnDataChanged(fn() void capture($owner) {
                 owner.ScheduleRebuild()
@@ -1901,7 +1948,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         menu.AddItem(i18n.TrIn("singularity-lettere", "Export…"), "document-save-symbolic", fn() void capture($owner6, $f7) {
             owner6.ExportFolder(f7)
         })
-        menu.Popover.SetPointingTo(.Some(unported("window:1160", "initializer list for Sit.Rectangle")))
+        menu.Popover.SetPointingTo(.Some(sit.Rectangle { X = values.IntOfF64(x) Y = values.IntOfF64(y) Width = 1 Height = 1 }))
         menu.Popup()
     }
 
@@ -1918,7 +1965,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         const favs = self.App().Store().Favorites()
         const saved = lettere.SavedSearchLoad(self.App().Settings().GetStrv("saved-searches"))
         if many || favs.Size() > 0 || saved.Size() > 0 || self.App().Store().Outbox(.None).Size() > 0 {
-            self.Sidebar().Content.Append(unported("window:1173", "widget from Singularity.Widgets.SidebarSectionLabel"))
+            self.Sidebar().Content.Append(sinty.NewSidebarSectionLabel(i18n.TrIn("singularity-lettere", "Favorites")))
             if many {
                 discard self.AddRow("unified", "mail-inbox-symbolic", i18n.TrIn("singularity-lettere", "All Inboxes"), lettere.NoFolder(), 0)
             }
@@ -1943,7 +1990,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
                     menu.AddStyledItem(i18n.TrIn("singularity-lettere", "Remove Saved Search"), "user-trash-symbolic", "destructive", fn() void capture($owner, $sname2) {
                         owner.RemoveSaved(sname2)
                     })
-                    menu.Popover.SetPointingTo(.Some(unported("window:1190", "initializer list for Sit.Rectangle")))
+                    menu.Popover.SetPointingTo(.Some(sit.Rectangle { X = values.IntOfF64(x) Y = values.IntOfF64(y) Width = 1 Height = 1 }))
                     menu.Popup()
                 })
                 r.Button.AddController(click)
@@ -1963,8 +2010,8 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
                 discard click.SetState(sit.EventSequenceState.Claimed)
                 owner.AccountMenu(label.AsWidget(), acc2, x, y)
             })
-            unported("window:1206", "call Sit.Widget.add_controller on Singularity.Widgets.SidebarSectionLabel")
-            self.Sidebar().Content.Append(unported("window:1207", "widget from Singularity.Widgets.SidebarSectionLabel"))
+            label.AddController(click)
+            self.Sidebar().Content.Append(label)
             const folders = self.App().Store().Folders(a.IdValue())
             if folders.Size() == 0 {
                 const s = values.ValueOr<lettere.AccountSync>(self.App().Syncs().Get(a.IdValue()), lettere.NoAccountSync())
@@ -2087,7 +2134,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         menu.AddItem(i18n.TrIn("singularity-lettere", "Export to Outlook Data File…"), "document-save-symbolic", fn() void capture($owner6, $acc7) {
             owner6.ExportAccount(acc7)
         })
-        menu.Popover.SetPointingTo(.Some(unported("window:1273", "initializer list for Sit.Rectangle")))
+        menu.Popover.SetPointingTo(.Some(sit.Rectangle { X = values.IntOfF64(x) Y = values.IntOfF64(y) Width = 1 Height = 1 }))
         menu.Popup()
     }
 
@@ -2122,13 +2169,12 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
     }
 
     fn SetBadge(self, id String, count i32) void {
-        const b = values.ValueOr<sit.Label>(self.Badges().Get(id), unported("", "no empty value for Sit.Label"))
-        if b.IsNull() return
+        const b = self.Badges().Get(id) else { return }
         b.SetLabel("9999+" if count > 9999 else format.I32(count))
         b.SetVisible(count > 0)
-        const row = values.ValueOr<sinty.SidebarRow>(self.Rows().Get(id), unported("", "no empty value for Singularity.Widgets.SidebarRow"))
-        if !row.IsNull() {
-            row.Button.UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(row.Text() + ", " + i18n.Fill1(i18n.TrNIn("singularity-lettere", "%d unread", "%d unread", count), format.I32(count)) if count > 0 else row.Text()))
+        match self.Rows().Get(id) {
+            Some(row): { row.Button.UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(row.Text() + ", " + i18n.Fill1(i18n.TrNIn("singularity-lettere", "%d unread", "%d unread", count), format.I32(count)) if count > 0 else row.Text())) }
+            None: {}
         }
     }
 
@@ -2294,7 +2340,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         const bits = self.Selection().GetSelection()
         var i u32 = 0
         while u64.From(i) < bits.GetSize() {
-            const m = unported("window:1442", "cast from #sit.ModelItem? to Singularity.Apps.Lettere.MessageInfo?")
+            const m = self.messageAt(bits.GetNth(i))
             if !m.IsNull() {
                 discard keepIds.Add(m.IdValue())
             }
@@ -2302,13 +2348,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         }
         const keepThread = self.Lead().Thread() if !self.Lead().IsNull() else ""
         const keepAccount = self.Lead().Account() if !self.Lead().IsNull() else ""
-        const items2 = cells.NewList<Unported_GLib_Object>(fn(value Unported_GLib_Object) Unported_GLib_Object { value }, fn(left Unported_GLib_Object, right Unported_GLib_Object) bool { false })
-        items2.Resize(items.Size(), unported("", "no empty value for GLib.Object"))
-        const arr = items2.Clone()
-        for i2 in range(0, items.Size(), 1) {
-            arr.Set(i2, unported("window:1448", "conversion from Singularity.Apps.Lettere.MessageInfo to GLib.Object"))
-        }
-        self.Model().Splice(0, self.Model().GetNItems(), arr.Clone())
+        self.showMessages(items)
         const sel = sit.NewBitsetEmpty()
         var leadPos = -1
         for i2 in range(0, items.Size(), 1) {
@@ -2376,8 +2416,8 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
 
     fn SaveSearch(self) void {
         if self.Query() == "" return
-        const dlg = sinty.NewConfirmDialog(self.App(), i18n.TrIn("singularity-lettere", "Save Search"), "", i18n.TrIn("singularity-lettere", "The search appears under Favorites and updates by itself."), i18n.TrIn("singularity-lettere", "Save"), sinty.ConfirmActionStyle.Suggested)
-        dlg.Dialog.Window.SetTransientFor(self.Clone())
+        const dlg = sinty.NewApplicationConfirmDialog(self.App().base().Native, i18n.TrIn("singularity-lettere", "Save Search"), "", i18n.TrIn("singularity-lettere", "The search appears under Favorites and updates by itself."), i18n.TrIn("singularity-lettere", "Save"), sinty.ConfirmActionStyle.Suggested)
+        dlg.Dialog.Window.SetTransientFor(self.base().Window)
         dlg.Dialog.Window.SetModal(true)
         const group = sinty.NewPreferencesGroup("")
         const name = sinty.NewEntryRow(i18n.TrIn("singularity-lettere", "Name"), "")
@@ -2392,7 +2432,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
             discard owner.App().Settings().SetStrv("saved-searches", list)
             owner.ShowToast(i18n.TrIn("singularity-lettere", "Search saved in Favorites"), .None, NoToastAction(), 5)
         })
-        dlg.Dialog.OpenDialog()
+        dlg.Present()
     }
 
     fn RemoveSaved(self, name String) void {
@@ -2494,9 +2534,9 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
             return page.AsWidget()
         }
         const wp = sinty.NewWelcomePage("", "", "")
-        unported("window:1588", "assignment to Singularity.Widgets.WelcomePage.is_section")
+        wp.SetSection(true)
         wp.Root.SetVexpand(true)
-        unported("window:1590", "assignment to Singularity.Widgets.WelcomePage.app_icon_name")
+        wp.SetIconName("dev.sinty.lettere")
         if !f.IsNull() {
             wp.SetTitle(i18n.Fill1(i18n.TrIn("singularity-lettere", "%s Is Empty"), f.DisplayName()))
             wp.SetSubtitle("")
@@ -2677,20 +2717,20 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
             return
         }
         if self.Source() == "outbox" {
-            const m = unported("window:1727", "cast from #sit.ModelItem? to Singularity.Apps.Lettere.MessageInfo")
+            const m = self.messageAt(self.Selection().GetSelection().GetNth(0))
             self.ShowOutbox(-m.IdValue())
             return
         }
         if n > 1 {
             const bits = self.Selection().GetSelection()
-            self.SetLead(unported("window:1733", "cast from #sit.ModelItem? to Singularity.Apps.Lettere.MessageInfo"))
+            self.SetLead(self.messageAt(bits.GetNth(0)))
             self.MultiPage().SetTitle(i18n.Fill1(i18n.TrNIn("singularity-lettere", "%u Message Selected", "%u Messages Selected", values.IntOfU32(n)), format.U32(n)))
             self.Reader().Clear()
             self.ReaderStack().SetVisibleChildName("multi")
             self.SyncActions()
             return
         }
-        self.OpenLead(unported("window:1740", "cast from #sit.ModelItem? to Singularity.Apps.Lettere.MessageInfo"))
+        self.OpenLead(self.messageAt(self.Selection().GetSelection().GetNth(0)))
     }
 
     fn ShowOutbox(self, id i64) void {
@@ -2729,14 +2769,14 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         }
         if what == "time" {
             const dlg = NewWhenDialog(self.App(), i18n.TrIn("singularity-lettere", "Send At"), item.SendAt(), i18n.TrIn("singularity-lettere", "Change"))
-            dlg.base().Dialog.Window.SetTransientFor(self.Clone())
+            dlg.base().Dialog.Window.SetTransientFor(self.base().Window)
             const oid = item.IdValue()
             const owner = self.Clone()
             discard dlg.OnChosen(fn(t i64) void capture($owner, oid) {
                 owner.App().Store().SetOutboxTime(oid, t)
                 owner.App().EmitOutboxChanged()
             })
-            dlg.base().Dialog.OpenDialog()
+            dlg.base().Present()
         }
         if what == "edit" {
             const a = self.App().Accounts().Find(item.Account())
@@ -2861,10 +2901,10 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         self.SelectSource("folder:" + format.I64(m.Folder()))
         var i u32 = 0
         while i < self.Model().GetNItems() {
-            const x = unported("window:1877", "cast from #sit.ModelItem? to Singularity.Apps.Lettere.MessageInfo")
+            const x = self.messageAt(i)
             if x.IdValue() == id || x.Thread() == m.Thread() && x.Account() == m.Account() {
                 discard self.Selection().SelectItem(i, true)
-                self.List().ScrollTo(i, unported("window:1880", "enum value Sit.ListScrollFlags.FOCUS"), unported("window:1880", "null for sit.IsScrollInfo"))
+                self.List().ScrollTo(i, sit.ListScrollFocus(), sit.NewScrollInfo())
                 return
             }
             i = values.AddU32(i, 1)
@@ -2879,7 +2919,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         const next = 0 if pos < 0 else pos + delta
         if next < 0 || values.UintOfI32(next) >= n return
         discard self.Selection().SelectItem(values.UintOfI32(next), true)
-        self.List().ScrollTo(values.UintOfI32(next), unported("window:1894", "enum value Sit.ListScrollFlags.FOCUS"), unported("window:1894", "null for sit.IsScrollInfo"))
+        self.List().ScrollTo(values.UintOfI32(next), sit.ListScrollFocus(), sit.NewScrollInfo())
     }
 
     fn IdsString(self, list cells.List<lettere.MessageInfo>) String {
@@ -2913,7 +2953,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         const seen = cells.LongSet()
         var i u32 = 0
         while u64.From(i) < bits.GetSize() {
-            const m = unported("window:1921", "cast from #sit.ModelItem? to Singularity.Apps.Lettere.MessageInfo?")
+            const m = self.messageAt(bits.GetNth(i))
             if m.IsNull() {
                 i = values.AddU32(i, 1)
                 continue
@@ -3103,7 +3143,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         menu.AddStyledItem(i18n.TrIn("singularity-lettere", "Delete"), "user-trash-symbolic", "destructive", fn() void capture($owner14) {
             owner14.DeleteSelected()
         })
-        menu.Popover.SetPointingTo(.Some(unported("window:1997", "initializer list for Sit.Rectangle")))
+        menu.Popover.SetPointingTo(.Some(sit.Rectangle { X = values.IntOfF64(x) Y = values.IntOfF64(y) Width = 1 Height = 1 }))
         menu.Popup()
     }
 
@@ -3200,13 +3240,13 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         if targets.Size() == 0 return
         if preset == 4 {
             const dlg = NewWhenDialog(self.App(), i18n.TrIn("singularity-lettere", "Follow Up By"), LettereWindowPresetTime(1), i18n.TrIn("singularity-lettere", "Flag"))
-            dlg.base().Dialog.Window.SetTransientFor(self.Clone())
+            dlg.base().Dialog.Window.SetTransientFor(self.base().Window)
             const owner = self.Clone()
             const targets2 = targets.Clone()
             discard dlg.OnChosen(fn(t i64) void capture($owner, $targets2) {
                 owner.ApplyDue(targets2, t)
             })
-            dlg.base().Dialog.OpenDialog()
+            dlg.base().Present()
             return
         }
         const now = platform.DateTimeNowLocal()
@@ -3244,7 +3284,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
             })
             const s3 = s.Clone()
             const entry3 = entry.Clone()
-            fibers.Start(fn() void capture($s3, , $entry3) {
+            fibers.Start(fn() void capture($s3, $entry3) {
                 s3.SetFlag(entry3, 2, true)
             })
         }
@@ -3297,7 +3337,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
             })
             const s3 = s.Clone()
             const entry3 = entry.Clone()
-            fibers.Start(fn() void capture($s3, , $entry3) {
+            fibers.Start(fn() void capture($s3, $entry3) {
                 s3.SetFlag(entry3, 64, false)
             })
         }
@@ -3364,7 +3404,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         const last = bits.GetMaximum()
         const first = bits.GetMinimum()
         const next u32 = values.AddU32(last, 1) if values.AddU32(last, 1) < n else (values.SubU32(first, 1) if first > 0 else 0)
-        const m = unported("window:2145", "cast from #sit.ModelItem? to Singularity.Apps.Lettere.MessageInfo")
+        const m = self.messageAt(next)
         self.SetRebuilding(true)
         discard self.Selection().SelectItem(next, true)
         self.SetRebuilding(false)
@@ -3478,8 +3518,8 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         const m = found.Clone() if !found.IsNull() else self.Lead()
         if m.IsNull() || m.SenderEmail() == "" return
         const email = m.SenderEmail()
-        const dlg = sinty.NewConfirmDialog(self.App(), i18n.Fill1(i18n.TrIn("singularity-lettere", "Block %s?"), email), "", i18n.TrIn("singularity-lettere", "New messages from this address go straight to Junk. Messages already here are moved there too."), i18n.TrIn("singularity-lettere", "Block"), sinty.ConfirmActionStyle.Destructive)
-        dlg.Dialog.Window.SetTransientFor(self.Clone())
+        const dlg = sinty.NewApplicationConfirmDialog(self.App().base().Native, i18n.Fill1(i18n.TrIn("singularity-lettere", "Block %s?"), email), "", i18n.TrIn("singularity-lettere", "New messages from this address go straight to Junk. Messages already here are moved there too."), i18n.TrIn("singularity-lettere", "Block"), sinty.ConfirmActionStyle.Destructive)
+        dlg.Dialog.Window.SetTransientFor(self.base().Window)
         dlg.Dialog.Window.SetModal(true)
         const owner2 = self.Clone()
         const email2 = strings.Copy(email)
@@ -3503,7 +3543,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
             })
             owner2.ShowToast(i18n.Fill1(i18n.TrIn("singularity-lettere", "%s is blocked"), email2), .None, NoToastAction(), 5)
         })
-        dlg.Dialog.OpenDialog()
+        dlg.Present()
     }
 
     fn DeleteSelected(self) void {
@@ -3645,31 +3685,31 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
 
     fn AddAccount(self) void {
         const dlg = NewAccountDialog(self.App(), lettere.NoAccount())
-        dlg.base().Dialog.Window.SetTransientFor(self.Clone())
+        dlg.base().Dialog.Window.SetTransientFor(self.base().Window)
         dlg.base().Dialog.Window.SetModal(true)
         const owner = self.Clone()
         discard dlg.OnSaved(fn(a lettere.Account) void capture($owner) {
             owner.ShowToast(i18n.Fill1(i18n.TrIn("singularity-lettere", "%s was added"), a.Email()), .None, NoToastAction(), 5)
         })
-        dlg.base().Dialog.OpenDialog()
+        dlg.base().Present()
     }
 
     fn EditAccount(self, a lettere.Account) void {
         if a.IsNull() return
         const dlg = NewAccountDialog(self.App(), a)
-        dlg.base().Dialog.Window.SetTransientFor(self.Clone())
+        dlg.base().Dialog.Window.SetTransientFor(self.base().Window)
         dlg.base().Dialog.Window.SetModal(true)
         const owner = self.Clone()
         discard dlg.OnSaved(fn(account lettere.Account) void capture($owner) {
             owner.RebuildSidebar()
             owner.UpdateBanner()
         })
-        dlg.base().Dialog.OpenDialog()
+        dlg.base().Present()
     }
 
     fn OpenRules(self, fromMessage lettere.MessageInfo) void {
         const dlg = NewRulesDialog(self.App(), fromMessage)
-        dlg.base().Window.SetTransientFor(self.Clone())
+        dlg.base().Window.SetTransientFor(self.base().Window)
         dlg.base().OpenDialog()
     }
 
@@ -3678,19 +3718,19 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         const m = found.Clone() if !found.IsNull() else self.Lead()
         if m.IsNull() return
         const dlg = NewSweepDialog(self.App(), m)
-        dlg.base().Dialog.Window.SetTransientFor(self.Clone())
+        dlg.base().Dialog.Window.SetTransientFor(self.base().Window)
         const owner = self.Clone()
         discard dlg.OnDone(fn(n i32) void capture($owner) {
             owner.ShowToast(i18n.Fill1(i18n.TrNIn("singularity-lettere", "Swept %d message", "Swept %d messages", n), format.I32(n)), .None, NoToastAction(), 5)
         })
-        dlg.base().Dialog.OpenDialog()
+        dlg.base().Present()
     }
 
     fn ViewSource(self) void {
         const raw = self.Reader().CurrentRaw()
         if raw.IsNull() return
         const dlg = NewSourceDialog(self.App(), raw, self.Reader().Current().Subject() if !self.Reader().Current().IsNull() else "")
-        dlg.base().Window.SetTransientFor(self.Clone())
+        dlg.base().Window.SetTransientFor(self.base().Window)
         dlg.base().OpenDialog()
     }
 
@@ -3707,9 +3747,9 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         msgf.SetName(i18n.TrIn("singularity-lettere", "Outlook Message (.msg)"))
         msgf.AddPattern("*.msg")
         const filters = sinty.NewFileFilters()
-        filters.Append(eml)
-        filters.Append(msgf)
-        dialog.SetFilters(filters)
+        filters.Add(eml)
+        filters.Add(msgf)
+        filters.Apply(dialog)
         const owner = self.Clone()
         const raw2 = raw.Clone()
         fibers.Start(fn() void capture(dialog, $owner, $raw2) {
@@ -3771,9 +3811,8 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
     }
 
     fn SpeechCommand(self) String {
-        const cfg = unported("window:2432", "function Singularity.Accessibility.ScreenReaderConfig.load")
-        const cmd = unported("window:2433", "member Singularity.Accessibility.ScreenReaderConfig.voices_command of Singularity.Accessibility.ScreenReaderConfig") if unported("window:2433", "member Singularity.Accessibility.ScreenReaderConfig.voices_command of Singularity.Accessibility.ScreenReaderConfig") != "" else "spd-say"
-        return cmd
+        const cfg = sinty.LoadScreenReaderConfig()
+        strings.Copy(cfg.VoicesCommand) if cfg.VoicesCommand != "" else "spd-say"
     }
 
     fn ReadAloud(self) void {
@@ -3781,32 +3820,22 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         if mime.IsNull() return
         self.StopReading()
         const text = (self.Reader().Current().SenderDisplay() if !self.Reader().Current().IsNull() else "") + ". " + mime.Subject() + ". " + mime.BodyText()
-        const speech = unported("window:2444", "function Singularity.Speech.get_default")
-        const text2 = strings.Copy(text)
-        const owner2 = self.Clone()
-        fibers.Start(fn() void capture(speech, $text2, $owner2) {
-            unported("window:2445", "Speak wants text String, voice String, rate f64, pitch f64, done fn(u32, String) void")
-            var failure Option<values.Fault> = .None
-            while true {
-                owner2.SetReadingJob()
-                const owner = owner2.Clone()
-                owner2.ShowToast(i18n.TrIn("singularity-lettere", "Reading the message aloud"), .Some(i18n.TrIn("singularity-lettere", "Stop")), NewToastAction(fn() void capture($owner) {
-                    owner.StopReading()
-                }), 5)
-                break
+        const spoken = strings.Copy(text)
+        const owner = self.Clone()
+        sinty.SpeechDefault().Speak(text, "", 0.0, 0.0, fn(job u32, error String) void capture($spoken, $owner) {
+            if job == 0 || error != "" {
+                owner.ReadWithCommand(spoken)
+                return
             }
-            match failure {
-                Some(e): {
-                    owner2.ReadWithCommand(text2)
-                }
-                None: {}
-            }
+            owner.SetReadingJob(job)
+            const stopping = owner.Clone()
+            owner.ShowToast(i18n.TrIn("singularity-lettere", "Reading the message aloud"), .Some(i18n.TrIn("singularity-lettere", "Stop")), NewToastAction(fn() void capture($stopping) { stopping.StopReading() }), 5)
         })
     }
 
     fn ReadWithCommand(self, text String) void {
         const cmd = self.SpeechCommand()
-        if unported("window:2457", "function GLib.Environment.find_program_in_path").IsNone() {
+        if system.FindProgram(cmd) == "" {
             self.ShowToast(i18n.Fill1(i18n.TrIn("singularity-lettere", "Reading aloud needs a speech engine (%s)"), cmd), .None, NoToastAction(), 5)
             return
         }
@@ -3851,19 +3880,18 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
 
     fn StopReading(self) void {
         if self.ReadingJob() != 0 {
-            unported("window:2478", "function Singularity.Speech.get_default").Stop()
+            sinty.SpeechDefault().Stop()
             self.SetReadingJob(0)
         }
         if self.Speaker().IsNull() return
         self.Speaker().ForceExit()
         self.SetSpeaker(streams.NoSubprocess())
-        var failure Option<values.Fault> = .None
-        while true {
-            const cmd = self.SpeechCommand()
-            if !unported("window:2486", "function GLib.Environment.find_program_in_path").IsNone() {
-                unported("window:2486", "function GLib.Process.spawn_command_line_async")
+        const cmd = self.SpeechCommand()
+        if system.FindProgram(cmd) != "" {
+            match streams.NewSubprocess(cells.TextsOf([strings.Copy(cmd), "-S"]), 0) {
+                Ok(_): {}
+                Err(_): {}
             }
-            break
         }
     }
 
@@ -3946,8 +3974,8 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
     }
 
     fn DeleteFolder(self, f lettere.Folder) void {
-        const dlg = sinty.NewConfirmDialog(self.App(), i18n.Fill1(i18n.TrIn("singularity-lettere", "Delete %s?"), f.DisplayName()), "", i18n.TrIn("singularity-lettere", "The folder and every message in it are deleted on the server."), i18n.TrIn("singularity-lettere", "Delete"), sinty.ConfirmActionStyle.Destructive)
-        dlg.Dialog.Window.SetTransientFor(self.Clone())
+        const dlg = sinty.NewApplicationConfirmDialog(self.App().base().Native, i18n.Fill1(i18n.TrIn("singularity-lettere", "Delete %s?"), f.DisplayName()), "", i18n.TrIn("singularity-lettere", "The folder and every message in it are deleted on the server."), i18n.TrIn("singularity-lettere", "Delete"), sinty.ConfirmActionStyle.Destructive)
+        dlg.Dialog.Window.SetTransientFor(self.base().Window)
         dlg.Dialog.Window.SetModal(true)
         const owner2 = self.Clone()
         const f3 = f.Clone()
@@ -3980,7 +4008,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
                 }
             })
         })
-        dlg.Dialog.OpenDialog()
+        dlg.Present()
     }
 
     fn MarkAllRead(self, f lettere.Folder) void {
@@ -4003,8 +4031,8 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
 
     fn EmptyFolder(self, f lettere.Folder) void {
         if f.IsNull() return
-        const dlg = sinty.NewConfirmDialog(self.App(), i18n.Fill1(i18n.TrIn("singularity-lettere", "Empty %s?"), f.DisplayName()), "", i18n.TrIn("singularity-lettere", "Every message in this folder is deleted forever."), i18n.TrIn("singularity-lettere", "Empty"), sinty.ConfirmActionStyle.Destructive)
-        dlg.Dialog.Window.SetTransientFor(self.Clone())
+        const dlg = sinty.NewApplicationConfirmDialog(self.App().base().Native, i18n.Fill1(i18n.TrIn("singularity-lettere", "Empty %s?"), f.DisplayName()), "", i18n.TrIn("singularity-lettere", "Every message in this folder is deleted forever."), i18n.TrIn("singularity-lettere", "Empty"), sinty.ConfirmActionStyle.Destructive)
+        dlg.Dialog.Window.SetTransientFor(self.base().Window)
         dlg.Dialog.Window.SetModal(true)
         const owner2 = self.Clone()
         const f3 = f.Clone()
@@ -4021,12 +4049,12 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
             }
             owner2.ShowNone()
         })
-        dlg.Dialog.OpenDialog()
+        dlg.Present()
     }
 
     fn AskText(self, title String, initial String, actionValue String, cb TextCallback) void {
-        const dlg = sinty.NewConfirmDialog(self.App(), title, "", "", actionValue, sinty.ConfirmActionStyle.Suggested)
-        dlg.Dialog.Window.SetTransientFor(self.Clone())
+        const dlg = sinty.NewApplicationConfirmDialog(self.App().base().Native, title, "", "", actionValue, sinty.ConfirmActionStyle.Suggested)
+        dlg.Dialog.Window.SetTransientFor(self.base().Window)
         dlg.Dialog.Window.SetModal(true)
         const group = sinty.NewPreferencesGroup("")
         const name = sinty.NewEntryRow(i18n.TrIn("singularity-lettere", "Name"), "")
@@ -4039,7 +4067,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
                 cb2.Call(cells.Strip(name.Entry.GetText()))
             }
         })
-        dlg.Dialog.OpenDialog()
+        dlg.Present()
     }
 
     fn AutoReply(self) void {
@@ -4053,8 +4081,8 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         const s = values.ValueOr<lettere.AccountSync>(self.App().Syncs().Get(a.IdValue()), lettere.NoAccountSync())
         if s.IsNull() return
         const dlg = NewAutoReplyDialog(self.App(), s)
-        dlg.base().Dialog.Window.SetTransientFor(self.Clone())
-        dlg.base().Dialog.OpenDialog()
+        dlg.base().Dialog.Window.SetTransientFor(self.base().Window)
+        dlg.base().Present()
     }
 
     fn OpenShared(self) void {
@@ -4140,9 +4168,9 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
             }
             None: {}
         }
-        const dlg = unported("window:2646", "new Singularity.Widgets.ConfirmDialog (Singularity.Widgets.ConfirmDialog.message)")
-        dlg.Dialog.Window.SetTransientFor(self.Clone())
-        dlg.Dialog.OpenDialog()
+        const dlg = sinty.NewMessageDialog(self.base().Window, i18n.Fill1(i18n.TrIn("singularity-lettere", "Storage for %s"), a.Email()), "", cells.OrEmpty(text), "")
+        dlg.Dialog.Window.SetTransientFor(self.base().Window)
+        dlg.Present()
     }
 
     fn ImportMail(self) void {
@@ -4160,9 +4188,9 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         all.SetName(i18n.TrIn("singularity-lettere", "All Files"))
         all.AddPattern("*")
         const filters = sinty.NewFileFilters()
-        filters.Append(filter)
-        filters.Append(all)
-        dialog.SetFilters(filters)
+        filters.Add(filter)
+        filters.Add(all)
+        filters.Apply(dialog)
         const owner2 = self.Clone()
         fibers.Start(fn() void capture(dialog, $owner2) {
             var failure Option<values.Fault> = .None
@@ -4232,9 +4260,9 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         mbox.SetName(i18n.TrIn("singularity-lettere", "Mailbox (.mbox)"))
         mbox.AddPattern("*.mbox")
         const filters = sinty.NewFileFilters()
-        filters.Append(pst)
-        filters.Append(mbox)
-        dialog.SetFilters(filters)
+        filters.Add(pst)
+        filters.Add(mbox)
+        filters.Apply(dialog)
         const owner2 = self.Clone()
         const f3 = f.Clone()
         fibers.Start(fn() void capture(dialog, $owner2, $f3) {
@@ -4354,8 +4382,8 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         const a = self.CurrentAccount()
         if a.IsNull() return
         const dlg = NewMergeDialog(self.App(), a)
-        dlg.base().Dialog.Window.SetTransientFor(self.Clone())
-        dlg.base().Dialog.OpenDialog()
+        dlg.base().Dialog.Window.SetTransientFor(self.base().Window)
+        dlg.base().Present()
     }
 
     fn NewFromTemplate(self) void {
@@ -4364,7 +4392,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
             return
         }
         const dlg = NewPickItemDialog(self.App(), self.App().Templates(), i18n.TrIn("singularity-lettere", "New Message from Template"))
-        dlg.base().Window.SetTransientFor(self.Clone())
+        dlg.base().Window.SetTransientFor(self.base().Window)
         const owner = self.Clone()
         discard dlg.OnPicked(fn(it lettere.NamedItem) void capture($owner) {
             if owner.Composing() return
@@ -4384,8 +4412,8 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         filter.AddMimeType("message/rfc822")
         filter.AddMimeType("application/vnd.ms-outlook")
         const filters = sinty.NewFileFilters()
-        filters.Append(filter)
-        dialog.SetFilters(filters)
+        filters.Add(filter)
+        filters.Apply(dialog)
         const owner2 = self.Clone()
         fibers.Start(fn() void capture(dialog, $owner2) {
             var failure Option<values.Fault> = .None
@@ -4409,9 +4437,11 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
     fn OpenFile(self, f platform.File) void {
         var failure Option<values.Fault> = .None
         while true {
-            var data = values.NoOctets()
-            var etag Option<String> = .None
-            unported("window:2821", "call GLib.File.load_contents_async on GLib.File")
+            const loaded = appcore.LoadContentsAsync(f) else fault {
+                failure = .Some(fault)
+                break
+            }
+            var data = loaded.Clone()
             if lettere.IsMsg(data) {
                 const got = lettere.MsgFileToMime(data) else fault {
                     failure = .Some(fault)
@@ -4446,7 +4476,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         const uri2 = strings.Copy(uri)
         const owner = self.Clone()
         fibers.Start(fn() void capture($uri2, $owner) {
-            const outcome = sit.NewUriLauncher(uri2).Launch(.Some(owner.Clone()), .None)
+            const outcome = sit.NewUriLauncher(uri2).Launch(.Some(owner.base().Window), .None)
             var failure Option<values.Fault> = .None
             while true {
                 discard outcome
@@ -4617,7 +4647,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
     fn SendLater(self) void {
         if !self.Composing() return
         const dlg = NewWhenDialog(self.App(), i18n.TrIn("singularity-lettere", "Send Later"), LettereWindowPresetTime(1), i18n.TrIn("singularity-lettere", "Schedule"))
-        dlg.base().Dialog.Window.SetTransientFor(self.Clone())
+        dlg.base().Dialog.Window.SetTransientFor(self.base().Window)
         const owner2 = self.Clone()
         discard dlg.OnChosen(fn(t i64) void capture($owner2) {
             const owner = owner2.Clone()
@@ -4625,7 +4655,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
                 owner.Send(t)
             })
         })
-        dlg.base().Dialog.OpenDialog()
+        dlg.base().Present()
     }
 
     fn Send(self, at i64) void {
@@ -4694,9 +4724,10 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
             })
             const owner = self.Clone()
             const resume2 = resume.Clone()
-            changed.Set(self.OnNotify("saving-draft", fn() void capture($owner, $resume2) {
+            const changing = changed.Clone()
+            changed.Set(self.OnNotify("saving-draft", fn() void capture($owner, $resume2, $changing) {
                 if owner.SavingDraft() return
-                unported("window:3039", "call GLib.Object.disconnect")
+                owner.DisconnectHandler(changing.Get())
                 const resume2 = resume2.Clone()
                 discard sit.AddIdle(200, fn() bool capture($resume2) { resume2.Call() })
             }))
@@ -4793,8 +4824,8 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
             self.LeaveCompose()
             return
         }
-        const dlg = sinty.NewConfirmDialog(self.App(), i18n.TrIn("singularity-lettere", "Discard Message?"), "", i18n.TrIn("singularity-lettere", "Discards the draft."), i18n.TrIn("singularity-lettere", "Discard"), sinty.ConfirmActionStyle.Destructive)
-        dlg.Dialog.Window.SetTransientFor(self.Clone())
+        const dlg = sinty.NewApplicationConfirmDialog(self.App().base().Native, i18n.TrIn("singularity-lettere", "Discard Message?"), "", i18n.TrIn("singularity-lettere", "Discards the draft."), i18n.TrIn("singularity-lettere", "Discard"), sinty.ConfirmActionStyle.Destructive)
+        dlg.Dialog.Window.SetTransientFor(self.base().Window)
         dlg.Dialog.Window.SetModal(true)
         dlg.SetSecondary(i18n.TrIn("singularity-lettere", "Save Draft"), sinty.ConfirmActionStyle.Default)
         const owner2 = self.Clone()
@@ -4815,38 +4846,38 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
                 }
             }
         })
-        dlg.Dialog.OpenDialog()
+        dlg.Present()
     }
 
     fn PrepareMove(self) Result<bool, values.Fault> {
         if self.SavingDraft() {
-            return .Err(unported("window:3109", "new Singularity.Migration.MigrationError (Singularity.Migration.MigrationError.UNSUPPORTED)"))
+            return .Err(values.NewFault("Singularity.Migration.MigrationError.UNSUPPORTED", i18n.TrIn("singularity-lettere", "Lettere is saving a draft. Move it when the draft is saved.")))
         }
         .Ok(true)
     }
 
     fn MigrationFiles(self) cells.List<String> {
         if !self.FileView() || self.ShownFile().IsNull() return cells.Texts()
-        return cells.TextsOf([sinty.MigrationPortablePath(self.ShownFile())])
+        return cells.TextsOf([sinty.MigrationPortablePath(cells.OrEmpty(self.ShownFile().GetPath()))])
     }
 
     fn SaveMigration(self) appcore.Variant {
         const d = appcore.NewVariantDict(appcore.NoVariant())
         d.InsertValue("source", appcore.VariantString(self.Source()))
         d.InsertValue("query", appcore.VariantString(self.Query()))
-        var ids = cells.NewList<appcore.Variant>(fn(value appcore.Variant) appcore.Variant { value.Clone() }, fn(left appcore.Variant, right appcore.Variant) bool { false })
+        const ids = appcore.NewVariantBuilder("ax")
         const bits = self.Selection().GetSelection()
         var i u32 = 0
         while u64.From(i) < bits.GetSize() {
-            const m = unported("window:3124", "cast from #sit.ModelItem? to Singularity.Apps.Lettere.MessageInfo?")
+            const m = self.messageAt(bits.GetNth(i))
             if !m.IsNull() {
-                ids.Add(appcore.VariantInt64(m.IdValue()))
+                ids.AddValue(appcore.VariantInt64(m.IdValue()))
             }
             i = values.AddU32(i, 1)
         }
-        d.InsertValue("selected", unported("window:3127", "new GLib.Variant (GLib.Variant.array)"))
+        d.InsertValue("selected", ids.End())
         d.InsertValue("lead", appcore.VariantInt64(self.Lead().IdValue() if !self.Lead().IsNull() else 0))
-        d.InsertValue("file", appcore.VariantString(sinty.MigrationPortablePath(self.ShownFile()) if self.FileView() && !self.ShownFile().IsNull() else ""))
+        d.InsertValue("file", appcore.VariantString(sinty.MigrationPortablePath(cells.OrEmpty(self.ShownFile().GetPath())) if self.FileView() && !self.ShownFile().IsNull() else ""))
         d.InsertValue("zoom", appcore.VariantDouble(self.Reader().Zoom()))
         if self.Composing() {
             d.InsertValue("composer", self.Composer().SaveState())
@@ -4863,7 +4894,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         const found3 = d.LookupValue("query", "s")
         const savedQuery = (found3.Clone() if !found3.IsNull() else appcore.VariantString("")).GetString()
         if file != "" {
-            self.OpenFile(unported("window:3141", "function Singularity.Migration.local_file"))
+            self.OpenFile(platform.FileForPath(sinty.MigrationLocalPath(file)))
         } else {
             self.SelectSource(savedSource)
             if savedQuery != self.Query() {
@@ -4875,12 +4906,12 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
             const wanted = cells.LongSet()
             const selected = d.LookupValue("selected", "ax")
             if !selected.IsNull() {
-                unported("window:3152", "foreach over GLib.Variant?")
+                for index in range(0, selected.NChildren(), 1) { discard wanted.Add(selected.GetChildValue(index).GetInt64()) }
             }
             const sel = sit.NewBitsetEmpty()
             var i u32 = 0
             while i < self.Model().GetNItems() {
-                const m = unported("window:3155", "cast from #sit.ModelItem? to Singularity.Apps.Lettere.MessageInfo")
+                const m = self.messageAt(i)
                 if wanted.Has(m.IdValue()) {
                     discard sel.Add(i)
                 }
@@ -4891,7 +4922,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
             const leadId = (found4.Clone() if !found4.IsNull() else appcore.VariantInt64(0)).GetInt64()
             var i2 u32 = 0
             while i2 < self.Model().GetNItems() && sel.GetSize() > 1 {
-                const m = unported("window:3161", "cast from #sit.ModelItem? to Singularity.Apps.Lettere.MessageInfo")
+                const m = self.messageAt(i2)
                 if m.IdValue() == leadId {
                     self.SetLead(m.Clone())
                 }
@@ -4938,10 +4969,10 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         if cmd == "select-subject" {
             var i u32 = 0
             while i < self.Model().GetNItems() {
-                const m = unported("window:3201", "cast from #sit.ModelItem? to Singularity.Apps.Lettere.MessageInfo")
+                const m = self.messageAt(i)
                 if strings.Contains(m.Subject(), arg) {
                     discard self.Selection().SelectItem(i, true)
-                    self.List().ScrollTo(i, unported("window:3204", "enum value Sit.ListScrollFlags.NONE"), unported("window:3204", "null for sit.IsScrollInfo"))
+                    self.List().ScrollTo(i, sit.ListScrollNone(), sit.NewScrollInfo())
                     return
                 }
                 i = values.AddU32(i, 1)
@@ -4990,11 +5021,11 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
             }
             if arg == "filter" {
                 self.MailRibbon().SetActiveContext("view")
-                unported("window:3226", "member Singularity.Widgets.RibbonSelector.button of Singularity.Widgets.RibbonSelector").Click()
+                self.FilterSelector().Popup()
             }
             if arg == "sort" {
                 self.MailRibbon().SetActiveContext("view")
-                unported("window:3227", "member Singularity.Widgets.RibbonSelector.button of Singularity.Widgets.RibbonSelector").Click()
+                self.SortSelector().Popup()
             }
         }
         if cmd == "compose-to" {
@@ -5030,14 +5061,14 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
                     }
                 }
             }
-            const r Option<sinty.SidebarRow> = .Some(values.ValueOr<sinty.SidebarRow>(self.Rows().Get("folder:" + format.I64(f.IdValue())), unported("", "no empty value for Singularity.Widgets.SidebarRow"))) if !f.IsNull() else .None
+            const r Option<sinty.SidebarRow> = self.Rows().Get("folder:" + format.I64(f.IdValue())) if !f.IsNull() else .None
             if !r.IsNone() {
                 self.FolderMenu(values.Must(r), f, 60.0, 10.0)
             }
         }
         if cmd == "account-menu" {
             var c = self.Sidebar().Content.GetFirstChild()
-            while !c.IsNone() && !(unported("window:3260", "type test Singularity.Widgets.SidebarSectionLabel") && !unported("window:3260", "call Sit.Widget.get_first_child on Singularity.Widgets.SidebarSectionLabel").IsNone() && self.App().Accounts().Accounts().Size() > 0) {
+            while !c.IsNone() && !(values.Must(c).HasCssClass("sidebar-section-label") && !values.Must(c).GetFirstChild().IsNone() && self.App().Accounts().Accounts().Size() > 0) {
                 c = values.Must(c).GetNextSibling()
             }
             var acc = self.App().Accounts().Accounts().At(0) if self.App().Accounts().Accounts().Size() > 0 else lettere.NoAccount()
@@ -5086,8 +5117,8 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
         }
         if cmd == "close-dialogs" {
             const open = cells.NewList<sit.Window>(fn(value sit.Window) sit.Window { value }, fn(left sit.Window, right sit.Window) bool { false })
-            for w in unported("window:3291", "call GLib.List.copy on #collections.List<sit.Window>").Items() {
-                if !w.Same(self) {
+            for w in self.App().openWindows().Items() {
+                if w.Id().Slot != self.base().Window.Id().Slot {
                     open.Add(w)
                 }
             }
@@ -5096,7 +5127,10 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
             }
         }
         if cmd == "dark" {
-            unported("window:3295", "assignment to Sit.Settings.sit_application_prefer_dark_theme")
+            match sit.SettingsGetDefault() {
+                Some(settings): { settings.SetBool("sit-application-prefer-dark-theme", arg == "on") }
+                None: {}
+            }
         }
     }
 }
@@ -5110,6 +5144,8 @@ fn lettereWindowFields() lettereWindowData {
         sidebar = .None
         stack = .None
         model = .None
+        messages = cells.NewMap<u64, lettere.MessageInfo>(fn(key u64) u64 { key }, fn(left u64, right u64) bool { left == right }, fn(key u64) u64 { key }, fn(value lettere.MessageInfo) lettere.MessageInfo { value.Clone() })
+        messageRows = cells.NewMap<u64, MessageRow>(fn(key u64) u64 { key }, fn(left u64, right u64) bool { left == right }, fn(key u64) u64 { key }, fn(value MessageRow) MessageRow { value.Clone() })
         selection = .None
         selectionAnchor = 0
         list = .None
@@ -5155,7 +5191,7 @@ fn lettereWindowFields() lettereWindowData {
         layoutAction = .None
         rows = cells.TextMap<sinty.SidebarRow>(fn(value sinty.SidebarRow) sinty.SidebarRow { value })
         badges = cells.TextMap<sit.Label>(fn(value sit.Label) sit.Label { value })
-        watched = cells.NewSet<lettere.AccountSync>(fn(value lettere.AccountSync) lettere.AccountSync { value.Clone() }, fn(left lettere.AccountSync, right lettere.AccountSync) bool { left.Same(right) }, fn(value lettere.AccountSync) u64 { value.Id() })
+        watched = cells.Handles<lettere.AccountSync>()
         source = "unified"
         query = ""
         serverHits = cells.NullList<i64>()
@@ -5176,14 +5212,14 @@ fn lettereWindowFields() lettereWindowData {
     }
 }
 
-fn freshLettereWindow() LettereWindow {
-    const base = unported("window.vala", "base widget Singularity.Widgets.Window")
+fn freshLettereWindow(app LettereApp) LettereWindow {
+    const base = app.Host().NewWindow("Lettere", 1240, 800)
     LettereWindow { native = .Some(base) cell = cells.NewCell(lettereWindowFields()) }
 }
 
 fn NewLettereWindow(app LettereApp) LettereWindow {
-    const made = freshLettereWindow()
-    made.base().Window.SetApplication(app.Clone())
+    const made = freshLettereWindow(app)
+    rememberLettereWindow(made)
     made.SetApp(app.Clone())
     made.base().SetTitle("Lettere")
     made.base().Window.SetDefaultSize(1240, 800)
@@ -5203,8 +5239,8 @@ fn NewLettereWindow(app LettereApp) LettereWindow {
     const overlay = sit.NewOverlay()
     overlay.SetChild(made.Stack())
     made.base().SetContent(overlay)
-    made.MailRibbon().Attach(made.Clone())
-    made.ComposeRibbon().Attach(made.Clone())
+    made.MailRibbon().Attach(made.base())
+    made.ComposeRibbon().Attach(made.base())
     const owner3 = made.Clone()
     made.SetSearch(made.base().AddBubbleSearch(i18n.TrIn("singularity-lettere", "Search Mail, try from: or has:attachment"), fn(t String) void capture($owner3) {
         owner3.SetQuery(cells.Strip(t))
@@ -5421,14 +5457,14 @@ fn messageWindowFields() messageWindowData {
     }
 }
 
-fn freshMessageWindow() MessageWindow {
-    const base = unported("window.vala", "base widget Singularity.Widgets.Window")
+fn freshMessageWindow(app LettereApp) MessageWindow {
+    const base = app.Host().NewWindow("Lettere", 860, 760)
     MessageWindow { native = .Some(base) cell = cells.NewCell(messageWindowFields()) }
 }
 
 fn NewMessageWindow(app LettereApp, m lettere.MessageInfo) MessageWindow {
-    const made = freshMessageWindow()
-    made.base().Window.SetApplication(app.Clone())
+    const made = freshMessageWindow(app)
+    rememberMessageWindow(made)
     made.SetApp(app.Clone())
     made.SetMessageId(m.IdValue())
     made.base().SetTitle(m.Subject() if m.Subject() != "" else i18n.TrIn("singularity-lettere", "(No Subject)"))
@@ -5441,7 +5477,7 @@ fn NewMessageWindow(app LettereApp, m lettere.MessageInfo) MessageWindow {
         const uri2 = strings.Copy(uri)
         const owner = owner2.Clone()
         fibers.Start(fn() void capture($uri2, $owner) {
-            discard sit.NewUriLauncher(uri2).Launch(.Some(owner.Clone()), .None)
+            discard sit.NewUriLauncher(uri2).Launch(.Some(owner.base().Window), .None)
         })
     })
     const owner3 = made.Clone()
@@ -5474,4 +5510,48 @@ fn NewMessageWindow(app LettereApp, m lettere.MessageInfo) MessageWindow {
     one.Add(m.Clone())
     made.Reader().ShowConversation(one, m, values.ValueOr<lettere.AccountSync>(app.Syncs().Get(m.Account()), lettere.NoAccountSync()))
     made
+}
+
+@threadlocal
+var mailWindows cells.List<LettereWindow> = cells.Handles<LettereWindow>()
+
+/// Remembers a window until it closes for good.
+fn rememberLettereWindow(made LettereWindow) void {
+    const all = mailWindows.With(fn(kept cells.List<LettereWindow>) cells.List<LettereWindow> { kept.Clone() })
+    all.Add(made.Clone())
+    const gone = made.Clone()
+    discard made.base().Window.OnDestroy(fn() void capture($gone, $all) { discard all.Remove(gone) })
+}
+
+/// Returns the one of these windows that a toolkit window is, null when it is another one.
+fn LettereWindowOf(window Option<sit.Window>) LettereWindow {
+    const given = window
+    const wanted = given else { return NoLettereWindow() }
+    const all = mailWindows.With(fn(kept cells.List<LettereWindow>) cells.List<LettereWindow> { kept.Clone() })
+    for each in all.Items() {
+        if each.base().Window.Id().Slot == wanted.Id().Slot return each.Clone()
+    }
+    NoLettereWindow()
+}
+
+@threadlocal
+var messageWindows cells.List<MessageWindow> = cells.Handles<MessageWindow>()
+
+/// Remembers a window until it closes for good.
+fn rememberMessageWindow(made MessageWindow) void {
+    const all = messageWindows.With(fn(kept cells.List<MessageWindow>) cells.List<MessageWindow> { kept.Clone() })
+    all.Add(made.Clone())
+    const gone = made.Clone()
+    discard made.base().Window.OnDestroy(fn() void capture($gone, $all) { discard all.Remove(gone) })
+}
+
+/// Returns the one of these windows that a toolkit window is, null when it is another one.
+fn MessageWindowOf(window Option<sit.Window>) MessageWindow {
+    const given = window
+    const wanted = given else { return NoMessageWindow() }
+    const all = messageWindows.With(fn(kept cells.List<MessageWindow>) cells.List<MessageWindow> { kept.Clone() })
+    for each in all.Items() {
+        if each.base().Window.Id().Slot == wanted.Id().Slot return each.Clone()
+    }
+    NoMessageWindow()
 }

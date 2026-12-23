@@ -1,0 +1,11 @@
+format foundation.package/v1
+name lettere-inspect
+version 0.1.0
+language 1
+fcs strict
+target linux
+source src
+dependency lettere 0.1.0 path ../lettere
+dependency sinty.cells 0.1.0 path ../../libsinty-own/repo/cells
+dependency sinty.numeric 0.1.4 path ../../libsinty-own/repo/numeric
+dependency sinty.values 0.1.0 path ../../libsinty-own/repo/values

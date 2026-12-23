@@ -14,7 +14,7 @@ import sit
 import std.text as strings
 
 struct dictationData {
-    pipeline Option<media.Element>
+    stages Option<media.Element>
     fake bool
     path String
     problem String
@@ -31,11 +31,11 @@ struct Dictation implements cells.Handle<Dictation> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Pipeline(self) Option<media.Element> { cells.Read(self.cell, fn(data dictationData) Option<media.Element> { shareElement(data.pipeline) }) }
+    fn Pipeline(self) Option<media.Element> { cells.Read(self.cell, fn(data dictationData) Option<media.Element> { shareElement(data.stages) }) }
 
     fn SetPipeline(self, $value Option<media.Element>) void {
         var pending Option<media.Element> = value
-        self.cell.Edit(fn(&data dictationData) void capture(&pending) { data.pipeline = replace pending with .None })
+        self.cell.Edit(fn(&data dictationData) void capture(&pending) { data.stages = replace pending with .None })
     }
 
     fn Fake(self) bool { cells.Read(self.cell, fn(data dictationData) bool { data.fake }) }
@@ -64,20 +64,20 @@ struct Dictation implements cells.Handle<Dictation> {
         const src = "pipewiresrc" if media.HasElement("pipewiresrc") else ("pulsesrc" if media.HasElement("pulsesrc") else "autoaudiosrc")
         self.SetPath(values.JoinPath([values.UserCacheDirectory(), "singularity-lettere", "dictation-" + values.NewUuid() + ".wav"]))
         discard values.MakeDirectories(values.DirectoryName(self.Path()))
-        const pipeline = media.ParsePipeline(src + " ! queue ! audioconvert ! audioresample ! audio/x-raw,format=S16LE,rate=16000,channels=1 ! wavenc ! filesink name=sink") else problem {
+        const stages = media.ParsePipeline(src + " ! queue ! audioconvert ! audioresample ! audio/x-raw,format=S16LE,rate=16000,channels=1 ! wavenc ! filesink name=sink") else problem {
             self.SetProblem(problem)
             return false
         }
-        match pipeline.Find("sink") {
+        match stages.Find("sink") {
             Some(sink): { discard sink.SetText("location", self.Path()) }
             None: {}
         }
-        if !pipeline.SetState(media.ElementState.Playing) {
+        if !stages.SetState(media.ElementState.Playing) {
             self.SetProblem(i18n.TrIn("singularity-lettere", "Couldn't open the microphone"))
-            discard pipeline.SetState(media.ElementState.Null)
+            discard stages.SetState(media.ElementState.Null)
             return false
         }
-        self.SetPipeline(.Some($pipeline))
+        self.SetPipeline(.Some($stages))
         return true
     }
 
@@ -85,10 +85,10 @@ struct Dictation implements cells.Handle<Dictation> {
         if !self.Recording() return .Ok("")
         const fake = self.Fake()
         match self.Pipeline() {
-            Some(pipeline): {
-                discard pipeline.SendEnd()
-                waitForEnd(pipeline, 3 * media.MediaSecond())
-                discard pipeline.SetState(media.ElementState.Null)
+            Some(stages): {
+                discard stages.SendEnd()
+                waitForEnd(stages, 3 * media.MediaSecond())
+                discard stages.SetState(media.ElementState.Null)
             }
             None: {}
         }
@@ -108,9 +108,9 @@ fn shareElement(element Option<media.Element>) Option<media.Element> {
     }
 }
 
-/// Lets a pipeline write its last data, for a time in nanoseconds at most.
-fn waitForEnd(pipeline media.Element, limit i64) void {
-    const bus = pipeline.Bus() else { return }
+/// Lets a stages write its last data, for a time in nanoseconds at most.
+fn waitForEnd(stages media.Element, limit i64) void {
+    const bus = stages.Bus() else { return }
     const last = values.MonotonicMicros() + limit / 1000
     while values.MonotonicMicros() < last {
         const message = bus.Pop((last - values.MonotonicMicros()) * 1000) else { return }
@@ -137,7 +137,7 @@ fn NoDictation() Dictation { Dictation { cell = cells.NullCell<dictationData>() 
 fn dictationFields() dictationData {
 
     dictationData {
-        pipeline = .None
+        stages = .None
         fake = false
         path = ""
         problem = ""
@@ -268,9 +268,8 @@ fn NewAttachmentPreview(app LettereApp, a lettere.Attachment, provider DragFile)
     if strings.StartsWith(ct, "image/") {
         var failure Option<values.Fault> = .None
         while true {
-            const texture = values.OrFault(sit.NewTextureFromBytes(a.Data()))
-            const got = texture else fault {
-                failure = .Some(fault)
+            const got = sit.NewTextureFromBytes(a.Data().ToBytes()) else problem {
+                failure = .Some(values.NewFault("Sit.TextureError", problem.Message))
                 break
             }
             const tex = got

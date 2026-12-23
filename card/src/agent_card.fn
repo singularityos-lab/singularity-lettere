@@ -1,0 +1,192 @@
+package lettere.card
+
+import lettere
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.i18n
+import sinty.jsondoc
+import sinty.values
+import sit
+import sit.gio as gio
+import std.text as strings
+
+@threadlocal
+var styled bool = false
+
+struct agentCard {
+    token String
+    to sit.Entry
+    cc sit.Entry
+    subject sit.Entry
+    body sit.TextView
+    status sit.Label
+    send sit.Button
+    open_ sit.Button
+
+    fn copy(self) agentCard {
+        agentCard { token = strings.Copy(self.token) to = self.to cc = self.cc subject = self.subject body = self.body status = self.status send = self.send open_ = self.open_ }
+    }
+
+    /// Returns the message of the fields, or what is wrong with them.
+    fn message(self) Result<lettere.MessageBuilder, String> {
+        const made = lettere.NewMessageBuilder()
+        made.To().AddAll(lettere.ParseAddresses(self.to.GetText()))
+        made.Cc().AddAll(lettere.ParseAddresses(self.cc.GetText()))
+        if made.To().Size() == 0 && made.Cc().Size() == 0 return .Err(i18n.TrIn("singularity-lettere", "Add at least one recipient"))
+        for address in made.To().Items() {
+            if !written(address.Email()) return .Err(i18n.Fill1(i18n.TrIn("singularity-lettere", "“%s” is not an email address"), address.Email()))
+        }
+        for address in made.Cc().Items() {
+            if !written(address.Email()) return .Err(i18n.Fill1(i18n.TrIn("singularity-lettere", "“%s” is not an email address"), address.Email()))
+        }
+        made.SetFrom(lettere.NewAddress("", ""))
+        made.SetSubject(cells.Strip(self.subject.GetText()))
+        made.SetText(sit.TextBufferText(self.body.GetBuffer()))
+        .Ok(made)
+    }
+
+    fn lockFields(self, locked bool) void {
+        self.to.SetSensitive(!locked)
+        self.cc.SetSensitive(!locked)
+        self.subject.SetSensitive(!locked)
+        self.body.SetSensitive(!locked)
+        self.send.SetSensitive(!locked)
+        self.open_.SetSensitive(!locked)
+    }
+
+    fn deliver(self) void {
+        const message = self.message() else problem {
+            self.status.SetLabel(problem)
+            return
+        }
+        self.lockFields(true)
+        self.status.SetLabel(i18n.TrIn("singularity-lettere", "Sending…"))
+        const bus = sinty.SessionBusResult() else problem {
+            self.status.SetLabel(problem)
+            self.lockFields(false)
+            return
+        }
+        const raw = message.Build(false)
+        const card = self.copy()
+        bus.CallWith("dev.sinty.lettere", "/dev/sinty/lettere", "dev.sinty.Lettere.Mail", "SendPrepared",
+            appcore.SintyVariant(appcore.VariantTuple(appcore.VariantsOf([appcore.VariantString(self.token), appcore.VariantFromBytes("ay", raw)]))), 0, 30000,
+            fn(answer Option<sinty.Variant>, problem String) void capture($card) {
+                if !answer.IsNone() {
+                    card.status.SetLabel(i18n.TrIn("singularity-lettere", "Sent from the Outbox of Lettere"))
+                    return
+                }
+                const expired = cells.OrEmpty(sinty.RemoteErrorName(problem)) == "dev.sinty.Lettere.Mail.Error.Denied"
+                card.status.SetLabel(i18n.TrIn("singularity-lettere", "This draft expired. Open it in Lettere to send it.") if expired else sinty.StripRemoteError(problem))
+                card.lockFields(false)
+            })
+    }
+
+    fn openInLettere(self) void {
+        var uri = "mailto:" + gio.UriEscapeString(cells.Strip(self.to.GetText()), "@,", false)
+        uri = uri + "?subject=" + gio.UriEscapeString(cells.Strip(self.subject.GetText()), "", false)
+        const copies = cells.Strip(self.cc.GetText())
+        if copies != "" { uri = uri + "&cc=" + gio.UriEscapeString(copies, "@,", false) }
+        uri = uri + "&body=" + gio.UriEscapeString(sit.TextBufferText(self.body.GetBuffer()), "", false)
+        const problem = sinty.LaunchDesktopAppWithUri("dev.sinty.lettere", uri)
+        if problem != "" { self.status.SetLabel(problem) }
+    }
+}
+
+fn written(email String) bool { strings.Contains(email, "@") && !strings.Contains(email, " ") }
+
+fn member(from jsondoc.Object, key String) String {
+    if !from.HasMember(key) return ""
+    from.GetStringMember(key)
+}
+
+fn loadStyle() void {
+    if styled.With(fn(value bool) bool { value }) return
+    styled.Edit(fn(&value bool) void { value = true })
+    const provider = sit.NewCssProvider()
+    provider.LoadFromString(ComposeFieldsStyle())
+    match sit.DisplayGetDefault() {
+        Some(display): { sit.StyleContextAddProviderForDisplay(display, provider, sit.StyleProviderPriorityUser() + 1) }
+        None: {}
+    }
+}
+
+fn addField(fields sit.Grid, row i32, name String, value String) sit.Entry {
+    const label = ComposeFieldsLabel(name)
+    fields.Attach(label, 0, row, 1, 1)
+    const entry = sit.NewEntry()
+    entry.SetHexpand(true)
+    entry.SetText(value)
+    entry.UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(name))
+    fields.Attach(entry, 1, row, 1, 1)
+    label.SetVisible(entry.GetVisible())
+    discard entry.OnNotify("visible", fn() void capture(entry, label) { label.SetVisible(entry.GetVisible()) })
+    entry
+}
+
+/// Makes the card of a message an agent prepared, None when the answer carries no prepared message.
+fn NewAgentCard(intent String, arguments String, result String) Option<sit.WidgetRef> {
+    discard intent
+    discard arguments
+    const root = jsondoc.Parse(result) else { return .None }
+    if root.IsNull() || root.GetNodeType() != jsondoc.NodeType.Object return .None
+    const given = root.GetObject()
+    if !given.HasMember("private") return .None
+    const hidden = given.GetObjectMember("private")
+    if hidden.IsNull() || !hidden.HasMember("token") return .None
+    loadStyle()
+
+    const page = sit.NewBox(sit.Orientation.Vertical, 10)
+    const fields = sit.NewGrid()
+    fields.AddCssClass("lettere-compose-fields")
+    fields.SetColumnSpacing(12)
+    fields.SetRowSpacing(2)
+    fields.Attach(ComposeFieldsLabel(i18n.TrIn("singularity-lettere", "From")), 0, 0, 1, 1)
+    const from = sit.NewLabel(member(given, "from"))
+    from.SetXalign(0)
+    from.SetMarginTop(8)
+    from.SetMarginBottom(8)
+    from.SetMarginStart(8)
+    from.SetEllipsize(sit.EllipsizeMode.End)
+    fields.Attach(from, 1, 0, 1, 1)
+    const to = addField(fields, 1, i18n.TrIn("singularity-lettere", "To"), member(given, "to"))
+    const cc = addField(fields, 2, i18n.TrIn("singularity-lettere", "Cc"), member(given, "cc"))
+    cc.SetVisible(cc.GetText() != "")
+    const subject = addField(fields, 3, i18n.TrIn("singularity-lettere", "Subject"), member(given, "subject"))
+    page.Append(fields)
+
+    const paper = sit.NewBox(sit.Orientation.Vertical, 0)
+    paper.AddCssClass("lettere-compose-card")
+    paper.SetOverflow(sit.Overflow.Hidden)
+    const body = ComposeFieldsBody()
+    body.GetBuffer().SetText(member(given, "body"), -1)
+    const scroll = sit.NewScrolledWindow()
+    scroll.SetPolicy(sit.PolicyType.Never, sit.PolicyType.Automatic)
+    scroll.SetPropagateNaturalHeight(true)
+    scroll.SetMinContentHeight(120)
+    scroll.SetMaxContentHeight(260)
+    scroll.SetChild(body)
+    paper.Append(scroll)
+    page.Append(paper)
+
+    const actions = sit.NewBox(sit.Orientation.Horizontal, 8)
+    const status = sit.NewLabel("")
+    status.AddCssClass("dim-label")
+    status.SetXalign(0)
+    status.SetHexpand(true)
+    status.SetWrap(true)
+    actions.Append(status)
+    const opening = sit.NewButtonWithLabel(i18n.TrIn("singularity-lettere", "Open in Lettere"))
+    opening.AddCssClass("flat")
+    actions.Append(opening)
+    const send = sit.NewButtonWithLabel(i18n.TrIn("singularity-lettere", "Send"))
+    send.AddCssClass("suggested-action")
+    actions.Append(send)
+    page.Append(actions)
+
+    const card = agentCard { token = member(hidden, "token") to = to cc = cc subject = subject body = body status = status send = send open_ = opening }
+    const opener = card.copy()
+    discard opening.OnClicked(fn() void capture($opener) { opener.openInLettere() })
+    discard send.OnClicked(fn() void capture($card) { card.deliver() })
+    .Some(page.AsWidget())
+}

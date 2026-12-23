@@ -1,3 +1,5 @@
 format foundation.workspace/v1
-member lettere lettere
+member lettere lettere library
+member lettere.card card library
 member singularity-lettere singularity-lettere
+member lettere-inspect lettere-inspect

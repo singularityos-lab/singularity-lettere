@@ -1,0 +1,184 @@
+package main
+
+import gvariant
+import sinty
+import sinty.appcore
+import sinty.cells
+import sinty.fibers
+import sinty.platform
+import sinty.streams
+import sinty.values
+import sit
+import std.text as strings
+
+struct serverData {
+    silent bool
+    markup bool
+    body String
+    replacement u32
+    following u32
+}
+
+struct notificationServer {
+    bus sinty.Bus
+    cell cells.Cell<serverData>
+
+    fn copy(self) notificationServer { notificationServer { bus = self.bus.Share() cell = self.cell.Clone() } }
+
+    fn Silent(self) bool { cells.Read(self.cell, fn(data serverData) bool { data.silent }) }
+
+    fn Body(self) String { cells.Read(self.cell, fn(data serverData) String { strings.Copy(data.body) }) }
+
+    fn Replacement(self) u32 { cells.Read(self.cell, fn(data serverData) u32 { data.replacement }) }
+
+    fn SetMarkup(self, value bool) void { self.cell.Edit(fn(&data serverData) void capture(value) { data.markup = value }) }
+
+    fn answer(self, call sinty.Invocation, parameters sinty.Variant) void {
+        const given = appcore.VariantFromSinty(parameters)
+        if call.Method == "GetCapabilities" {
+            const markup = cells.Read(self.cell, fn(data serverData) bool { data.markup })
+            const offered = cells.TextsOf(["body", "body-markup", "sound", "actions"]) if markup else cells.TextsOf(["body", "sound", "actions"])
+            call.Return(appcore.SintyVariant(appcore.VariantTuple(appcore.VariantsOf([appcore.VariantStrv(offered)]))))
+            return
+        }
+        if call.Method != "Notify" return
+        const replaces = given.GetChildValue(1).GetUint32()
+        const actions = given.GetChildValue(5).GetStrv()
+        const hints = given.GetChildValue(6)
+        assert(given.GetChildValue(0).GetString() == "Lettere" && given.GetChildValue(2).GetString() == "dev.sinty.lettere")
+        assert(actions.Size() == 2 && actions.At(0) == "default")
+        assert(hints.LookupValue("sound-name", "s").GetString() == "message")
+        assert(hints.LookupValue("desktop-entry", "s").GetString() == "dev.sinty.lettere")
+        assert(hints.LookupValue("category", "s").GetString() == "email.arrived")
+        assert(hints.LookupValue("x-sinty-message-text", "s").GetString() == "Your code is 482913")
+        const id = hints.LookupValue("x-sinty-message-id", "s")
+        assert(id.IsNull() || id.GetString() != "0")
+        assert(hints.LookupValue("x-sinty-spam", "b").IsNull())
+        const silent = hints.LookupValue("suppress-sound", "b").GetBoolean()
+        const body = given.GetChildValue(4).GetString()
+        const number = self.cell.Edit(fn(&data serverData) u32 capture(silent, body, replaces) {
+            data.silent = silent
+            data.body = strings.Copy(body)
+            data.replacement = replaces
+            if replaces > 0 return replaces
+            const next = data.following
+            data.following = next + 1
+            next
+        })
+        call.Return(appcore.SintyVariant(appcore.VariantTuple(appcore.VariantsOf([appcore.VariantUint32(number)]))))
+    }
+
+    fn invoke(self, id u32) void {
+        self.signal("ActionInvoked", appcore.VariantTuple(appcore.VariantsOf([appcore.VariantUint32(id), appcore.VariantString("default")])))
+    }
+
+    fn closed(self, id u32, reason u32) void {
+        self.signal("NotificationClosed", appcore.VariantTuple(appcore.VariantsOf([appcore.VariantUint32(id), appcore.VariantUint32(reason)])))
+    }
+
+    fn signal(self, name String, parameters appcore.Variant) void {
+        self.bus.Emit("/org/freedesktop/Notifications", "org.freedesktop.Notifications", name, appcore.SintyVariant(parameters))
+    }
+}
+
+fn notificationsXml() String {
+    "<node><interface name='org.freedesktop.Notifications'>" +
+        "<method name='GetCapabilities'><arg type='as' direction='out'/></method>" +
+        "<method name='Notify'><arg type='s' direction='in'/><arg type='u' direction='in'/><arg type='s' direction='in'/><arg type='s' direction='in'/><arg type='s' direction='in'/><arg type='as' direction='in'/><arg type='a{sv}' direction='in'/><arg type='i' direction='in'/><arg type='u' direction='out'/></method>" +
+        "<signal name='ActionInvoked'><arg type='u'/><arg type='s'/></signal>" +
+        "<signal name='NotificationClosed'><arg type='u'/><arg type='u'/></signal></interface></node>"
+}
+
+fn output(command [String]) String {
+    const ran = streams.NewSubprocess(cells.TextsOf(command), 1) else fault { panic(fault.Message) }
+    var out Option<String> = .None
+    var problem Option<String> = .None
+    const waited = ran.CommunicateUtf8(.None, &out, &problem, streams.NoCancellable()) else fault { panic(fault.Message) }
+    discard waited
+    cells.OrEmpty(out)
+}
+
+fn deliver(notifications MailNotifications, account String, id i64) void {
+    notifications.Send(account, "Sender & Co", "Plan <draft> & review", id, "Your code is 482913", false)
+}
+
+fn checkNotifications(server notificationServer, app sit.Application, settings appcore.Settings, opened values.Var<i64>, owned u32) void {
+    const notifications = NewMailNotifications(app, settings)
+    deliver(notifications, "work", 42)
+    assert(!server.Silent() && server.Body() == "Plan <draft> & review" && server.Replacement() == 0)
+    server.invoke(1)
+    fibers.Sleep(100)
+    assert(opened.Get() == 42)
+    discard settings.SetBoolean("notification-sound", false)
+    deliver(notifications, "work", 0)
+    assert(server.Silent() && server.Replacement() == 1)
+    server.invoke(1)
+    fibers.Sleep(100)
+    assert(opened.Get() == 0)
+    server.closed(1, 2)
+    fibers.Sleep(100)
+    discard settings.SetBoolean("notification-sound", true)
+    deliver(notifications, "work", 43)
+    assert(!server.Silent() && server.Replacement() == 0)
+    server.invoke(1)
+    fibers.Sleep(100)
+    assert(opened.Get() == 0)
+    notifications.Stop()
+    server.SetMarkup(true)
+    const marked = NewMailNotifications(app, settings)
+    deliver(marked, "personal", 99)
+    assert(server.Body() == "Plan &lt;draft&gt; &amp; review")
+    sinty.UnownBusName(owned)
+    fibers.Sleep(100)
+    discard server.bus.OwnName("org.freedesktop.Notifications")
+    fibers.Sleep(100)
+    server.SetMarkup(false)
+    deliver(marked, "personal", 100)
+    assert(server.Replacement() == 0 && server.Body() == "Plan <draft> & review")
+    marked.Stop()
+}
+
+test "notification defaults, sound toggle, actions, replacement, close, markup and server restart" {
+    const place = values.JoinPath([values.TemporaryDirectory(), "lettere-notifications"])
+    assert(values.MakeDirectories(place))
+    discard output(["glib-compile-schemas", "--strict", "--targetdir=" + place, "../data"])
+    assert(platform.SetEnvironment("GSETTINGS_SCHEMA_DIR", place, true))
+    assert(platform.SetEnvironment("XDG_CONFIG_HOME", place, true))
+    const started = cells.Split(output(["dbus-daemon", "--session", "--fork", "--print-address=1", "--print-pid=1"]), "\n")
+    assert(started.Size() >= 2)
+    assert(platform.SetEnvironment("DBUS_SESSION_BUS_ADDRESS", started.At(0), true))
+    const settings = appcore.NewSettings("dev.sinty.lettere")
+    assert(settings.GetBoolean("notification-sound"))
+    assert(settings.GetBoolean("startup-summary"))
+    const bus = sinty.SessionBusResult() else problem { panic(problem) }
+    const server = notificationServer { bus = bus cell = cells.NewCell(serverData { silent = false markup = false body = "" replacement = 0 following = 1 }) }
+    const answering = server.copy()
+    const exported = server.bus.Export("/org/freedesktop/Notifications", notificationsXml(), "org.freedesktop.Notifications", fn(call sinty.Invocation, parameters sinty.Variant) void capture($answering) {
+        answering.answer(call, parameters)
+    }) else problem { panic(problem) }
+    const owned = server.bus.OwnName("org.freedesktop.Notifications")
+    const app = sit.NewApplication("dev.sinty.lettere.tests", 32)
+    const opened = values.NewVar<i64>(-1, fn(value i64) i64 { value })
+    const shown = opened.Clone()
+    const message = sit.NewSimpleAction("show-message", .Some("x"))
+    discard message.OnActivate(fn(parameter Option<gvariant.Variant>) void capture($shown) {
+        match parameter {
+            Some(value): { shown.Set(appcore.VariantOf($value).GetInt64()) }
+            None: {}
+        }
+    })
+    app.AddAction(message)
+    const inboxed = opened.Clone()
+    const inbox = sit.NewSimpleAction("show-inbox", .None)
+    discard inbox.OnActivate(fn(parameter Option<gvariant.Variant>) void capture($inboxed) { inboxed.Set(0) })
+    app.AddAction(inbox)
+    const done = values.NewFlagVar(false)
+    const finished = done.Clone()
+    fibers.Start(fn() void capture($server, app, $settings, $opened, owned, $finished) {
+        checkNotifications(server, app, settings, opened, owned)
+        finished.Set(true)
+    })
+    while !done.Get() { fibers.Sleep(5) }
+    discard exported
+    discard output(["kill", cells.Strip(started.At(1))])
+}

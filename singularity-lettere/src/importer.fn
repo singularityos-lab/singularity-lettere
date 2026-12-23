@@ -44,13 +44,13 @@ fn ImportPstFolder(store lettere.Store, account String, pst lettere.PstFile, pf 
                     break
                 }
                 const bag = got.Clone()
-                const cls = bag.base.Str(lettere.MessageClass())
+                const cls = bag.Bag().Str(lettere.MessageClass())
                 if cls != "" && !strings.StartsWith(cls, "IPM.Note") && !strings.StartsWith(cls, "IPM.Schedule") && !strings.StartsWith(cls, "REPORT") {
                     failureContinue = true
                     break
                 }
-                const raw = lettere.MapiToMime(bag.base, 0)
-                ImporterAdd(store, f, raw, lettere.MapiFlagsOf(bag.base))
+                const raw = lettere.MapiToMime(bag.Bag(), 0)
+                ImporterAdd(store, f, raw, lettere.MapiFlagsOf(bag.Bag()))
                 n += 1
                 break
             }

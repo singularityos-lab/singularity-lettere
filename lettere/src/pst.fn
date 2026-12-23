@@ -746,6 +746,9 @@ struct PstBag implements cells.Handle<PstBag> {
 
     fn Clone(self) PstBag { PstBag { base = self.base.Clone() cell = self.cell.Clone() } }
 
+    /// Returns the properties of the bag.
+    fn Bag(self) MapiBag { self.base.Clone() }
+
     fn Same(self, other PstBag) bool { self.cell.Same(other.cell) }
 
     fn IsNull(self) bool { self.cell.IsNull() }

@@ -67,6 +67,7 @@ fn runCrypto() void {
     if !Have("gpg") || !Have("gpgsm") || !Have("openssl") return
     const home = platform.MakeTemporaryFolder("lettere-gpg-XXXXXX") else fault { panic(fault.Message) }
     discard gio.Setenv("GNUPGHOME", home, true)
+    discard gio.Setenv("XDG_CACHE_HOME", home, true)
     const ok = shell("gpg --batch --pinentry-mode loopback --passphrase '' --quick-gen-key 'Alex Tester <alex@lettere.test>' default default never") && shell("cd " + home + " && openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 3 -subj '/CN=Alex Tester/emailAddress=alex@lettere.test' -addext 'keyUsage=digitalSignature,keyEncipherment' -addext 'subjectAltName=email:alex@lettere.test' 2>/dev/null") && shell("cd " + home + " && openssl pkcs12 -export -inkey key.pem -in cert.pem -out id.p12 -passout pass: 2>/dev/null") && shell("echo disable-crl-checks > " + home + "/gpgsm.conf && echo allow-loopback-pinentry > " + home + "/gpg-agent.conf") && shell("gpgsm --batch --pinentry-mode loopback --passphrase '' --import " + home + "/id.p12") && shell("gpgsm --with-colons --list-keys alex@lettere.test | awk -F: '/^fpr/ {print $10 \" S relax\"; exit}' >> " + home + "/trustlist.txt && gpgconf --reload gpg-agent")
     if ok { protectAndOpen() }
     discard shell("gpgconf --kill all")

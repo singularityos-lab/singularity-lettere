@@ -1082,12 +1082,12 @@ fn RunProtocolSwitch(store Store) void {
 }
 
 struct boundaryMarks {
-    trusted values.IntVar
-    authorized values.FlagVar
-    posted values.FlagVar
-    queryKept values.FlagVar
-    refresh values.IntVar
-    foreignUrl values.TextVar
+    trusted values.Var<i32>
+    authorized values.Var<bool>
+    posted values.Var<bool>
+    queryKept values.Var<bool>
+    refresh values.Var<i32>
+    foreignUrl values.Var<String>
 }
 
 fn boundaryReply(seen boundaryMarks, asked fixtureRequest) fixtureReply {

@@ -745,12 +745,12 @@ struct AccountDialog implements cells.Handle<AccountDialog> {
                 a = self.Existing()
             }
             if self.PasswordRow().Entry.GetText() != "" {
-                const done = lettere.Store(a, "imap", self.PasswordRow().Entry.GetText()) else fault {
+                const done = lettere.SecretsStore(a, "imap", self.PasswordRow().Entry.GetText()) else fault {
                     failure = .Some(fault)
                     break
                 }
                 discard done
-                const done2 = lettere.Store(a, "smtp", self.PasswordRow().Entry.GetText()) else fault {
+                const done2 = lettere.SecretsStore(a, "smtp", self.PasswordRow().Entry.GetText()) else fault {
                     failure = .Some(fault)
                     break
                 }
@@ -927,7 +927,7 @@ struct AccountDialog implements cells.Handle<AccountDialog> {
     }
 
     fn ConfirmRemove(self) void {
-        const dlg = sinty.NewConfirmDialog(self.App(), i18n.TrIn("singularity-lettere", "Remove Account?"), "dev.sinty.lettere", i18n.Fill1(i18n.TrIn("singularity-lettere", "Removes the local messages and password of %s. The server stays unchanged."), self.Existing().Email()), i18n.TrIn("singularity-lettere", "Remove"), sinty.ConfirmActionStyle.Destructive)
+        const dlg = sinty.NewApplicationConfirmDialog(self.App().base().Native, i18n.TrIn("singularity-lettere", "Remove Account?"), "dev.sinty.lettere", i18n.Fill1(i18n.TrIn("singularity-lettere", "Removes the local messages and password of %s. The server stays unchanged."), self.Existing().Email()), i18n.TrIn("singularity-lettere", "Remove"), sinty.ConfirmActionStyle.Destructive)
         dlg.Dialog.Window.SetTransientFor(self.Clone())
         dlg.Dialog.Window.SetModal(true)
         const owner2 = self.Clone()
@@ -935,14 +935,14 @@ struct AccountDialog implements cells.Handle<AccountDialog> {
             if !r.Same(sinty.ConfirmResponse.Primary) return
             const owner = owner2.Clone()
             fibers.Start(fn() void capture($owner) {
-                lettere.Clear(owner.Existing())
+                lettere.SecretsClear(owner.Existing())
             })
             owner2.EmitRemoved(owner2.Existing())
             owner2.App().Accounts().Remove(owner2.Existing())
             owner2.SetHold(false)
             owner2.base().CloseDialog()
         })
-        dlg.Dialog.OpenDialog()
+        dlg.Present()
     }
 }
 

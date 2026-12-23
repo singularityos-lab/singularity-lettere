@@ -49,7 +49,10 @@ struct CalendarInvite implements cells.Handle<CalendarInvite> {
 
     fn WhenText(self) String {
         const evt = self.Evt()
-        if evt.AllDay return cells.Strip(evt.StartTime.Format("%A %e %B %Y") else "")
+        if evt.AllDay {
+            const written = evt.StartTime.Format("%A %e %B %Y") else { return "" }
+            return cells.Strip(written)
+        }
         const day = cells.Strip(localFormat(evt.StartTime, "%A %e %B %Y"))
         const end = localFormat(evt.EndTime, "%H:%M")
         day + ", " + localFormat(evt.StartTime, "%H:%M") + (" - " + end if end != "" else "")
@@ -108,7 +111,8 @@ fn eventOf(held Option<sinty.CalendarEvent>) sinty.CalendarEvent {
 
 fn localFormat(moment gio.DateTime, pattern String) String {
     const here = moment.ToLocal() else { return "" }
-    here.Format(pattern) else ""
+    const written = here.Format(pattern) else { return "" }
+    written
 }
 
 fn attendeeStatus(attendees collections.Vec<sinty.CalendarAttendee>, email String) String {
@@ -176,8 +180,8 @@ struct CalendarBridge implements cells.Handle<CalendarBridge> {
     fn HolderOf(self, uid String) Option<heldEvent> {
         const list = self.Writable()
         for index in range(0, list.Len(), 1) {
-            const calendar = writableAt(list, index) else continue
-            const event = calendar.FindEvent(uid) else continue
+            const calendar = writableAt(list, index) else { continue }
+            const event = calendar.FindEvent(uid) else { continue }
             return .Some(heldEvent { holder = calendar event = event })
         }
         .None
@@ -186,7 +190,7 @@ struct CalendarBridge implements cells.Handle<CalendarBridge> {
     fn DefaultCalendar(self) Option<sinty.WritableCalendarProvider> {
         const list = self.Writable()
         for index in range(0, list.Len(), 1) {
-            const calendar = writableAt(list, index) else continue
+            const calendar = writableAt(list, index) else { continue }
             if calendar.Provider().Id() != "local-provider" && calendar.Provider().IsVisible() return .Some(calendar)
         }
         writableAt(list, 0)
@@ -359,7 +363,7 @@ struct InviteCard implements cells.Handle<InviteCard> {
 
     fn Build(self) void {
         while true {
-            const child = self.Buttons().GetFirstChild() else break
+            const child = self.Buttons().GetFirstChild() else { break }
             self.Buttons().Remove(child)
         }
         var holder Option<String> = .None

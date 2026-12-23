@@ -1,0 +1,93 @@
+package main
+
+import lettere
+import sinty.cells
+import sinty.numeric
+import sinty.values
+import std.format
+import std.io
+import std.text as strings
+
+fn folderNames(folder lettere.PstFolder, depth i32) i32 {
+    var indent = ""
+    for _ in range(0, depth * 2, 1) { indent = indent + " " }
+    var total = folder.Messages().Size()
+    print(indent + folder.Name() + " (" + format.I32(total) + ")")
+    for child in folder.Children().Items() { total += folderNames(child, depth + 1) }
+    total
+}
+
+fn showPst(path String, limit i32) Result<void, values.Fault> {
+    const pst = lettere.NewPstFileFromPath(path) else fault { return .Err(fault) }
+    const root = pst.Folders() else fault { return .Err(fault) }
+    const total = folderNames(root, 0)
+    print("total " + format.I32(total))
+    var shown = 0
+    const waiting = cells.Handles<lettere.PstFolder>()
+    waiting.Add(root.Clone())
+    while waiting.Size() > 0 && shown < limit {
+        const folder = waiting.RemoveAt(0)
+        waiting.AddAll(folder.Children())
+        for number in folder.Messages().Items() {
+            if shown >= limit break
+            const bag = pst.Bag(number) else fault { return .Err(fault) }
+            const message = lettere.NewMimeMessage(lettere.MapiToMime(bag.Bag(), 0))
+            const body = values.Replaced(cells.Substring(message.BodyText(), 0, numeric.MinInt(60, cells.Length(message.BodyText()))), "\n", " ")
+            print("--- " + message.Subject() + " | " + lettere.FormatAddresses(message.From()) + " | " + format.I32(message.Attachments().Size()) + " att | " + body)
+            shown += 1
+        }
+    }
+    .Ok
+}
+
+fn exportPst(target String, sources cells.List<String>) Result<void, values.Fault> {
+    const top = lettere.NewPstExportFolder("Export")
+    const inbox = lettere.NewPstExportFolder("Inbox")
+    const projects = lettere.NewPstExportFolder("Projects")
+    inbox.Children().Add(projects.Clone())
+    top.Children().Add(inbox.Clone())
+    for index in range(0, sources.Size(), 1) {
+        const data = values.ReadFile(sources.At(index)) else fault { return .Err(fault) }
+        const folder = inbox.Clone() if index % 2 == 0 else projects.Clone()
+        folder.Add(data, 1 if index == 0 else 0)
+    }
+    const built = lettere.NewPstWriter().Build(top) else fault { return .Err(fault) }
+    const wrote = values.WriteFile(target, built) else fault { return .Err(fault) }
+    discard wrote
+    .Ok
+}
+
+fn run(arguments cells.List<String>) Result<void, values.Fault> {
+    const what = arguments.At(1)
+    if what == "msg" {
+        const data = values.ReadFile(arguments.At(2)) else fault { return .Err(fault) }
+        const mime = lettere.MsgFileToMime(data) else fault { return .Err(fault) }
+        discard io.WriteStdoutText(lettere.BytesToString(mime))
+        return .Ok
+    }
+    if what == "tomsg" {
+        const data = values.ReadFile(arguments.At(2)) else fault { return .Err(fault) }
+        const wrote = values.WriteFile(arguments.At(3), lettere.FromMime(data)) else fault { return .Err(fault) }
+        discard wrote
+        return .Ok
+    }
+    if what == "topst" {
+        const sources = cells.Texts()
+        for index in range(3, arguments.Size(), 1) { sources.Add(arguments.At(index)) }
+        return exportPst(arguments.At(2), sources)
+    }
+    if what == "pst" return showPst(arguments.At(2), numeric.ParseInt(arguments.At(3)) if arguments.Size() > 3 else 3)
+    .Ok
+}
+
+fn main(args [String]) i32 {
+    const arguments = cells.TextsOf(args)
+    if arguments.Size() < 3 return 2
+    match run(arguments) {
+        Ok: 0
+        Err(fault): {
+            values.Say("error: " + fault.Message)
+            1
+        }
+    }
+}

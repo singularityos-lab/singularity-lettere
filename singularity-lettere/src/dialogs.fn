@@ -300,7 +300,7 @@ struct RulesDialog implements cells.Handle<RulesDialog> {
         discard dlg.OnSaved(fn() void capture($owner) {
             owner.Fill()
         })
-        dlg.base().Dialog.OpenDialog()
+        dlg.base().Present()
     }
 }
 
@@ -906,7 +906,7 @@ struct QuickStepsDialog implements cells.Handle<QuickStepsDialog> {
             owner.App().Rules().Save()
             owner.Fill()
         })
-        dlg.base().Dialog.OpenDialog()
+        dlg.base().Present()
     }
 }
 
@@ -1177,7 +1177,7 @@ struct TextItemsDialog implements cells.Handle<TextItemsDialog> {
     }
 
     fn Edit(self, existing lettere.NamedItem) void {
-        const dlg = sinty.NewConfirmDialog(self.App(), (i18n.TrIn("singularity-lettere", "New Template") if self.Template() else i18n.TrIn("singularity-lettere", "New Signature")) if existing.IsNull() else existing.Name(), "", "", i18n.TrIn("singularity-lettere", "Save"), sinty.ConfirmActionStyle.Suggested)
+        const dlg = sinty.NewApplicationConfirmDialog(self.App().base().Native, (i18n.TrIn("singularity-lettere", "New Template") if self.Template() else i18n.TrIn("singularity-lettere", "New Signature")) if existing.IsNull() else existing.Name(), "", "", i18n.TrIn("singularity-lettere", "Save"), sinty.ConfirmActionStyle.Suggested)
         dlg.Dialog.Window.SetTransientFor(self.Clone())
         dlg.Dialog.Window.SetModal(true)
         const g = sinty.NewPreferencesGroup("")
@@ -1273,7 +1273,7 @@ struct TextItemsDialog implements cells.Handle<TextItemsDialog> {
                 owner.Fill()
             })
         })
-        dlg.Dialog.OpenDialog()
+        dlg.Present()
     }
 }
 
@@ -1669,7 +1669,7 @@ struct AutoReplyDialog implements cells.Handle<AutoReplyDialog> {
             }
             owner.ShowTimes()
         })
-        dlg.base().Dialog.OpenDialog()
+        dlg.base().Present()
     }
 
     fn Load(self) void {

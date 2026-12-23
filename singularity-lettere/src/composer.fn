@@ -10,6 +10,7 @@ import sinty.fibers
 import sinty.i18n
 import sinty.jsondoc
 import lettere
+import lettere.card as agentcard
 import sinty.numeric
 import sinty.platform
 import sinty.values
@@ -974,7 +975,7 @@ struct ComposerView implements cells.Handle<ComposerView> {
     }
 
     fn ApplyColor(self, hex String, highlight bool, face sit.WidgetRef) void {
-        const colValue = sit.ParseRgba(hex) else sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+        const colValue = sit.ParseRgba(hex) else { sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 } }
         if highlight {
             self.SetHighlightColor(colValue)
         } else {
@@ -994,7 +995,7 @@ struct ComposerView implements cells.Handle<ComposerView> {
         sw.SetValign(sit.Align.Center)
         const hex2 = strings.Copy(hex)
         sw.SetDrawFunc(fn(a sit.DrawingArea, cr sit.Canvas, w i32, h i32) void capture($hex2) {
-            const colValue = sit.ParseRgba(hex2) else sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 }
+            const colValue = sit.ParseRgba(hex2) else { sit.Rgba { Red = 0.0 Green = 0.0 Blue = 0.0 Alpha = 0.0 } }
             cr.Arc(f64.From(w) / 2.0, f64.From(h) / 2.0, 7.0, 0.0, 2.0 * numeric.Pi())
             cr.SetSourceRgba(colValue.Red, colValue.Green, colValue.Blue, 1.0)
             cr.Fill()
@@ -1470,7 +1471,7 @@ struct ComposerView implements cells.Handle<ComposerView> {
     }
 
     fn InsertLink(self) void {
-        const dlg = sinty.NewConfirmDialog(self.App(), i18n.TrIn("singularity-lettere", "Insert Link"), "", "", i18n.TrIn("singularity-lettere", "Insert"), sinty.ConfirmActionStyle.Suggested)
+        const dlg = sinty.NewApplicationConfirmDialog(self.App().base().Native, i18n.TrIn("singularity-lettere", "Insert Link"), "", "", i18n.TrIn("singularity-lettere", "Insert"), sinty.ConfirmActionStyle.Suggested)
         dlg.Dialog.Window.SetTransientFor(values.Must(values.Must(self.base().GetRoot()).AsWindow()))
         dlg.Dialog.Window.SetModal(true)
         const group = sinty.NewPreferencesGroup("")
@@ -1497,7 +1498,7 @@ struct ComposerView implements cells.Handle<ComposerView> {
             const label = cells.Strip(textRow.Entry.GetText()) if cells.Strip(textRow.Entry.GetText()) != "" else strings.Copy(url)
             owner2.Editor().InsertHtml("<a href=\"" + lettere.Attr(url) + "\">" + lettere.HtmlEscape(label) + "</a>")
         })
-        dlg.Dialog.OpenDialog()
+        dlg.Present()
     }
 
     fn ToggleStyle(self, name String) void {
@@ -1520,8 +1521,8 @@ struct ComposerView implements cells.Handle<ComposerView> {
         filter.SetName(i18n.TrIn("singularity-lettere", "Pictures"))
         filter.AddMimeType("image/*")
         const filters = sinty.NewFileFilters()
-        filters.Append(filter)
-        dialog.SetFilters(filters)
+        filters.Add(filter)
+        filters.Apply(dialog)
         const owner2 = self.Clone()
         fibers.Start(fn() void capture(dialog, $owner2) {
             var failure Option<values.Fault> = .None
@@ -1543,7 +1544,7 @@ struct ComposerView implements cells.Handle<ComposerView> {
     }
 
     fn InsertTable(self) void {
-        const dlg = sinty.NewConfirmDialog(self.App(), i18n.TrIn("singularity-lettere", "Insert Table"), "", "", i18n.TrIn("singularity-lettere", "Insert"), sinty.ConfirmActionStyle.Suggested)
+        const dlg = sinty.NewApplicationConfirmDialog(self.App().base().Native, i18n.TrIn("singularity-lettere", "Insert Table"), "", "", i18n.TrIn("singularity-lettere", "Insert"), sinty.ConfirmActionStyle.Suggested)
         dlg.Dialog.Window.SetTransientFor(values.Must(values.Must(self.base().GetRoot()).AsWindow()))
         dlg.Dialog.Window.SetModal(true)
         const group = sinty.NewPreferencesGroup("")
@@ -1558,7 +1559,7 @@ struct ComposerView implements cells.Handle<ComposerView> {
                 owner.Editor().InsertTable(values.IntOfF64(rows.Spin.GetValue()), values.IntOfF64(cols.Spin.GetValue()))
             }
         })
-        dlg.Dialog.OpenDialog()
+        dlg.Present()
     }
 
     fn FillSignatures(self, m sinty.ContextMenu) void {
@@ -1638,7 +1639,7 @@ struct ComposerView implements cells.Handle<ComposerView> {
     }
 
     fn AskName(self, title String, initial String, cb NameCallback) void {
-        const dlg = sinty.NewConfirmDialog(self.App(), title, "", "", i18n.TrIn("singularity-lettere", "Save"), sinty.ConfirmActionStyle.Suggested)
+        const dlg = sinty.NewApplicationConfirmDialog(self.App().base().Native, title, "", "", i18n.TrIn("singularity-lettere", "Save"), sinty.ConfirmActionStyle.Suggested)
         dlg.Dialog.Window.SetTransientFor(values.Must(values.Must(self.base().GetRoot()).AsWindow()))
         dlg.Dialog.Window.SetModal(true)
         const group = sinty.NewPreferencesGroup("")
@@ -1652,7 +1653,7 @@ struct ComposerView implements cells.Handle<ComposerView> {
                 cb2.Call(cells.Strip(name.Entry.GetText()))
             }
         })
-        dlg.Dialog.OpenDialog()
+        dlg.Present()
     }
 
     fn AttachCloud(self) void {
@@ -2346,7 +2347,7 @@ fn NewComposerView(app LettereApp) ComposerView {
     fields.SetColumnSpacing(12)
     fields.SetRowSpacing(2)
     var row = 0
-    fields.Attach(ComposeFieldsLabel(i18n.TrIn("singularity-lettere", "From")), 0, row, 1, 1)
+    fields.Attach(agentcard.ComposeFieldsLabel(i18n.TrIn("singularity-lettere", "From")), 0, row, 1, 1)
     const fromBox = sit.NewBox(sit.Orientation.Horizontal, 0)
     made.SetFromDrop(sinty.NewChoiceButton(.None))
     made.FromDrop().Button.SetHexpand(true)
@@ -2370,7 +2371,7 @@ fn NewComposerView(app LettereApp) ComposerView {
     const before = row
     row += 1
     fields.Attach(fromBox, 1, before, 1, 1)
-    fields.Attach(ComposeFieldsLabel(i18n.TrIn("singularity-lettere", "To")), 0, row, 1, 1)
+    fields.Attach(agentcard.ComposeFieldsLabel(i18n.TrIn("singularity-lettere", "To")), 0, row, 1, 1)
     const toBox = sit.NewBox(sit.Orientation.Horizontal, 6)
     made.SetTo(NewAddressEntry(app, i18n.TrIn("singularity-lettere", "To")))
     made.To().base().SetHexpand(true)
@@ -2400,7 +2401,7 @@ fn NewComposerView(app LettereApp) ComposerView {
         owner4.FieldsEdited()
     })
     made.SetCcRow(sit.NewBox(sit.Orientation.Horizontal, 0))
-    const ccLabel = ComposeFieldsLabel(i18n.TrIn("singularity-lettere", "Cc"))
+    const ccLabel = agentcard.ComposeFieldsLabel(i18n.TrIn("singularity-lettere", "Cc"))
     fields.Attach(ccLabel, 0, row, 1, 1)
     made.CcRow().Append(made.Cc().base())
     const before3 = row
@@ -2416,7 +2417,7 @@ fn NewComposerView(app LettereApp) ComposerView {
         owner5.MarkDirty()
     })
     made.SetBccRow(sit.NewBox(sit.Orientation.Horizontal, 0))
-    const bccLabel = ComposeFieldsLabel(i18n.TrIn("singularity-lettere", "Bcc"))
+    const bccLabel = agentcard.ComposeFieldsLabel(i18n.TrIn("singularity-lettere", "Bcc"))
     fields.Attach(bccLabel, 0, row, 1, 1)
     made.BccRow().Append(made.Bcc().base())
     const before4 = row
@@ -2425,7 +2426,7 @@ fn NewComposerView(app LettereApp) ComposerView {
     const bccRowShown = made.BccRow()
     bccLabel.SetVisible(bccRowShown.GetVisible())
     discard bccRowShown.OnNotify("visible", fn() void capture(bccLabel, bccRowShown) { bccLabel.SetVisible(bccRowShown.GetVisible()) })
-    fields.Attach(ComposeFieldsLabel(i18n.TrIn("singularity-lettere", "Subject")), 0, row, 1, 1)
+    fields.Attach(agentcard.ComposeFieldsLabel(i18n.TrIn("singularity-lettere", "Subject")), 0, row, 1, 1)
     made.SetSubject(sit.NewEntry())
     made.Subject().SetHexpand(true)
     made.Subject().UpdateProperty(sit.AccessibleProperty.Label, sit.AccessibleString(i18n.TrIn("singularity-lettere", "Subject")))
@@ -2468,7 +2469,7 @@ fn NewComposerView(app LettereApp) ComposerView {
         owner11.To().AddAddress(a)
         owner11.MarkDirty()
     })
-    made.SetPlain(ComposeFieldsBody())
+    made.SetPlain(agentcard.ComposeFieldsBody())
     const owner12 = made.Clone()
     discard made.Plain().GetBuffer().OnChanged(fn() void capture($owner12) {
         owner12.MarkDirty()

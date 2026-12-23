@@ -2,7 +2,6 @@ package lettere
 
 import sinty.fibers
 import sinty.values
-import std.io
 import std.text as strings
 
 @threadlocal
@@ -16,7 +15,7 @@ fn SetFailures(fresh i32) void {
 
 fn Check(ok bool, what String) void {
     if ok return
-    io.PrintLine("FAILED " + what)
+    print("FAILED " + what)
     SetFailures(Failures() + 1)
 }
 

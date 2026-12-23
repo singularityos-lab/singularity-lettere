@@ -8,6 +8,7 @@ source src
 test_source tests
 dependency gvariant ^0.1.0 registry foundation
 dependency lettere 0.1.0 path ../lettere
+dependency lettere.card 0.1.0 path ../card
 dependency sinty.appcore 0.1.0 path ../../libsinty-own/repo/appcore
 dependency sinty.collab 0.1.0 path ../../libsinty-own/repo/collab
 dependency sinty.printing 0.1.0 path ../../libsinty-own/repo/printing
@@ -21,6 +22,7 @@ dependency sinty.numeric 0.1.4 path ../../libsinty-own/repo/numeric
 dependency sinty.platform 0.1.0 path ../../libsinty-own/repo/platform
 dependency sinty.services 0.1.23 path ../../libsinty-own/repo/services
 dependency sinty.streams 0.1.0 path ../../libsinty-own/repo/streams
+dependency sinty.system 0.1.15 path ../../libsinty-own/repo/system
 dependency sinty.values 0.1.0 path ../../libsinty-own/repo/values
 dependency sinty.webview 0.1.0 path ../../libsinty-own/repo/webview
 dependency sinty 0.1.62 path ../../libsinty-own/repo/sinty
