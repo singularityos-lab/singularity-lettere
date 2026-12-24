@@ -294,13 +294,12 @@ struct AccountSync implements cells.Handle<AccountSync> {
     }
 
     fn OpUnlock(self) void {
-        const w = self.LockWaiters().RemoveAt(0)
-        if !w.IsNull() {
-            const hook = w.Cb()
-            discard sit.AddIdle(200, fn() bool capture($hook) { hook.Call() })
-        } else {
+        if self.LockWaiters().Size() == 0 {
             self.SetLocked(false)
+            return
         }
+        const hook = self.LockWaiters().RemoveAt(0).Cb()
+        discard sit.AddIdle(200, fn() bool capture($hook) { hook.Call() })
     }
 
     fn CreateBackend(self) MailBackend {

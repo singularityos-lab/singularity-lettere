@@ -943,11 +943,9 @@ struct ImapClient implements cells.Handle<ImapClient> {
 
     fn Release(self) void {
         self.SetBusy(false)
-        const w = self.Waiters().RemoveAt(0)
-        if !w.IsNull() {
-            const hook = w.Cb()
-            discard sit.AddIdle(200, fn() bool capture($hook) { hook.Call() })
-        }
+        if self.Waiters().Size() == 0 return
+        const hook = self.Waiters().RemoveAt(0).Cb()
+        discard sit.AddIdle(200, fn() bool capture($hook) { hook.Call() })
     }
 
     fn Open(self, host String, port u16, security Security, trustedFingerprint String, timeoutValue i32) Result<bool, values.Fault> {
