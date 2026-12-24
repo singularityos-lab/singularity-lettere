@@ -578,7 +578,7 @@ struct AccountDialog implements cells.Handle<AccountDialog> {
         if !self.Cancel().IsNull() {
             self.Cancel().Cancel()
         }
-        self.base().CloseDialog()
+        self.base().Dialog.CloseDialogBase()
     }
 
     fn Prefill(self, a lettere.Account, password String) void {
@@ -1272,6 +1272,8 @@ fn NewAccountDialog(app LettereApp, existing lettere.Account) AccountDialog {
             }
         }
     })
+    const closing = made.Clone()
+    made.base().Dialog.OverrideCloseDialog(fn() void capture($closing) { closing.CloseDialog() })
     made.UpdateKind()
     made.Validate()
     made
