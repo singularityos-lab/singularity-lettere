@@ -81,7 +81,8 @@ fn run(arguments cells.List<String>) Result<void, values.Fault> {
 }
 
 fn main(args [String]) i32 {
-    const arguments = cells.TextsOf(args)
+    const arguments = cells.TextsOf(["lettere-inspect"])
+    for argument in args { arguments.Add(strings.Copy(argument)) }
     if arguments.Size() < 3 return 2
     match run(arguments) {
         Ok: 0
