@@ -63,7 +63,7 @@ struct Dictation implements cells.Handle<Dictation> {
         }
         const src = "pipewiresrc" if media.HasElement("pipewiresrc") else ("pulsesrc" if media.HasElement("pulsesrc") else "autoaudiosrc")
         self.SetPath(values.JoinPath([values.UserCacheDirectory(), "singularity-lettere", "dictation-" + values.NewUuid() + ".wav"]))
-        discard values.MakeDirectories(values.DirectoryName(self.Path()))
+        discard values.MakePrivateDirectories(values.DirectoryName(self.Path()))
         const stages = media.ParsePipeline(src + " ! queue ! audioconvert ! audioresample ! audio/x-raw,format=S16LE,rate=16000,channels=1 ! wavenc ! filesink name=sink") else problem {
             self.SetProblem(problem)
             return false
@@ -360,7 +360,7 @@ fn EscapeValue(v String) String {
 
 fn ContactsBridgeAdd(a lettere.Address) Result<String, values.Fault> {
     const dir = Directory()
-    discard values.MakeDirectories(dir)
+    discard values.MakePrivateDirectories(dir)
     const uid = values.NewUuid()
     var name = a.Name()
     if name == "" {

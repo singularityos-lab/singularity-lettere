@@ -221,7 +221,7 @@ fn NewKeyInfo() KeyInfo {
 
 fn ScratchDir() Option<String> {
     const dir = values.JoinPath([values.UserCacheDirectory(), "singularity-lettere", "crypto"])
-    discard values.MakeDirectories(dir)
+    discard values.MakePrivateDirectories(dir)
     return .Some(strings.Copy(dir))
 }
 
@@ -269,9 +269,8 @@ fn Run(program String, args cells.List<String>, input values.Octets) Result<GpgR
 
 fn TempFile(data values.Octets, suffix String) Result<String, values.Fault> {
     const path = values.JoinPath([cells.OrEmpty(ScratchDir()), values.NewUuid() + suffix])
-    const done = values.WriteFile(path, data) else fault { return .Err(fault) }
+    const done = values.WritePrivateFile(path, data) else fault { return .Err(fault) }
     discard done
-    discard gio.Chmod(path, 384)
     return .Ok(strings.Copy(path))
 }
 

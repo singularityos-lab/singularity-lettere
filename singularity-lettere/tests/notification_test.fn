@@ -11,6 +11,10 @@ import sinty.values
 import sit
 import std.text as strings
 
+fn require(ok bool, what String) void {
+    if !ok { panic("not as expected: " + what) }
+}
+
 struct serverData {
     silent bool
     markup bool
@@ -45,25 +49,25 @@ struct notificationServer {
         const replaces = given.GetChildValue(1).GetUint32()
         const actions = given.GetChildValue(5).GetStrv()
         const hints = given.GetChildValue(6)
-        assert(given.GetChildValue(0).GetString() == "Lettere" && given.GetChildValue(2).GetString() == "dev.sinty.lettere")
-        assert(actions.Size() == 2 && actions.At(0) == "default")
-        assert(hints.LookupValue("sound-name", "s").GetString() == "message")
-        assert(hints.LookupValue("desktop-entry", "s").GetString() == "dev.sinty.lettere")
-        assert(hints.LookupValue("category", "s").GetString() == "email.arrived")
-        assert(hints.LookupValue("x-sinty-message-text", "s").GetString() == "Your code is 482913")
+        require(given.GetChildValue(0).GetString() == "Lettere" && given.GetChildValue(2).GetString() == "dev.sinty.lettere", "the sender")
+        require(actions.Size() == 2 && actions.At(0) == "default", "the default action")
+        require(hints.LookupValue("sound-name", "s").GetString() == "message", "the sound")
+        require(hints.LookupValue("desktop-entry", "s").GetString() == "dev.sinty.lettere", "the desktop entry")
+        require(hints.LookupValue("category", "s").GetString() == "email.arrived", "the category")
+        require(hints.LookupValue("x-sinty-message-text", "s").GetString() == "Your code is 482913", "the text of the message")
         const id = hints.LookupValue("x-sinty-message-id", "s")
-        assert(id.IsNull() || id.GetString() != "0")
-        assert(hints.LookupValue("x-sinty-spam", "b").IsNull())
+        require(id.IsNull() || id.GetString() != "0", "the message id")
+        require(hints.LookupValue("x-sinty-spam", "b").IsNull(), "no spam hint")
         const silent = hints.LookupValue("suppress-sound", "b").GetBoolean()
         const body = given.GetChildValue(4).GetString()
-        const number = self.cell.Edit(fn(&data serverData) u32 capture(silent, body, replaces) {
+        var number = replaces
+        self.cell.Edit(fn(&data serverData) void capture(silent, body, replaces, &number) {
             data.silent = silent
             data.body = strings.Copy(body)
             data.replacement = replaces
-            if replaces > 0 return replaces
-            const next = data.following
-            data.following = next + 1
-            next
+            if replaces > 0 return
+            number = data.following
+            data.following += 1
         })
         call.Return(appcore.SintyVariant(appcore.VariantTuple(appcore.VariantsOf([appcore.VariantUint32(number)]))))
     }
@@ -105,51 +109,51 @@ fn deliver(notifications MailNotifications, account String, id i64) void {
 fn checkNotifications(server notificationServer, app sit.Application, settings appcore.Settings, opened values.Var<i64>, owned u32) void {
     const notifications = NewMailNotifications(app, settings)
     deliver(notifications, "work", 42)
-    assert(!server.Silent() && server.Body() == "Plan <draft> & review" && server.Replacement() == 0)
+    require(!server.Silent() && server.Body() == "Plan <draft> & review" && server.Replacement() == 0, "the first notification")
     server.invoke(1)
     fibers.Sleep(100)
-    assert(opened.Get() == 42)
+    require(opened.Get() == 42, "the first notification opens its message")
     discard settings.SetBoolean("notification-sound", false)
     deliver(notifications, "work", 0)
-    assert(server.Silent() && server.Replacement() == 1)
+    require(server.Silent() && server.Replacement() == 1, "the quiet notification replaces the first")
     server.invoke(1)
     fibers.Sleep(100)
-    assert(opened.Get() == 0)
+    require(opened.Get() == 0, "the inbox opens")
     server.closed(1, 2)
     fibers.Sleep(100)
     discard settings.SetBoolean("notification-sound", true)
     deliver(notifications, "work", 43)
-    assert(!server.Silent() && server.Replacement() == 0)
+    require(!server.Silent() && server.Replacement() == 0, "a closed notification is not replaced")
     server.invoke(1)
     fibers.Sleep(100)
-    assert(opened.Get() == 0)
+    require(opened.Get() == 0, "an old notification opens nothing")
     notifications.Stop()
     server.SetMarkup(true)
     const marked = NewMailNotifications(app, settings)
     deliver(marked, "personal", 99)
-    assert(server.Body() == "Plan &lt;draft&gt; &amp; review")
+    require(server.Body() == "Plan &lt;draft&gt; &amp; review", "markup is escaped")
     sinty.UnownBusName(owned)
     fibers.Sleep(100)
     discard server.bus.OwnName("org.freedesktop.Notifications")
     fibers.Sleep(100)
     server.SetMarkup(false)
     deliver(marked, "personal", 100)
-    assert(server.Replacement() == 0 && server.Body() == "Plan <draft> & review")
+    require(server.Replacement() == 0 && server.Body() == "Plan <draft> & review", "a new server starts again")
     marked.Stop()
 }
 
 test "notification defaults, sound toggle, actions, replacement, close, markup and server restart" {
     const place = values.JoinPath([values.TemporaryDirectory(), "lettere-notifications"])
-    assert(values.MakeDirectories(place))
+    require(values.MakeDirectories(place) == 0, "the folder of the schemas")
     discard output(["glib-compile-schemas", "--strict", "--targetdir=" + place, "../data"])
-    assert(platform.SetEnvironment("GSETTINGS_SCHEMA_DIR", place, true))
-    assert(platform.SetEnvironment("XDG_CONFIG_HOME", place, true))
-    const started = cells.Split(output(["dbus-daemon", "--session", "--fork", "--print-address=1", "--print-pid=1"]), "\n")
-    assert(started.Size() >= 2)
-    assert(platform.SetEnvironment("DBUS_SESSION_BUS_ADDRESS", started.At(0), true))
+    require(platform.SetEnvironment("GSETTINGS_SCHEMA_DIR", place, true), "the schema variable")
+    require(platform.SetEnvironment("XDG_CONFIG_HOME", place, true), "the configuration variable")
+    const started = cells.Split(output(["dbus-daemon", "--session", "--fork", "--print-address=1", "--print-pid=1"]), "\n", 0)
+    require(started.Size() >= 2, "the bus starts")
+    require(platform.SetEnvironment("DBUS_SESSION_BUS_ADDRESS", started.At(0), true), "the bus variable")
     const settings = appcore.NewSettings("dev.sinty.lettere")
-    assert(settings.GetBoolean("notification-sound"))
-    assert(settings.GetBoolean("startup-summary"))
+    require(settings.GetBoolean("notification-sound"), "sound by default")
+    require(settings.GetBoolean("startup-summary"), "summary by default")
     const bus = sinty.SessionBusResult() else problem { panic(problem) }
     const server = notificationServer { bus = bus cell = cells.NewCell(serverData { silent = false markup = false body = "" replacement = 0 following = 1 }) }
     const answering = server.copy()
@@ -162,10 +166,8 @@ test "notification defaults, sound toggle, actions, replacement, close, markup a
     const shown = opened.Clone()
     const message = sit.NewSimpleAction("show-message", .Some("x"))
     discard message.OnActivate(fn(parameter Option<gvariant.Variant>) void capture($shown) {
-        match parameter {
-            Some(value): { shown.Set(appcore.VariantOf($value).GetInt64()) }
-            None: {}
-        }
+        const given = appcore.VariantSeen(parameter)
+        if !given.IsNull() { shown.Set(given.GetInt64()) }
     })
     app.AddAction(message)
     const inboxed = opened.Clone()

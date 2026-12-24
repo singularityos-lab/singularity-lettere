@@ -27,5 +27,10 @@ fn waitFor($work fn() void) void {
         work()
         mine.Set(true)
     })
-    while !done.Get() { fibers.Sleep(5) }
+    var turns = 0
+    while !done.Get() {
+        fibers.Sleep(5)
+        turns += 1
+        if turns > 60000 { panic("the work did not finish in time") }
+    }
 }

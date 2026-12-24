@@ -569,7 +569,7 @@ struct RuleStore implements cells.Handle<RuleStore> {
         g.SetRoot(b.GetRoot())
         var failure Option<values.Fault> = .None
         while true {
-            discard values.MakeDirectories(values.DirectoryName(self.Path()))
+            discard values.MakePrivateDirectories(values.DirectoryName(self.Path()))
             const done = values.WriteFile(self.Path(), values.OctetsOfText(g.ToData())) else fault {
                 failure = .Some(fault)
                 break

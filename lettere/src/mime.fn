@@ -877,7 +877,7 @@ fn NewMessageBuilder() MessageBuilder {
 fn MessageBuilderFilenameParam(name String, key String) String {
     var ascii = true
     for i in range(0, cells.Length(name), 1) {
-        if i32.From(values.SmallOfU8(cells.ByteAt(name, i))) > 127 || cells.ByteAt(name, i) == 34 {
+        if i32.From(cells.ByteAt(name, i)) > 127 || cells.ByteAt(name, i) == 34 {
             ascii = false
         }
     }
@@ -1075,7 +1075,7 @@ fn EncodeQp(text String) String {
             var piece Option<String> = .None
             const last = i == bytes.Size() - 1
             if i32.From(c) >= 33 && i32.From(c) <= 126 && i32.From(c) != 61 || (i32.From(c) == 32 || i32.From(c) == 9) && !last {
-                piece = .Some(format.U8(c))
+                piece = .Some(values.ByteText(c))
             } else {
                 piece = .Some("=" + values.HexUpper(u64.From(c), 2))
             }
@@ -1095,7 +1095,7 @@ fn EncodeQp(text String) String {
 
 fn IsAscii(s String) bool {
     for i in range(0, cells.Length(s), 1) {
-        if i32.From(values.SmallOfU8(cells.ByteAt(s, i))) > 127 return false
+        if i32.From(cells.ByteAt(s, i)) > 127 return false
     }
     return true
 }

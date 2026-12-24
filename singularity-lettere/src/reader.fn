@@ -952,7 +952,7 @@ struct ReaderView implements cells.Handle<ReaderView> {
 
     fn WriteTemp(self, a lettere.Attachment) platform.File {
         const dir = values.JoinPath([values.UserCacheDirectory(), "singularity-lettere", "attachments", format.U32(self.Serial())])
-        discard values.MakeDirectories(dir)
+        discard values.MakePrivateDirectories(dir)
         var name = values.Replaced(a.Filename(), "/", "_")
         if name == "" || name == "." || name == ".." {
             name = "attachment"
@@ -960,7 +960,7 @@ struct ReaderView implements cells.Handle<ReaderView> {
         const f = platform.FileForPath(values.JoinPath([strings.Copy(dir), strings.Copy(name)]))
         var failure Option<values.Fault> = .None
         while true {
-            const got = f.ReplaceContents(a.Data()) else fault {
+            const got = values.WritePrivateFile(cells.OrEmpty(f.GetPath()), a.Data()) else fault {
                 failure = .Some(fault)
                 break
             }

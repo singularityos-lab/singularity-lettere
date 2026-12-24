@@ -299,6 +299,30 @@ fn TestMimeEncoders() void {
     expect(EncodePhrase("Rossi, Giulia") == "\"Rossi, Giulia\"")
 }
 
+fn TestMimeAccents() void {
+    expect(EncodeQp("Città = bella, perché no?\tfine \nseconda riga") == "Citt=C3=A0 =3D bella, perch=C3=A9 no?\tfine=20\r\nseconda riga")
+    const long = values.RepeatText(120, 74) + "è" + values.RepeatText(121, 80)
+    expect(EncodeQp(long) == values.RepeatText(120, 74) + "=\r\n=C3=A8" + values.RepeatText(121, 69) + "=\r\n" + values.RepeatText(121, 11))
+    expect(EncodeWords("Perché no? Così è più facile, dice la città") == "=?UTF-8?B?UGVyY2jDqSBubz8gQ29zw6wgw6ggcGnDuSBmYWNpbGUsIGRpY2UgbGEgY2l0?=\r\n =?UTF-8?B?dMOg?=")
+    expect(EncodeWords("ascii only") == "ascii only")
+    expect(EncodePhrase("Giulia Rössi") == "=?UTF-8?B?R2l1bGlhIFLDtnNzaQ==?=")
+    expect(MessageBuilderFilenameParam("nota è 1.txt", "filename") == "filename*=utf-8''nota%20%C3%A8%201.txt")
+    expect(MessageBuilderFilenameParam("nota 1.txt", "filename") == "filename=\"nota 1.txt\"")
+    expect(MessageBuilderFilenameParam("a\"b.txt", "name") == "name*=utf-8''a%22b.txt")
+    const b = NewMessageBuilder()
+    b.SetFrom(NewAddress("Giulia Rössi", "giulia@example.org"))
+    b.To().Add(NewAddress("", "marco@example.org"))
+    b.SetSubject("Così è")
+    b.SetText("Città")
+    b.Attachments().Add(NewOutgoingAttachment("nota è 1.txt", "text/plain", values.OctetsOfText("x")))
+    const sent = BytesToString(b.Build(false))
+    expect(strings.Contains(sent, "From: =?UTF-8?B?R2l1bGlhIFLDtnNzaQ==?= <giulia@example.org>"))
+    expect(strings.Contains(sent, "Subject: =?UTF-8?B?Q29zw6wgw6g=?="))
+    expect(strings.Contains(sent, "\r\n\r\nCitt=C3=A0\r\n"))
+    expect(strings.Contains(sent, "filename*=utf-8''nota%20%C3%A8%201.txt"))
+    expect(!strings.Contains(sent, "Città") && !strings.Contains(sent, "è"))
+}
+
 fn TestMimeBuilderRoundtrip() void {
     const b = NewMessageBuilder()
     b.SetFrom(NewAddress("Giulia Rössi", "giulia@example.org"))
@@ -1232,6 +1256,10 @@ test "mime charsets" {
 
 test "mime encoders" {
     waitFor(fn() void { TestMimeEncoders() })
+}
+
+test "mime accents" {
+    waitFor(fn() void { TestMimeAccents() })
 }
 
 test "mime builder" {

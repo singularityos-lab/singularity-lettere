@@ -5,7 +5,6 @@ import sinty.fibers
 import sinty.jsondoc
 import sinty.keychain
 import sinty.values
-import sit.gio as gio
 import std.text as strings
 
 struct accountData {
@@ -707,13 +706,12 @@ struct AccountStore implements cells.Handle<AccountStore> {
         g.SetRoot(root)
         var failure Option<values.Fault> = .None
         while true {
-            discard values.MakeDirectories(values.DirectoryName(self.Path()))
-            const done = values.WriteFile(self.Path(), values.OctetsOfText(g.ToData())) else fault {
+            discard values.MakePrivateDirectories(values.DirectoryName(self.Path()))
+            const done = values.WritePrivateFile(self.Path(), values.OctetsOfText(g.ToData())) else fault {
                 failure = .Some(fault)
                 break
             }
             discard done
-            discard gio.Chmod(self.Path(), 384)
             break
         }
         match failure {

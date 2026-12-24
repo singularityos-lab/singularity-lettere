@@ -2194,7 +2194,7 @@ fn freshStore() Store {
 fn NewStore(path String) Result<Store, values.Fault> {
     const made = freshStore()
     made.SetPath(strings.Copy(path))
-    discard values.MakeDirectories(values.DirectoryName(path))
+    discard values.MakePrivateDirectories(values.DirectoryName(path))
     var made2 = sqlite.NilDatabase()
     const code = sqlite.OpenV2(path, &made2, sqlite.OpenReadWrite() | sqlite.OpenCreate(), "")
     made.SetDb(made2.Clone())
