@@ -136,6 +136,7 @@ if get_option('legacy_vala')
   )
 elif foundation_binary == ''
   foundationc = find_program('foundationc')
+  run_command('foundation', 'package', 'prepare', meson.current_source_dir() / 'singularity-lettere', check: true)
   custom_target('singularity-lettere',
     output: 'singularity-lettere',
     command: [foundationc, 'build', meson.current_source_dir() / 'singularity-lettere',
@@ -156,6 +157,7 @@ endif
 foundation_card = get_option('foundation_card')
 
 if not get_option('legacy_vala') and foundation_card == ''
+  run_command('foundation', 'package', 'prepare', meson.current_source_dir() / 'card-module', check: true)
   card_bundle = custom_target('card-bundle',
     output: 'card-bundle',
     command: [find_program('foundationc'), 'build-library', meson.current_source_dir() / 'card-module',
