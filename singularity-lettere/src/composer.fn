@@ -17,10 +17,11 @@ import sinty.values
 import sit
 import sit.gio
 import std.format
+import std.shared
 import std.text as strings
 
 struct ribbonMenuBuilderData {
-    run fn(sinty.ContextMenu) void
+    run shared.Shared<fn(sinty.ContextMenu) void>
 }
 
 struct RibbonMenuBuilder implements cells.Handle<RibbonMenuBuilder> {
@@ -34,14 +35,15 @@ struct RibbonMenuBuilder implements cells.Handle<RibbonMenuBuilder> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, menu sinty.ContextMenu) void { self.cell.With(fn(data ribbonMenuBuilderData) void capture(menu) { runRibbonMenuBuilder(data.run, menu) }) }
+    fn Call(self, menu sinty.ContextMenu) void {
+        const held = cells.Read(self.cell, fn(data ribbonMenuBuilderData) shared.Shared<fn(sinty.ContextMenu) void> { data.run.Clone() })
+        held.With(fn(run fn(sinty.ContextMenu) void) void capture(menu) { run(menu) })
+    }
 }
 
 fn NoRibbonMenuBuilder() RibbonMenuBuilder { RibbonMenuBuilder { cell = cells.NullCell<ribbonMenuBuilderData>() } }
 
-fn NewRibbonMenuBuilder($run fn(sinty.ContextMenu) void) RibbonMenuBuilder { RibbonMenuBuilder { cell = cells.NewCell<ribbonMenuBuilderData>(ribbonMenuBuilderData { run = run }) } }
-
-fn runRibbonMenuBuilder(call fn(sinty.ContextMenu) void, menu sinty.ContextMenu) void { call(menu) }
+fn NewRibbonMenuBuilder($run fn(sinty.ContextMenu) void) RibbonMenuBuilder { RibbonMenuBuilder { cell = cells.NewCell<ribbonMenuBuilderData>(ribbonMenuBuilderData { run = shared.New<fn(sinty.ContextMenu) void>($run) }) } }
 
 enum ComposeMode {
     New
@@ -384,7 +386,7 @@ fn AddressEntryAddressesOf(g lettere.ContactGroup) cells.List<String> {
 }
 
 struct htmlCommandData {
-    run fn() void
+    run shared.Shared<fn() void>
 }
 
 struct HtmlCommand implements cells.Handle<HtmlCommand> {
@@ -398,17 +400,18 @@ struct HtmlCommand implements cells.Handle<HtmlCommand> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data htmlCommandData) void { runHtmlCommand(data.run) }) }
+    fn Call(self) void {
+        const held = cells.Read(self.cell, fn(data htmlCommandData) shared.Shared<fn() void> { data.run.Clone() })
+        held.With(fn(run fn() void) void { run() })
+    }
 }
 
 fn NoHtmlCommand() HtmlCommand { HtmlCommand { cell = cells.NullCell<htmlCommandData>() } }
 
-fn NewHtmlCommand($run fn() void) HtmlCommand { HtmlCommand { cell = cells.NewCell<htmlCommandData>(htmlCommandData { run = run }) } }
-
-fn runHtmlCommand(call fn() void) void { call() }
+fn NewHtmlCommand($run fn() void) HtmlCommand { HtmlCommand { cell = cells.NewCell<htmlCommandData>(htmlCommandData { run = shared.New<fn() void>($run) }) } }
 
 struct nameCallbackData {
-    run fn(String) void
+    run shared.Shared<fn(String) void>
 }
 
 struct NameCallback implements cells.Handle<NameCallback> {
@@ -422,14 +425,15 @@ struct NameCallback implements cells.Handle<NameCallback> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, name String) void { self.cell.With(fn(data nameCallbackData) void capture(name) { runNameCallback(data.run, name) }) }
+    fn Call(self, name String) void {
+        const held = cells.Read(self.cell, fn(data nameCallbackData) shared.Shared<fn(String) void> { data.run.Clone() })
+        held.With(fn(run fn(String) void) void capture(name) { run(name) })
+    }
 }
 
 fn NoNameCallback() NameCallback { NameCallback { cell = cells.NullCell<nameCallbackData>() } }
 
-fn NewNameCallback($run fn(String) void) NameCallback { NameCallback { cell = cells.NewCell<nameCallbackData>(nameCallbackData { run = run }) } }
-
-fn runNameCallback(call fn(String) void, name String) void { call(name) }
+fn NewNameCallback($run fn(String) void) NameCallback { NameCallback { cell = cells.NewCell<nameCallbackData>(nameCallbackData { run = shared.New<fn(String) void>($run) }) } }
 
 struct composerViewData {
     answering cells.List<lettere.MessageInfo>

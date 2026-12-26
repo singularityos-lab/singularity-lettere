@@ -11,6 +11,7 @@ import sinty.services
 import sinty.values
 import sit
 import sit.gio
+import std.shared
 import std.text as strings
 
 struct proposeTimeDialogChosen {
@@ -252,7 +253,7 @@ fn CalendarBridgeGetDefault() CalendarBridge {
 }
 
 struct callbackData {
-    run fn() void
+    run shared.Shared<fn() void>
 }
 
 struct Callback implements cells.Handle<Callback> {
@@ -266,14 +267,15 @@ struct Callback implements cells.Handle<Callback> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data callbackData) void { runCallback(data.run) }) }
+    fn Call(self) void {
+        const held = cells.Read(self.cell, fn(data callbackData) shared.Shared<fn() void> { data.run.Clone() })
+        held.With(fn(run fn() void) void { run() })
+    }
 }
 
 fn NoCallback() Callback { Callback { cell = cells.NullCell<callbackData>() } }
 
-fn NewCallback($run fn() void) Callback { Callback { cell = cells.NewCell<callbackData>(callbackData { run = run }) } }
-
-fn runCallback(call fn() void) void { call() }
+fn NewCallback($run fn() void) Callback { Callback { cell = cells.NewCell<callbackData>(callbackData { run = shared.New<fn() void>($run) }) } }
 
 struct inviteCardData {
     app LettereApp

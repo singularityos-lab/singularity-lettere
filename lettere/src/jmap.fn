@@ -9,10 +9,11 @@ import sinty.platform
 import sinty.streams
 import sinty.values
 import std.format
+import std.shared
 import std.text as strings
 
 struct patchFnData {
-    run fn(jsondoc.Builder) void
+    run shared.Shared<fn(jsondoc.Builder) void>
 }
 
 struct PatchFn implements cells.Handle<PatchFn> {
@@ -26,14 +27,15 @@ struct PatchFn implements cells.Handle<PatchFn> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, b jsondoc.Builder) void { self.cell.With(fn(data patchFnData) void capture(b) { runPatchFn(data.run, b) }) }
+    fn Call(self, b jsondoc.Builder) void {
+        const held = cells.Read(self.cell, fn(data patchFnData) shared.Shared<fn(jsondoc.Builder) void> { data.run.Clone() })
+        held.With(fn(run fn(jsondoc.Builder) void) void capture(b) { run(b) })
+    }
 }
 
 fn NoPatchFn() PatchFn { PatchFn { cell = cells.NullCell<patchFnData>() } }
 
-fn NewPatchFn($run fn(jsondoc.Builder) void) PatchFn { PatchFn { cell = cells.NewCell<patchFnData>(patchFnData { run = run }) } }
-
-fn runPatchFn(call fn(jsondoc.Builder) void, b jsondoc.Builder) void { call(b) }
+fn NewPatchFn($run fn(jsondoc.Builder) void) PatchFn { PatchFn { cell = cells.NewCell<patchFnData>(patchFnData { run = shared.New<fn(jsondoc.Builder) void>($run) }) } }
 
 struct jmapBackendData {
     owner weakAccountSync

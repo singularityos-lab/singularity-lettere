@@ -16,10 +16,11 @@ import sinty.values
 import sit
 import sit.gio
 import std.format
+import std.shared
 import std.text as strings
 
 struct folderCallbackData {
-    run fn(cells.List<lettere.MessageInfo>, lettere.Folder) void
+    run shared.Shared<fn(cells.List<lettere.MessageInfo>, lettere.Folder) void>
 }
 
 struct FolderCallback implements cells.Handle<FolderCallback> {
@@ -33,17 +34,18 @@ struct FolderCallback implements cells.Handle<FolderCallback> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, list cells.List<lettere.MessageInfo>, f lettere.Folder) void { self.cell.With(fn(data folderCallbackData) void capture(list, f) { runFolderCallback(data.run, list, f) }) }
+    fn Call(self, list cells.List<lettere.MessageInfo>, f lettere.Folder) void {
+        const held = cells.Read(self.cell, fn(data folderCallbackData) shared.Shared<fn(cells.List<lettere.MessageInfo>, lettere.Folder) void> { data.run.Clone() })
+        held.With(fn(run fn(cells.List<lettere.MessageInfo>, lettere.Folder) void) void capture(list, f) { run(list, f) })
+    }
 }
 
 fn NoFolderCallback() FolderCallback { FolderCallback { cell = cells.NullCell<folderCallbackData>() } }
 
-fn NewFolderCallback($run fn(cells.List<lettere.MessageInfo>, lettere.Folder) void) FolderCallback { FolderCallback { cell = cells.NewCell<folderCallbackData>(folderCallbackData { run = run }) } }
-
-fn runFolderCallback(call fn(cells.List<lettere.MessageInfo>, lettere.Folder) void, list cells.List<lettere.MessageInfo>, f lettere.Folder) void { call(list, f) }
+fn NewFolderCallback($run fn(cells.List<lettere.MessageInfo>, lettere.Folder) void) FolderCallback { FolderCallback { cell = cells.NewCell<folderCallbackData>(folderCallbackData { run = shared.New<fn(cells.List<lettere.MessageInfo>, lettere.Folder) void>($run) }) } }
 
 struct textCallbackData {
-    run fn(String) void
+    run shared.Shared<fn(String) void>
 }
 
 struct TextCallback implements cells.Handle<TextCallback> {
@@ -57,14 +59,15 @@ struct TextCallback implements cells.Handle<TextCallback> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, text String) void { self.cell.With(fn(data textCallbackData) void capture(text) { runTextCallback(data.run, text) }) }
+    fn Call(self, text String) void {
+        const held = cells.Read(self.cell, fn(data textCallbackData) shared.Shared<fn(String) void> { data.run.Clone() })
+        held.With(fn(run fn(String) void) void capture(text) { run(text) })
+    }
 }
 
 fn NoTextCallback() TextCallback { TextCallback { cell = cells.NullCell<textCallbackData>() } }
 
-fn NewTextCallback($run fn(String) void) TextCallback { TextCallback { cell = cells.NewCell<textCallbackData>(textCallbackData { run = run }) } }
-
-fn runTextCallback(call fn(String) void, text String) void { call(text) }
+fn NewTextCallback($run fn(String) void) TextCallback { TextCallback { cell = cells.NewCell<textCallbackData>(textCallbackData { run = shared.New<fn(String) void>($run) }) } }
 
 struct lettereWindowData {
     app LettereApp

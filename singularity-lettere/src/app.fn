@@ -14,6 +14,7 @@ import sinty.values
 import sit
 import sit.gio
 import std.format
+import std.shared
 import std.text as strings
 
 struct lettereAppOutboxResult {
@@ -28,7 +29,7 @@ struct lettereAppToast {
 }
 
 struct toastActionData {
-    run fn() void
+    run shared.Shared<fn() void>
 }
 
 struct ToastAction implements cells.Handle<ToastAction> {
@@ -42,14 +43,15 @@ struct ToastAction implements cells.Handle<ToastAction> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data toastActionData) void { runToastAction(data.run) }) }
+    fn Call(self) void {
+        const held = cells.Read(self.cell, fn(data toastActionData) shared.Shared<fn() void> { data.run.Clone() })
+        held.With(fn(run fn() void) void { run() })
+    }
 }
 
 fn NoToastAction() ToastAction { ToastAction { cell = cells.NullCell<toastActionData>() } }
 
-fn NewToastAction($run fn() void) ToastAction { ToastAction { cell = cells.NewCell<toastActionData>(toastActionData { run = run }) } }
-
-fn runToastAction(call fn() void) void { call() }
+fn NewToastAction($run fn() void) ToastAction { ToastAction { cell = cells.NewCell<toastActionData>(toastActionData { run = shared.New<fn() void>($run) }) } }
 
 struct sentHookData {
     account String

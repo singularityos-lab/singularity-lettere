@@ -9,6 +9,7 @@ import sinty.values
 import sit
 import sit.gio
 import std.format
+import std.shared
 
 struct messageRowData {
     sender Option<sit.Label>
@@ -299,7 +300,7 @@ fn NewMessageRow(app LettereApp) MessageRow {
 }
 
 struct dragFileData {
-    run fn() platform.File
+    run shared.Shared<fn() platform.File>
 }
 
 struct DragFile implements cells.Handle<DragFile> {
@@ -313,14 +314,18 @@ struct DragFile implements cells.Handle<DragFile> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) platform.File { cells.Read(self.cell, fn(data dragFileData) platform.File { runDragFile(data.run) }) }
+    fn Call(self) platform.File {
+        const held = cells.Read(self.cell, fn(data dragFileData) shared.Shared<fn() platform.File> { data.run.Clone() })
+        var given Option<platform.File> = .None
+        held.With(fn(run fn() platform.File) void capture(&given) { given = .Some(run()) })
+        const answer = given else { panic("a call without an answer") }
+        answer
+    }
 }
 
 fn NoDragFile() DragFile { DragFile { cell = cells.NullCell<dragFileData>() } }
 
-fn NewDragFile($run fn() platform.File) DragFile { DragFile { cell = cells.NewCell<dragFileData>(dragFileData { run = run }) } }
-
-fn runDragFile(call fn() platform.File) platform.File { call() }
+fn NewDragFile($run fn() platform.File) DragFile { DragFile { cell = cells.NewCell<dragFileData>(dragFileData { run = shared.New<fn() platform.File>($run) }) } }
 
 struct attachmentChipData {
     openRequestedEvent cells.Signal<bool>

@@ -10,6 +10,7 @@ import sinty.platform
 import sinty.values
 import sit
 import std.format
+import std.shared
 import std.text as strings
 
 struct whenDialogData {
@@ -348,7 +349,7 @@ fn NewRulesDialog(app LettereApp, fromMessage lettere.MessageInfo) RulesDialog {
 }
 
 struct changedValueData {
-    run fn(String) void
+    run shared.Shared<fn(String) void>
 }
 
 struct ChangedValue implements cells.Handle<ChangedValue> {
@@ -362,14 +363,15 @@ struct ChangedValue implements cells.Handle<ChangedValue> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self, v String) void { self.cell.With(fn(data changedValueData) void capture(v) { runChangedValue(data.run, v) }) }
+    fn Call(self, v String) void {
+        const held = cells.Read(self.cell, fn(data changedValueData) shared.Shared<fn(String) void> { data.run.Clone() })
+        held.With(fn(run fn(String) void) void capture(v) { run(v) })
+    }
 }
 
 fn NoChangedValue() ChangedValue { ChangedValue { cell = cells.NullCell<changedValueData>() } }
 
-fn NewChangedValue($run fn(String) void) ChangedValue { ChangedValue { cell = cells.NewCell<changedValueData>(changedValueData { run = run }) } }
-
-fn runChangedValue(call fn(String) void, v String) void { call(v) }
+fn NewChangedValue($run fn(String) void) ChangedValue { ChangedValue { cell = cells.NewCell<changedValueData>(changedValueData { run = shared.New<fn(String) void>($run) }) } }
 
 struct ruleEditorData {
     app LettereApp
@@ -946,7 +948,7 @@ fn NewQuickStepsDialog(app LettereApp) QuickStepsDialog {
 }
 
 struct fillFnData {
-    run fn() void
+    run shared.Shared<fn() void>
 }
 
 struct FillFn implements cells.Handle<FillFn> {
@@ -960,14 +962,15 @@ struct FillFn implements cells.Handle<FillFn> {
 
     fn Id(self) u64 { self.cell.Id() }
 
-    fn Call(self) void { self.cell.With(fn(data fillFnData) void { runFillFn(data.run) }) }
+    fn Call(self) void {
+        const held = cells.Read(self.cell, fn(data fillFnData) shared.Shared<fn() void> { data.run.Clone() })
+        held.With(fn(run fn() void) void { run() })
+    }
 }
 
 fn NoFillFn() FillFn { FillFn { cell = cells.NullCell<fillFnData>() } }
 
-fn NewFillFn($run fn() void) FillFn { FillFn { cell = cells.NewCell<fillFnData>(fillFnData { run = run }) } }
-
-fn runFillFn(call fn() void) void { call() }
+fn NewFillFn($run fn() void) FillFn { FillFn { cell = cells.NewCell<fillFnData>(fillFnData { run = shared.New<fn() void>($run) }) } }
 
 struct stepEditorData {
     doneEvent cells.Signal<bool>
