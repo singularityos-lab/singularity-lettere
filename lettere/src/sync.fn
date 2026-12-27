@@ -1530,7 +1530,10 @@ struct AccountSync implements cells.Handle<AccountSync> {
                 const stop = self.IdleStop()
                 const limit = values.UintOfI32(25 * 60) if self.Backend().CanPush() else values.UintOfI32(self.PollSeconds())
                 const stop2 = stop.Clone()
-                const timer = sit.AddTimeoutSeconds(0, limit, fn() bool capture($stop2) {
+                const fired = values.NewFlagVar(false)
+                const fired2 = fired.Clone()
+                const timer = sit.AddTimeoutSeconds(0, limit, fn() bool capture($stop2, $fired2) {
+                    fired2.Set(true)
                     stop2.Cancel()
                     return false
                 })
@@ -1538,6 +1541,7 @@ struct AccountSync implements cells.Handle<AccountSync> {
                 if self.Backend().CanPush() {
                     const got = self.Backend().WaitChanges(stop) else fault {
                         failure = .Some(fault)
+                        if !fired.Get() { discard sit.RemoveSource(timer) }
                         break
                     }
                     changed = got
@@ -1558,9 +1562,7 @@ struct AccountSync implements cells.Handle<AccountSync> {
                     stop.Disconnect(h)
                     changed = !self.Stopped() && !self.WorkOffline()
                 }
-                if !stop.IsCancelled() {
-                    discard sit.RemoveSource(timer)
-                }
+                if !fired.Get() { discard sit.RemoveSource(timer) }
                 if changed {
                     self.SyncInbox()
                 }

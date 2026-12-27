@@ -1305,7 +1305,7 @@ fn ParseParams(valueValue String, &mainValue String, params cells.Map<String, St
     const raw = cells.TextMap<values.Octets>(fn(value values.Octets) values.Octets { value.Clone() })
     for key in continued.Keys().Items() {
         const entry = continued.At(key)
-        const name = cells.Split(key, cells.CharText(1), 0).At(0)
+        const name = cells.Substring(key, 0, cells.IndexOf(key, cells.CharText(1), 0))
         const enc = cells.ByteAt(entry, 0) == 69
         var v = cells.Substring(entry, 1, -1)
         if !raw.Has(name) {

@@ -1044,12 +1044,13 @@ struct ImapBackend implements cells.Handle<ImapBackend> {
             None: {}
         }
         self.SetConn(c.Get())
-        const owner = self.Clone()
-        const c2 = c.Clone()
-        discard c.Get().OnClosed(fn() void capture($owner, $c2) {
-            if owner.Conn().Same(c2.Get()) {
-                owner.SetConn(NoImapClient())
-            }
+        const owner = self.cell.Weak()
+        const id = c.Get().Id()
+        discard c.Get().OnClosed(fn() void capture($owner, id) {
+            const kept = owner.Get()
+            if kept.IsNull() return
+            const current = cells.Read(kept, fn(data imapBackendData) u64 { data.conn.Id() })
+            if current == id { kept.Edit(fn(&data imapBackendData) void { data.conn = NoImapClient() }) }
         })
         self.Namespaces().Clear()
         if self.Conn().HasCap("NAMESPACE") {
@@ -1096,10 +1097,8 @@ struct ImapBackend implements cells.Handle<ImapBackend> {
         }
         self.SetIdleConn(NoImapClient())
         if !self.Conn().IsNull() {
-            const owner = self.Clone()
-            fibers.Start(fn() void capture($owner) {
-                owner.Conn().Logout()
-            })
+            const conn = self.Conn()
+            fibers.Start(fn() void capture($conn) { conn.Logout() })
         }
         self.SetConn(NoImapClient())
     }

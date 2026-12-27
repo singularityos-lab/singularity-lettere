@@ -524,7 +524,7 @@ fn VerifyDetached(smime bool, data values.Octets, signature values.Octets, resul
         result.SetOk(r.Has("GOODSIG") && !r.Has("BADSIG"))
         result.SetSigner(SignerOf(r))
         if result.Signer() == "" && r.Has("VALIDSIG") {
-            result.SetSigner(cells.Split(r.Line("VALIDSIG"), " ", 0).At(0))
+            result.SetSigner(cells.Split(r.Line("VALIDSIG") + " ", " ", 2).At(0))
         }
         if !result.Ok() {
             if r.Has("BADSIG") {

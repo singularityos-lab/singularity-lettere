@@ -33,4 +33,10 @@ fn waitFor($work fn() void) void {
         turns += 1
         if turns > 60000 { panic("the work did not finish in time") }
     }
+    // Work that was stopped still has to hear about it before the test may end.
+    var quiet = 0
+    while quiet < 60 {
+        fibers.Sleep(5)
+        quiet += 1
+    }
 }

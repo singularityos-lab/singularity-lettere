@@ -2283,7 +2283,7 @@ struct LettereWindow implements cells.Handle<LettereWindow> {
     fn MyFirstName(self) String {
         const a = self.CurrentAccount()
         if a.IsNull() || a.FullName() == "" return ""
-        return cells.Split(a.FullName(), " ", 0).At(0)
+        return cells.Split(a.FullName() + " ", " ", 2).At(0)
     }
 
     fn ListOptions(self) lettere.ListOptions {

@@ -63,7 +63,6 @@ struct Pop3Client implements cells.Handle<Pop3Client> {
     }
 
     fn Line(self) Result<String, values.Fault> {
-        var len u64 = 0
         const got = self.Input().ReadLine(streams.NoCancellable()) else fault { return .Err(fault) }
         const l = cells.CopyOption(got)
         if l.IsNone() {
@@ -89,15 +88,12 @@ struct Pop3Client implements cells.Handle<Pop3Client> {
     fn Multiline(self) Result<values.Octets, values.Fault> {
         const buf = values.NewOctets(0)
         while true {
-            var len u64 = 0
-            var raw = values.NoOctets()
-            const got = self.Input().ReadLine(streams.NoCancellable()) else fault { return .Err(fault) }
-            const l = cells.CopyOption(got)
-            if l.IsNone() {
+            const got = self.Input().ReadLineOctets(streams.NoCancellable()) else fault { return .Err(fault) }
+            const line = got else {
                 return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.CLOSED", i18n.TrIn("singularity-lettere", "The server closed the connection")))
             }
-            raw = values.OctetsOfText(cells.OrEmpty(l))
-            raw.Resize(values.IntOfU64(len))
+            var raw = line.Clone()
+            const len = raw.Size()
             if len == 1 && i32.From(raw.At(0)) == 46 break
             if len > 0 && i32.From(raw.At(0)) == 46 {
                 raw = raw.Slice(1, raw.Size())
@@ -320,8 +316,8 @@ fn NewPop3Client() Pop3Client {
 
 struct localBackendData {
     owner weakAccountSync
-    bodies Option<fn(Folder, MessageInfo) values.Octets>
-    headers Option<fn(Folder) void>
+    bodies cells.Routine<fn(Folder, MessageInfo) values.Octets>
+    headers cells.Routine<fn(Folder) void>
 }
 
 struct LocalBackend implements cells.Handle<LocalBackend> {
@@ -402,7 +398,10 @@ struct LocalBackend implements cells.Handle<LocalBackend> {
     }
 
     fn ownSyncFolder(self, f Folder, notify bool, fresh cells.List<MessageInfo>) Result<bool, values.Fault> {
-        discard cells.Read(self.cell, fn(data localBackendData) bool capture(f) { readHeaders(data.headers, f) })
+        const ask = cells.Read(self.cell, fn(data localBackendData) cells.Routine<fn(Folder) void> { data.headers.Clone() })
+        if !ask.IsNull() {
+            ask.With(fn(call fn(Folder) void) void capture(f) { call(f) })
+        }
         .Ok(true)
     }
 
@@ -410,24 +409,24 @@ struct LocalBackend implements cells.Handle<LocalBackend> {
         .Ok(true)
     }
 
-    fn readsHeaders(self) bool { cells.Read(self.cell, fn(data localBackendData) bool { data.headers.IsSome() }) }
+    fn readsHeaders(self) bool { cells.Read(self.cell, fn(data localBackendData) bool { !data.headers.IsNull() }) }
 
     /// Reads the bodies with a call instead of the store.
     fn SetBodies(self, $ask fn(Folder, MessageInfo) values.Octets) void {
-        var pending Option<fn(Folder, MessageInfo) values.Octets> = .Some(ask)
-        self.cell.Edit(fn(&data localBackendData) void capture(&pending) { data.bodies = replace pending with .None })
+        const kept = cells.NewRoutine<fn(Folder, MessageInfo) values.Octets>($ask)
+        self.cell.Edit(fn(&data localBackendData) void capture(kept) { data.bodies = kept.Clone() })
     }
 
     /// Calls this when a folder syncs; its bodies are then read side by side with the headers.
     fn SetHeaders(self, $ask fn(Folder) void) void {
-        var pending Option<fn(Folder) void> = .Some(ask)
-        self.cell.Edit(fn(&data localBackendData) void capture(&pending) { data.headers = replace pending with .None })
+        const kept = cells.NewRoutine<fn(Folder) void>($ask)
+        self.cell.Edit(fn(&data localBackendData) void capture(kept) { data.headers = kept.Clone() })
     }
 
     fn FetchBody(self, f Folder, m MessageInfo) Result<values.Octets, values.Fault> {
-        const read = cells.Read(self.cell, fn(data localBackendData) Option<values.Octets> capture(f, m) { readBody(data.bodies, f, m) })
-        const body = read else { return .Ok(self.base.Store().Body(m.IdValue())) }
-        .Ok(body)
+        const ask = cells.Read(self.cell, fn(data localBackendData) cells.Routine<fn(Folder, MessageInfo) values.Octets> { data.bodies.Clone() })
+        if ask.IsNull() return .Ok(self.base.Store().Body(m.IdValue()))
+        .Ok(cells.Invoke(ask, fn(call fn(Folder, MessageInfo) values.Octets) values.Octets capture(f, m) { call(f, m) }))
     }
 
     fn SetFlags(self, f Folder, ids String, flag i32, on bool) Result<bool, values.Fault> {
@@ -481,27 +480,12 @@ struct LocalBackend implements cells.Handle<LocalBackend> {
 
 fn NoLocalBackend() LocalBackend { LocalBackend { base = NoMailBackend() cell = cells.NullCell<localBackendData>() } }
 
-fn readBody(bodies Option<fn(Folder, MessageInfo) values.Octets>, f Folder, m MessageInfo) Option<values.Octets> {
-    match bodies {
-        Some(ask): .Some(ask(f, m))
-        None: .None
-    }
-}
-
-fn readHeaders(headers Option<fn(Folder) void>, f Folder) bool {
-    match headers {
-        Some(ask): ask(f)
-        None: {}
-    }
-    headers.IsSome()
-}
-
 fn localBackendFields() localBackendData {
 
     localBackendData {
         owner = NoAccountSync().Weak()
-        bodies = .None
-        headers = .None
+        bodies = cells.NullRoutine<fn(Folder, MessageInfo) values.Octets>()
+        headers = cells.NullRoutine<fn(Folder) void>()
     }
 }
 

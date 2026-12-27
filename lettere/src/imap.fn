@@ -1220,19 +1220,16 @@ struct ImapClient implements cells.Handle<ImapClient> {
     fn ReadRaw(self) Result<values.Octets, values.Fault> {
         const buf = values.NewOctets(0)
         while true {
-            var len u64 = 0
-            const got = self.Input().ReadLine(self.Cancel()) else fault { return .Err(fault) }
-            const line = cells.CopyOption(got)
-            if line.IsNone() {
+            const got = self.Input().ReadLineOctets(self.Cancel()) else fault { return .Err(fault) }
+            const line = got else {
                 self.SetConnected(false)
                 self.EmitClosed()
                 return .Err(values.NewFault("Singularity.Apps.Lettere.MailError.CLOSED", i18n.TrIn("singularity-lettere", "The server closed the connection")))
             }
-            const lb = values.OctetsOfText(cells.OrEmpty(line))
-            lb.Resize(values.IntOfU64(len))
-            buf.AddAll(lb)
+            buf.AddAll(line)
             buf.AddAll(values.OctetsOfText("\r\n"))
-            const lit = ImapClientLiteralSize(cells.OrEmpty(line), len)
+            const said = BytesToString(line)
+            const lit = ImapClientLiteralSize(said, strings.ByteLen(said))
             if lit < 0 break
             if lit > 0 {
                 const chunk = values.NewOctets(values.IntOfI64(lit))

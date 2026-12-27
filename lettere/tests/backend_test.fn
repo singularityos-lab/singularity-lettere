@@ -254,6 +254,11 @@ fn RunProtocol(store Store, proto String, url String, token bool) void {
     a.SetSource("online:test")
     a.SetOnline(NewTestCredentials(token).base.Clone())
     const s = NewAccountSync(a, store)
+    exerciseProtocol(store, proto, a, s)
+    s.Stop()
+}
+
+fn exerciseProtocol(store Store, proto String, a Account, s AccountSync) void {
     s.SyncAll()
     Check(s.State() == SyncState.Idle, proto + ": first sync finished (" + s.ErrorText() + ")")
     const inbox = store.FolderByRole(a.IdValue(), "inbox")
@@ -554,30 +559,101 @@ fn RunPop(store Store, port i32) void {
     const ids = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
     ids.Add(inbox.IdValue())
     const list = store.List(ids, false, cells.NullList<i64>(), 3000, NoListOptions())
-    Check(list.Size() == 4, "pop3: four messages downloaded (got " + format.I32(list.Size()) + ")")
+    Check(list.Size() == 5, "pop3: five messages downloaded (got " + format.I32(list.Size()) + ")")
     Check(list.Size() > 0 && list.At(0).HasBody(), "pop3: bodies stored for offline reading")
+    Check(keepsLatin(store, list), "pop3: bytes that are not UTF-8 are kept")
     s.SyncAll()
-    Check(store.List(ids, false, cells.NullList<i64>(), 3000, NoListOptions()).Size() == 4, "pop3: a second check downloads nothing twice")
+    Check(store.List(ids, false, cells.NullList<i64>(), 3000, NoListOptions()).Size() == 5, "pop3: a second check downloads nothing twice")
     const trash = store.FolderByRole(a.IdValue(), "trash")
     const one = cells.Handles<MessageInfo>()
     one.Add(list.At(0))
     s.Move(one, trash)
     const tids = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
     tids.Add(trash.IdValue())
-    Check(store.List(tids, false, cells.NullList<i64>(), 3000, NoListOptions()).Size() == 1 && store.List(ids, false, cells.NullList<i64>(), 3000, NoListOptions()).Size() == 3, "pop3: local move keeps the message")
+    Check(store.List(tids, false, cells.NullList<i64>(), 3000, NoListOptions()).Size() == 1 && store.List(ids, false, cells.NullList<i64>(), 3000, NoListOptions()).Size() == 4, "pop3: local move keeps the message")
     s.Stop()
 }
 
-fn RunAll(store Store) void {
-    RunBodyPriority(store)
-    RunGraphBoundary(store)
-    RunProtocol(store, "graph", BaseUrl() + "/graph/v1.0/", true)
-    RunGraphShared(store)
-    RunProtocolSwitch(store)
-    RunProtocol(store, "gmail", BaseUrl() + "/gmail/v1/users/me/", true)
-    RunProtocol(store, "jmap", BaseUrl() + "/.well-known/jmap", false)
-    RunProtocol(store, "ews", BaseUrl() + "/EWS/Exchange.asmx", false)
-    RunPop(store, numeric.ParseInt(cells.Substring(BaseUrl(), values.LastIndexOfChar(BaseUrl(), 58, 0) + 1, -1)) + 1)
+fn holdsByte(raw values.Octets, wanted i32) bool {
+    var found = false
+    var at = 0
+    while at < raw.Size() && !found {
+        found = i32.From(raw.At(at)) == wanted
+        at += 1
+    }
+    found
+}
+
+fn keepsLatin(store Store, list cells.List<MessageInfo>) bool {
+    var kept = false
+    var at = 0
+    while at < list.Size() {
+        const m = list.At(at)
+        if m.Subject() == "Latin" && holdsByte(store.Body(m.IdValue()), 233) { kept = true }
+        at += 1
+    }
+    kept
+}
+
+fn RunImap(store Store, port i32) void {
+    const a = NewAccount()
+    a.SetIdValue("acc-imap")
+    a.SetEmail("tester@imap.test")
+    a.SetProtocol("imap")
+    a.SetImapHost("127.0.0.1")
+    a.SetImapPort(values.UshortOfI32(port))
+    a.SetImapSecurity(Security.None)
+    a.SetImapUser("tester")
+    a.SetSource("manual")
+    const s = NewAccountSync(a, store)
+    s.SetPassword(.Some("secret"))
+    s.SyncAll()
+    const inbox = store.FolderByRole(a.IdValue(), "inbox")
+    const trash = store.FolderByRole(a.IdValue(), "trash")
+    Check(!inbox.IsNull() && !trash.IsNull(), "imap: the folders of the server are listed")
+    if inbox.IsNull() || trash.IsNull() return
+    const ids = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+    ids.Add(inbox.IdValue())
+    const list = store.List(ids, false, cells.NullList<i64>(), 3000, NoListOptions())
+    Check(list.Size() == 5, "imap: five messages listed (got " + format.I32(list.Size()) + ")")
+    if list.Size() == 0 return
+    for m in list.Items() {
+        const loaded = s.LoadBody(m) else fault {
+            Check(false, "imap: the body of a message: " + fault.Message)
+            continue
+        }
+        Check(loaded.Size() > 0, "imap: a body has bytes")
+    }
+    Check(keepsLatin(store, store.List(ids, false, cells.NullList<i64>(), 3000, NoListOptions())), "imap: bytes that are not UTF-8 are kept")
+    const one = cells.Handles<MessageInfo>()
+    one.Add(list.At(0))
+    s.Move(one, trash)
+    var turns = 0
+    while turns < 200 && store.List(ids, false, cells.NullList<i64>(), 3000, NoListOptions()).Size() != 4 {
+        fibers.Sleep(10)
+        turns += 1
+    }
+    s.SyncAll()
+    const tids = cells.NewList<i64>(fn(value i64) i64 { value }, fn(left i64, right i64) bool { left == right })
+    tids.Add(trash.IdValue())
+    Check(store.List(ids, false, cells.NullList<i64>(), 3000, NoListOptions()).Size() == 4, "imap: a moved message leaves the inbox of the server")
+    Check(store.List(tids, false, cells.NullList<i64>(), 3000, NoListOptions()).Size() == 1, "imap: a moved message is in the trash of the server")
+    s.Stop()
+    turns = 0
+    while turns < 200 && s.IdleRunning() {
+        fibers.Sleep(10)
+        turns += 1
+    }
+    Check(!s.IdleRunning(), "imap: a stopped account waits for nothing")
+}
+
+fn mailPort(offset i32) i32 {
+    numeric.ParseInt(cells.Substring(BaseUrl(), values.LastIndexOfChar(BaseUrl(), 58, 0) + 1, -1)) + offset
+}
+
+fn runs($work fn(Store) void) bool {
+    waitFor(fn() void capture($work) { withServer(work) })
+    Failures() == 0
 }
 
 fn RunBodyPriority(store Store) void {
@@ -600,7 +676,7 @@ fn RunBodyPriority(store Store) void {
     const store3 = store.Clone()
     const target3 = target.Clone()
     const downloaded3 = downloaded.Clone()
-    discard backend.OnFirstBody(fn() void capture($s3, $store3, $target3, $downloaded3) {
+    const asked = backend.OnFirstBody(fn() void capture($s3, $store3, $target3, $downloaded3) {
         const s2 = s3.Clone()
         const store2 = store3.Clone()
         const target2 = target3.Clone()
@@ -620,6 +696,7 @@ fn RunBodyPriority(store Store) void {
     Check(downloaded.Get() && backend.Fetched().Size() == 12, "foreground body and background downloads complete")
     Check(backend.Fetched().Size() > 1 && backend.Fetched().At(1) == target.Get(), "selected message downloads before the background backlog")
     s.Stop()
+    backend.ForgetFirstBody(asked)
     RunBodyDuringHeaders(store)
 }
 
@@ -637,7 +714,7 @@ fn RunBodyDuringHeaders(store Store) void {
     const store3 = store.Clone()
     const downloaded3 = downloaded.Clone()
     const backend3 = backend.Clone()
-    discard backend.OnHeadersStarted(fn() void capture($s3, $store3, id, $downloaded3, $backend3) {
+    const begun = backend.OnHeadersStarted(fn() void capture($s3, $store3, id, $downloaded3, $backend3) {
         const s2 = s3.Clone()
         const store2 = store3.Clone()
         const downloaded2 = downloaded3.Clone()
@@ -657,6 +734,7 @@ fn RunBodyDuringHeaders(store Store) void {
     s.SyncAll()
     Check(downloaded.Get(), "foreground body completes during header sync")
     s.Stop()
+    backend.ForgetHeadersStarted(begun)
 }
 
 fn RunGraphBoundary(store Store) void {
@@ -1101,7 +1179,104 @@ fn boundaryReply(seen boundaryMarks, asked fixtureRequest) fixtureReply {
     jsonReply("{\"value\":[],\"id\":\"folder\"}")
 }
 
-test "every kind of account works against its server" {
-    waitFor(fn() void { withServer(fn(store Store) void { RunAll(store) }) })
-    expect(Failures() == 0)
+test "a body asked for comes before the others" {
+    expect(runs(fn(store Store) void { RunBodyPriority(store) }))
+}
+
+test "a Graph page stays inside its folder" {
+    expect(runs(fn(store Store) void { RunGraphBoundary(store) }))
+}
+
+test "a Graph account works against its server" {
+    expect(runs(fn(store Store) void { RunProtocol(store, "graph", BaseUrl() + "/graph/v1.0/", true) }))
+}
+
+test "a shared Graph mailbox works against its server" {
+    expect(runs(fn(store Store) void { RunGraphShared(store) }))
+}
+
+test "an account that changes protocol keeps its mail" {
+    expect(runs(fn(store Store) void { RunProtocolSwitch(store) }))
+}
+
+test "a Gmail account works against its server" {
+    expect(runs(fn(store Store) void { RunProtocol(store, "gmail", BaseUrl() + "/gmail/v1/users/me/", true) }))
+}
+
+test "a JMAP account works against its server" {
+    expect(runs(fn(store Store) void { RunProtocol(store, "jmap", BaseUrl() + "/.well-known/jmap", false) }))
+}
+
+test "an Exchange account works against its server" {
+    expect(runs(fn(store Store) void { RunProtocol(store, "ews", BaseUrl() + "/EWS/Exchange.asmx", false) }))
+}
+
+test "a POP3 account works against its server" {
+    expect(runs(fn(store Store) void { RunPop(store, mailPort(1)) }))
+}
+
+test "an IMAP account works against its server" {
+    expect(runs(fn(store Store) void { RunImap(store, mailPort(2)) }))
+}
+
+test "a reply in XML becomes nodes" {
+    const root = XmlNodeParse("<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"u\"><s:Body><m:Folder Id=\"a&amp;b\"><t:Name>Inbox</t:Name></m:Folder><m:Folder Id=\"c\"/></s:Body></s:Envelope>") else fault { panic(fault.Message) }
+    const found = cells.Handles<XmlNode>()
+    root.FindAll("Folder", found)
+    expect(found.Size() == 2)
+    expect(found.At(0).Attr("Id") == "a&b")
+    expect(found.At(0).Value("Name") == "Inbox")
+    expect(root.Find("Name").Text().Text() == "Inbox")
+    expect(root.Find("Fault").IsNull())
+}
+
+test "a reply cut short is refused" {
+    match XmlNodeParse("<a><b>") {
+        Ok(_root): expect(false)
+        Err(_problem): {}
+    }
+}
+
+fn withStore($work fn(Store) void) void {
+    waitFor(fn() void capture($work) {
+        const db = values.JoinPath([values.TemporaryDirectory(), "lettere-store-" + cells.Substring(values.NewUuid(), 0, 8) + ".db"])
+        const store = NewStore(db) else fault { panic(fault.Message) }
+        work(store)
+        for suffix in cells.TextsOf(["", "-wal", "-shm"]).Items() { discard values.RemoveFile(db + suffix) }
+    })
+}
+
+test "folders are matched when an account changes protocol" {
+    withStore(fn(store Store) void {
+        const inbox = store.UpsertFolder("acc", "INBOX", "INBOX", "inbox", "/", "", false)
+        const projects = store.UpsertFolder("acc", "Projects", "Projects", "", "/", "", false)
+        store.SetFavorite(projects.IdValue(), true)
+        const old = store.InsertMessage(inbox, 7, 1 | 128, 0, values.OctetsOfText(MailBackendSynthHeader("Giulia <giulia@example.com>", "tester@outlook.test", "", "Launch plan", 1700000000, "<launch@example.com>", "", "", "")), 1700000000, "", "", "")
+        store.SetDue(old, 1900000000)
+        discard store.AddSnooze("acc", "<launch@example.com>", 1900000000, "Projects", "Launch plan")
+        store.BeginProtocolSwitch("acc")
+        expect(store.Folders("acc").Size() == 0)
+        discard store.UpsertFolder("acc", "f-inbox", "Inbox", "inbox", "/", "", false)
+        discard store.UpsertFolder("acc", "f-projects", "Projects", "", "/", "", false)
+        const moved = store.FinishProtocolSwitch("acc")
+        expect(cells.IsText(moved.Get("INBOX"), "f-inbox"))
+        expect(cells.IsText(moved.Get("Projects"), "f-projects"))
+        store.RestoreMessageState("acc")
+    })
+}
+
+test "rules follow a folder that moved" {
+    const dir = values.JoinPath([values.TemporaryDirectory(), "lettere-rules-" + cells.Substring(values.NewUuid(), 0, 8)])
+    discard values.MakeDirectories(dir)
+    const rules = NewRuleStore(dir)
+    const rule = NewRule()
+    rule.SetAccount("acc")
+    rule.Actions().Add(NewRuleAction("move", "Projects"))
+    rules.Rules().Add(rule.Clone())
+    const moved = cells.TextTable()
+    moved.Set("Projects", "f-projects")
+    expect(rules.RemapFolders("acc", moved))
+    expect(rule.Actions().At(0).Value() == "f-projects")
+    discard values.RemoveFile(values.JoinPath([strings.Copy(dir), "rules.json"]))
+    discard values.RemoveFile(dir)
 }

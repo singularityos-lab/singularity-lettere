@@ -10,7 +10,7 @@ dependency sinty.cells ^0.1.0 registry foundation
 dependency sinty.values ^0.1.0 registry foundation
 dependency sinty.platform ^0.1.0 registry foundation
 dependency sinty.fibers ^0.1.0 registry foundation
-dependency sinty.streams ^0.1.0 registry foundation
+dependency sinty.streams ^0.1.1 registry foundation
 dependency sinty.appcore ^0.1.0 registry foundation
 dependency sinty.jsondoc ^0.1.0 registry foundation
 dependency sinty.sqlite ^0.1.0 registry foundation

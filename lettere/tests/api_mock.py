@@ -79,12 +79,15 @@ class Store:
         return out
 
 STORES = {}
+ODD = b"From: Zoe <zoe@imap.test>\r\nTo: tester@imap.test\r\nSubject: Latin\r\nDate: Mon, 02 Nov 2026 10:00:00 +0000\r\nContent-Type: text/plain; charset=iso-8859-1\r\nContent-Transfer-Encoding: 8bit\r\n\r\nUn caf\xe9 {12}\r\n"
 SHARED_MAILBOX = "team@outlook.test"
 
 def store_for(proto):
     with LOCK:
         if proto not in STORES:
-            STORES[proto] = Store({"graph": "tester@outlook.test", "gmail": "tester@gmail.test", "jmap": "tester@jmap.test", "ews": "exchuser@corp.test", "pop": "tester@pop.test", "graph-shared": SHARED_MAILBOX}[proto])
+            STORES[proto] = Store({"graph": "tester@outlook.test", "gmail": "tester@gmail.test", "jmap": "tester@jmap.test", "ews": "exchuser@corp.test", "pop": "tester@pop.test", "imap": "tester@imap.test", "graph-shared": SHARED_MAILBOX}[proto])
+            if proto in ("imap", "pop"):
+                STORES[proto].add("f-inbox", ODD)
         return STORES[proto]
 
 def addr_obj(v):
@@ -717,8 +720,8 @@ class Pop(socketserver.StreamRequestHandler):
                 elif cmd == "RETR":
                     m = msgs[int(parts[1]) - 1]
                     self.send("+OK")
-                    for l in m["raw"].decode("utf-8", "replace").replace("\r\n", "\n").split("\n"):
-                        self.send(("." + l) if l.startswith(".") else l)
+                    for l in m["raw"].replace(b"\r\n", b"\n").split(b"\n"):
+                        self.wfile.write((b"." if l.startswith(b".") else b"") + l + b"\r\n")
                     self.send(".")
                 elif cmd == "DELE":
                     m = msgs[int(parts[1]) - 1]
@@ -730,12 +733,139 @@ class Pop(socketserver.StreamRequestHandler):
                 else:
                     self.send("-ERR unknown")
 
+class Imap(socketserver.StreamRequestHandler):
+    ROLES = {"sent": "\\Sent", "drafts": "\\Drafts", "trash": "\\Trash", "junk": "\\Junk", "archive": "\\Archive"}
+
+    def send(self, line):
+        self.wfile.write(line.encode() + b"\r\n")
+
+    def command(self):
+        whole = b""
+        parts = []
+        while True:
+            line = self.rfile.readline()
+            if not line:
+                return None, []
+            whole += line.rstrip(b"\r\n")
+            size = re.search(rb"\{(\d+)(\+?)\}$", whole)
+            if not size:
+                return whole.decode(), parts
+            if not size.group(2):
+                self.send("+ go on")
+            parts.append(self.rfile.read(int(size.group(1))))
+            whole = whole[:size.start()] + b'"#%d"' % (len(parts) - 1)
+
+    def folder(self, s, name):
+        name = name.strip('"')
+        for f in s.folders.values():
+            if (f["name"].upper() if f["role"] == "inbox" else f["name"]) == name:
+                return f["id"]
+        return None
+
+    def flags(self, m):
+        return " ".join(k for k, on in (("\\Seen", m["read"]), ("\\Flagged", m["flag"] == "flagged")) if on)
+
+    def chosen(self, s, fid, wanted):
+        rows = sorted((int(m["id"][1:]), m) for m in s.messages.values() if m["folder"] == fid)
+        last = rows[-1][0] if rows else 0
+        out = []
+        for part in wanted.split(","):
+            low, _, high = part.partition(":")
+            low = last if low == "*" else int(low)
+            high = low if not high else last if high == "*" else int(high)
+            out += [r for r in rows if min(low, high) <= r[0] <= max(low, high)]
+        return out
+
+    def handle(self):
+        s = store_for("imap")
+        self.send("* OK [CAPABILITY IMAP4rev1 AUTH=PLAIN SPECIAL-USE MOVE UIDPLUS] ready")
+        fid = None
+        signed = False
+        while True:
+            line, parts = self.command()
+            if line is None:
+                return
+            tag, _, rest = line.partition(" ")
+            word = rest.split(" ")[0].upper()
+            if word == "UID":
+                rest = rest[4:]
+                word = "UID " + rest.split(" ")[0].upper()
+            args = rest.partition(" ")[2]
+            if word == "CAPABILITY":
+                self.send("* CAPABILITY IMAP4rev1 AUTH=PLAIN SPECIAL-USE MOVE UIDPLUS")
+            elif word == "LOGOUT":
+                self.send("* BYE see you")
+                self.send(tag + " OK done")
+                return
+            elif word == "AUTHENTICATE":
+                self.send("+ ")
+                signed = base64.b64decode(self.rfile.readline()).split(b"\0")[-1] == b"secret"
+                if not signed:
+                    self.send(tag + " NO [AUTHENTICATIONFAILED] bad password")
+                    continue
+            elif not signed:
+                self.send(tag + " NO sign in first")
+                continue
+            elif word == "LIST":
+                with LOCK:
+                    for f in s.folders.values():
+                        self.send('* LIST (%s) "/" "%s"' % (self.ROLES.get(f["role"], ""), "INBOX" if f["role"] == "inbox" else f["name"]))
+            elif word in ("SELECT", "EXAMINE"):
+                fid = self.folder(s, args)
+                if fid is None:
+                    self.send(tag + " NO no such mailbox")
+                    continue
+                with LOCK:
+                    self.send("* %d EXISTS" % len(s.in_folder(fid)))
+                    self.send("* OK [UIDVALIDITY 7] fine")
+                    self.send("* OK [UIDNEXT %d] fine" % (s.counter + 1))
+            elif word == "UID SEARCH":
+                with LOCK:
+                    self.send("* SEARCH" + "".join(" %d" % uid for uid, _ in self.chosen(s, fid, "1:*")))
+            elif word == "UID FETCH":
+                wanted, _, items = args.partition(" ")
+                with LOCK:
+                    for uid, m in self.chosen(s, fid, wanted):
+                        out = b"* %d FETCH (UID %d FLAGS (%s)" % (uid, uid, self.flags(m).encode())
+                        if "RFC822.SIZE" in items:
+                            out += b' INTERNALDATE "%s" RFC822.SIZE %d' % (time.strftime("%d-%b-%Y %H:%M:%S +0000", time.gmtime(m["received"])).encode(), len(m["raw"]))
+                        named = re.search(r"BODY\.PEEK(\[[^\]]*\])", items)
+                        if named:
+                            head = "HEADER.FIELDS" in items
+                            raw = re.split(rb"\r?\n\r?\n", m["raw"], maxsplit=1)[0] + b"\r\n\r\n" if head else m["raw"]
+                            out += b" BODY%s {%d}\r\n" % (named.group(1).encode(), len(raw)) + raw
+                        self.wfile.write(out + b")\r\n")
+            elif word == "UID STORE":
+                wanted, _, change = args.partition(" ")
+                on = change[0] != "-"
+                with LOCK:
+                    for uid, m in self.chosen(s, fid, wanted):
+                        if "\\Seen" in change:
+                            m["read"] = on
+                        if "\\Flagged" in change:
+                            m["flag"] = "flagged" if on else "notFlagged"
+            elif word == "UID MOVE":
+                wanted, _, dest = args.partition(" ")
+                with LOCK:
+                    for uid, m in self.chosen(s, fid, wanted):
+                        m["folder"] = self.folder(s, dest)
+                        self.send("* %d EXPUNGE" % uid)
+            elif word == "APPEND":
+                with LOCK:
+                    s.add(self.folder(s, re.match(r'"[^"]*"|\S+', args).group(0)), parts[-1], "\\Seen" in args)
+            elif word not in ("NOOP", "SUBSCRIBE"):
+                self.send(tag + " BAD unknown " + word)
+                continue
+            self.send(tag + " OK done")
+
 if __name__ == "__main__":
     class TPop(socketserver.ThreadingMixIn, socketserver.TCPServer):
         allow_reuse_address = True
         daemon_threads = True
     pop = TPop(("127.0.0.1", PORT + 1), Pop)
     threading.Thread(target=pop.serve_forever, daemon=True).start()
+    box = TPop(("127.0.0.1", PORT + 2), Imap)
+    threading.Thread(target=box.serve_forever, daemon=True).start()
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
     print("api mock on", PORT, flush=True)
     srv.serve_forever()
