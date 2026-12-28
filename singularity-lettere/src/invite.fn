@@ -366,6 +366,7 @@ struct InviteCard implements cells.Handle<InviteCard> {
     }
 
     fn Build(self) void {
+        sit.ReleaseChildren(self.Buttons())
         while true {
             const child = self.Buttons().GetFirstChild() else { break }
             self.Buttons().Remove(child)
