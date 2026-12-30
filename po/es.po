@@ -1,0 +1,2781 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: singularity-lettere\n"
+"Language: es\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid " and "
+msgstr " y "
+
+msgid " or "
+msgstr " o "
+
+#, c-format
+msgid "%d New Message"
+msgid_plural "%d New Messages"
+msgstr[0] "%d mensaje nuevo"
+msgstr[1] "%d mensajes nuevos"
+
+#, c-format
+msgid "%d Unread Message"
+msgid_plural "%d Unread Messages"
+msgstr[0] "%d mensaje sin leer"
+msgstr[1] "%d mensajes sin leer"
+
+#, c-format
+msgid "%d message from this sender here"
+msgid_plural "%d messages from this sender here"
+msgstr[0] "%d mensaje de este remitente aquí"
+msgstr[1] "%d mensajes de este remitente aquí"
+
+#, c-format
+msgid "%d message queued in the Outbox"
+msgid_plural "%d messages queued in the Outbox"
+msgstr[0] "%d mensaje en cola en la Bandeja de salida"
+msgstr[1] "%d mensajes en cola en la Bandeja de salida"
+
+#, c-format
+msgid "%d person"
+msgid_plural "%d people"
+msgstr[0] "%d persona"
+msgstr[1] "%d personas"
+
+#, c-format
+msgid "%d recipient, fields: %s"
+msgid_plural "%d recipients, fields: %s"
+msgstr[0] "%d destinatario, campos: %s"
+msgstr[1] "%d destinatarios, campos: %s"
+
+#, c-format
+msgid "%d unread"
+msgid_plural "%d unread"
+msgstr[0] "%d sin leer"
+msgstr[1] "%d sin leer"
+
+#, c-format
+msgid "%s (shared)"
+msgstr "%s (compartido)"
+
+#, c-format
+msgid "%s Is Empty"
+msgstr "%s está vacía"
+
+#, c-format
+msgid "%s accepted."
+msgstr "%s ha aceptado."
+
+#, c-format
+msgid "%s answered tentatively."
+msgstr "%s ha respondido que quizá."
+
+#, c-format
+msgid "%s answered."
+msgstr "%s ha respondido."
+
+#, c-format
+msgid "%s declined."
+msgstr "%s ha rechazado."
+
+#, c-format
+msgid "%s does not offer STARTTLS"
+msgstr "%s no ofrece STARTTLS"
+
+#, c-format
+msgid "%s is already in Contacts"
+msgstr "%s ya está en Contactos"
+
+#, c-format
+msgid "%s is blocked"
+msgstr "%s está en la lista de bloqueos"
+
+#, c-format
+msgid "%s is larger than 25 MB, most servers refuse such attachments. Share it from an online account instead."
+msgstr "%s supera los 25 MB y la mayoría de los servidores rechaza adjuntos así. Compártelo desde una cuenta en línea."
+
+#, c-format
+msgid "%s is writing with you"
+msgstr "%s está escribiendo contigo"
+
+#, c-format
+msgid "%s of %s used (%d%%)"
+msgstr "%s de %s usados (%d%%)"
+
+#, c-format
+msgid "%s stopped writing"
+msgstr "%s ha dejado de escribir"
+
+#, c-format
+msgid "%s used"
+msgstr "%s usados"
+
+#, c-format
+msgid "%s wants to send mail for you to %s. Lettere sends it from the account below and keeps a copy in Sent."
+msgstr "%s quiere enviar un correo en tu nombre a %s. Lettere lo envía desde la cuenta de abajo y guarda una copia en Enviados."
+
+#, c-format
+msgid "%s was added"
+msgstr "%s añadido"
+
+#, c-format
+msgid "%s was added to Contacts"
+msgstr "%s añadido a Contactos"
+
+#, c-format
+msgid "%s: the server reported an error. %s"
+msgstr "%s: el servidor ha comunicado un error. %s"
+
+#, c-format
+msgid "%u Message Selected"
+msgid_plural "%u Messages Selected"
+msgstr[0] "%u mensaje seleccionado"
+msgstr[1] "%u mensajes seleccionados"
+
+msgid "(No Subject)"
+msgstr "(Sin asunto)"
+
+msgid "(on the server)"
+msgstr "(en el servidor)"
+
+msgid "A .p12, .pem, .crt or .asc file"
+msgstr "Un archivo .p12, .pem, .crt o .asc"
+
+msgid "A CSV file or a group from Contacts"
+msgstr "Un archivo CSV o un grupo de Contactos"
+
+msgid "A Quick Step does several things to the selected messages with one click."
+msgstr "Un paso rápido hace varias cosas con los mensajes seleccionados en un clic."
+
+msgid "A block of the Outlook data file is missing"
+msgstr "Falta un bloque del archivo de datos de Outlook"
+
+msgid "A read receipt was sent"
+msgstr "Se ha enviado una confirmación de lectura"
+
+#, c-format
+msgid "A rule sorted %d new message"
+msgid_plural "Rules sorted %d new messages"
+msgstr[0] "Una regla ha ordenado %d mensaje nuevo"
+msgstr[1] "Las reglas han ordenado %d mensajes nuevos"
+
+msgid "A table of the Outlook data file is missing"
+msgstr "Falta una tabla del archivo de datos de Outlook"
+
+msgid "A table of the Outlook data file is not readable"
+msgstr "Una tabla del archivo de datos de Outlook no se puede leer"
+
+msgid "About Lettere"
+msgstr "Acerca de Lettere"
+
+msgid "Accept"
+msgstr "Aceptar"
+
+msgid "Accept Proposal"
+msgstr "Aceptar propuesta"
+
+msgid "Accepted"
+msgstr "Aceptado"
+
+msgid "Account"
+msgstr "Cuenta"
+
+msgid "Account Name in the Sidebar"
+msgstr "Nombre de la cuenta en la barra lateral"
+
+msgid "Account Settings"
+msgstr "Configuración de la cuenta"
+
+msgid "Account Settings…"
+msgstr "Configuración de la cuenta…"
+
+msgid "Account Signature"
+msgstr "Firma de la cuenta"
+
+msgid "Account Type"
+msgstr "Tipo de cuenta"
+
+msgid "Accounts from Settings load automatically"
+msgstr "Las cuentas de Configuración se cargan solas"
+
+msgid "Actual Size"
+msgstr "Tamaño real"
+
+msgid "Add"
+msgstr "Añadir"
+
+msgid "Add Account"
+msgstr "Añadir cuenta"
+
+msgid "Add Account…"
+msgstr "Añadir cuenta…"
+
+msgid "Add Action"
+msgstr "Añadir acción"
+
+msgid "Add Condition"
+msgstr "Añadir condición"
+
+msgid "Add Sender to Contacts"
+msgstr "Añadir remitente a Contactos"
+
+msgid "Add a mail account to send messages"
+msgstr "Añade una cuenta de correo para enviar mensajes"
+
+msgid "Add an account before writing a message"
+msgstr "Añade una cuenta antes de escribir un mensaje"
+
+msgid "Add at least one recipient"
+msgstr "Añade al menos un destinatario"
+
+msgid "Add to Calendar"
+msgstr "Añadir al calendario"
+
+msgid "Add to Contacts"
+msgstr "Añadir a Contactos"
+
+msgid "Add to Favorites"
+msgstr "Añadir a favoritos"
+
+msgid "Add to Tasks"
+msgstr "Añadir a tareas"
+
+#, c-format
+msgid "Added to %s"
+msgstr "Añadido a %s"
+
+msgid "Added to Tasks"
+msgstr "Añadido a Tareas"
+
+msgid "Address"
+msgstr "Dirección"
+
+msgid "Addresses and Mailboxes"
+msgstr "Direcciones y buzones"
+
+msgid "Align Left"
+msgstr "Alinear a la izquierda"
+
+msgid "Align Right"
+msgstr "Alinear a la derecha"
+
+msgid "All Accounts"
+msgstr "Todas las cuentas"
+
+msgid "All Day"
+msgstr "Todo el día"
+
+msgid "All Files"
+msgstr "Todos los archivos"
+
+msgid "All Inboxes"
+msgstr "Todas las bandejas de entrada"
+
+msgid "All Mail"
+msgstr "Todo el correo"
+
+msgid "All Messages"
+msgstr "Todos los mensajes"
+
+msgid "Also Reply to People Outside Your Organization"
+msgstr "Responder también a personas ajenas a tu organización"
+
+msgid "Always for This Sender"
+msgstr "Siempre para este remitente"
+
+msgid "An app"
+msgstr "Una aplicación"
+
+msgid "An attendee"
+msgstr "Un asistente"
+
+#, c-format
+msgid "An attendee proposes a new time: %s"
+msgstr "Un asistente propone otra hora: %s"
+
+msgid "An empty item in the Outlook data file"
+msgstr "Un elemento vacío en el archivo de datos de Outlook"
+
+msgid "An item of the Outlook data file is missing"
+msgstr "Falta un elemento del archivo de datos de Outlook"
+
+msgid "An item of the Outlook data file is not readable"
+msgstr "Un elemento del archivo de datos de Outlook no se puede leer"
+
+#, c-format
+msgid "An unsubscribe request was sent to %s"
+msgstr "Se ha enviado una solicitud de baja a %s"
+
+#, c-format
+msgid "Answers people who write to %s while you are away."
+msgstr "Responde a quien escribe a %s mientras no estás."
+
+msgid "Archive"
+msgstr "Archivo comprimido"
+
+msgid "Archive all of them"
+msgstr "Archivar todos"
+
+msgid "Attach Files"
+msgstr "Adjuntar archivos"
+
+msgid "Attach Files…"
+msgstr "Adjuntar archivos…"
+
+msgid "Attachment"
+msgstr "Adjunto"
+
+msgid "Attachments"
+msgstr "Adjuntos"
+
+msgid "Automatic Replies"
+msgstr "Respuestas automáticas"
+
+msgid "Automatic Replies…"
+msgstr "Respuestas automáticas…"
+
+msgid "Automatic replies are not available for this account"
+msgstr "Las respuestas automáticas no están disponibles para esta cuenta"
+
+msgid "Automatic replies are off"
+msgstr "Las respuestas automáticas están desactivadas"
+
+msgid "Automatic replies are on"
+msgstr "Las respuestas automáticas están activadas"
+
+msgid "Bcc"
+msgstr "Cco"
+
+msgid "Block"
+msgstr "Bloquear"
+
+#, c-format
+msgid "Block %s?"
+msgstr "¿Bloquear %s?"
+
+msgid "Block Sender"
+msgstr "Bloquear remitente"
+
+msgid "Blue Category"
+msgstr "Categoría azul"
+
+msgid "Bold"
+msgstr "Negrita"
+
+msgid "Bottom"
+msgstr "Abajo"
+
+msgid "Bring in an Outlook data file (.pst), a mailbox (.mbox) or messages (.eml, .msg)"
+msgstr "Trae un archivo de datos de Outlook (.pst), un buzón (.mbox) o mensajes (.eml, .msg)"
+
+msgid "Bulleted List"
+msgstr "Lista con viñetas"
+
+msgid "Busy"
+msgstr "Ocupado"
+
+#, c-format
+msgid "Can't add the contact: %s"
+msgstr "No se puede añadir el contacto: %s"
+
+#, c-format
+msgid "Can't attach the file: %s"
+msgstr "No se puede adjuntar el archivo: %s"
+
+#, c-format
+msgid "Can't create the folder: %s"
+msgstr "No se puede crear la carpeta: %s"
+
+#, c-format
+msgid "Can't delete the folder: %s"
+msgstr "No se puede eliminar la carpeta: %s"
+
+#, c-format
+msgid "Can't encrypt the message: %s"
+msgstr "No se puede cifrar el mensaje: %s"
+
+#, c-format
+msgid "Can't export: %s"
+msgstr "No se puede exportar: %s"
+
+#, c-format
+msgid "Can't import %s"
+msgstr "No se puede importar %s"
+
+#, c-format
+msgid "Can't import %s: %s"
+msgstr "No se puede importar %s: %s"
+
+#, c-format
+msgid "Can't insert the image: %s"
+msgstr "No se puede insertar la imagen: %s"
+
+#, c-format
+msgid "Can't open %s: %s"
+msgstr "No se puede abrir %s: %s"
+
+#, c-format
+msgid "Can't open Calendar: %s"
+msgstr "No se puede abrir Calendario: %s"
+
+#, c-format
+msgid "Can't open this item: %s"
+msgstr "No se puede abrir este elemento: %s"
+
+#, c-format
+msgid "Can't prepare %s: %s"
+msgstr "No se puede preparar %s: %s"
+
+#, c-format
+msgid "Can't reach %s. Check the server name, port and connection."
+msgstr "No se puede acceder a %s. Comprueba el nombre del servidor, el puerto y la conexión."
+
+#, c-format
+msgid "Can't reach %s: %s"
+msgstr "No se puede contactar con %s: %s"
+
+msgid "Can't reach the server. Lettere will send the message when you are back online."
+msgstr "No se puede acceder al servidor. Lettere enviará el mensaje cuando vuelvas a tener conexión."
+
+#, c-format
+msgid "Can't read aloud: %s"
+msgstr "No se puede leer en voz alta: %s"
+
+#, c-format
+msgid "Can't read the automatic replies: %s"
+msgstr "No se pueden leer las respuestas automáticas: %s"
+
+#, c-format
+msgid "Can't rename the folder: %s"
+msgstr "No se puede cambiar el nombre de la carpeta: %s"
+
+#, c-format
+msgid "Can't save the automatic replies: %s"
+msgstr "No se pueden guardar las respuestas automáticas: %s"
+
+#, c-format
+msgid "Can't save the draft: %s"
+msgstr "No se puede guardar el borrador: %s"
+
+#, c-format
+msgid "Can't save the password in the keyring: %s"
+msgstr "No se puede guardar la contraseña en el depósito de claves: %s"
+
+#, c-format
+msgid "Can't save the server rules for %s: %s"
+msgstr "No se pueden guardar las reglas del servidor de %s: %s"
+
+#, c-format
+msgid "Can't save: %s"
+msgstr "No se puede guardar: %s"
+
+#, c-format
+msgid "Can't share %s: %s"
+msgstr "No se puede compartir %s: %s"
+
+#, c-format
+msgid "Can't sign the message: %s"
+msgstr "No se puede firmar el mensaje: %s"
+
+#, c-format
+msgid "Can't translate: %s"
+msgstr "No se puede traducir: %s"
+
+msgid "Cancel Sending"
+msgstr "Cancelar envío"
+
+#, c-format
+msgid "Cannot reach the server for %s. Showing the mail saved on this computer."
+msgstr "No se puede acceder al servidor de %s. Se muestra el correo guardado en este ordenador."
+
+msgid "Categories"
+msgstr "Categorías"
+
+msgid "Categories travel with the messages as server keywords or labels, so other devices see them too."
+msgstr "Las categorías viajan con los mensajes como palabras clave o etiquetas del servidor, así que otros dispositivos también las ven."
+
+msgid "Categories…"
+msgstr "Categorías…"
+
+msgid "Categorize"
+msgstr "Categorizar"
+
+msgid "Category"
+msgstr "Categoría"
+
+msgid "Cc"
+msgstr "Cc"
+
+msgid "Cc and Bcc"
+msgstr "Cc y Cco"
+
+#, c-format
+msgid "Cc: %s"
+msgstr "Cc: %s"
+
+msgid "Center"
+msgstr "Centro"
+
+msgid "Change"
+msgstr "Cambiar"
+
+msgid "Change Time…"
+msgstr "Cambiar la hora…"
+
+msgid "Check Spelling"
+msgstr "Revisar ortografía"
+
+msgid "Check every account for new mail"
+msgstr "Comprueba el correo nuevo de todas las cuentas"
+
+msgid "Choose"
+msgstr "Elegir"
+
+msgid "Choose File…"
+msgstr "Elegir archivo…"
+
+msgid "Choose a Date…"
+msgstr "Elegir una fecha…"
+
+#, c-format
+msgid "Choose a certificate or key for %s in the account settings first"
+msgstr "Elige antes un certificado o una clave para %s en la configuración de la cuenta"
+
+msgid "Choose a folder for all of them"
+msgstr "Elegir una carpeta para todos"
+
+msgid "Choose a message from the list. Use the arrow keys, or J and K, to move between messages. Hold Ctrl or Shift to choose several."
+msgstr "Elige un mensaje de la lista. Usa las flechas, o J y K, para pasar de un mensaje a otro. Mantén pulsado Ctrl o Mayús para elegir varios."
+
+msgid "Choose the Recipients"
+msgstr "Elegir los destinatarios"
+
+msgid "Choose what to do with all of them. Flag, categorize and the rest are in the toolbar."
+msgstr "Elige qué hacer con todos. Las marcas, las categorías y lo demás están en la barra de herramientas."
+
+msgid "Choose which signature each account uses in its account settings."
+msgstr "Elige qué firma usa cada cuenta en su configuración."
+
+msgid "Clean up everything this sender left in the folder."
+msgstr "Ordena todo lo que este remitente ha dejado en la carpeta."
+
+msgid "Clear Flag"
+msgstr "Quitar marca"
+
+msgid "Clear Formatting"
+msgstr "Borrar formato"
+
+msgid "Clear Search"
+msgstr "Borrar búsqueda"
+
+msgid "Clear the unread mark on all of them"
+msgstr "Marcarlos todos como leídos"
+
+msgid "Close"
+msgstr "Cerrar"
+
+msgid "Close Window"
+msgstr "Cerrar ventana"
+
+msgid "Code"
+msgstr "Código"
+
+#, c-format
+msgid "Color of %s"
+msgstr "Color de %s"
+
+msgid "Columns"
+msgstr "Columnas"
+
+msgid "Completed"
+msgstr "Completado"
+
+#, c-format
+msgid "Connecting to %s…"
+msgstr "Conectando a %s…"
+
+msgid "Contacts Group…"
+msgstr "Grupo de Contactos…"
+
+msgid "Contacts has no groups. Give some contacts a category in Contacts first."
+msgstr "Contactos no tiene grupos. Asigna antes una categoría a algunos contactos en Contactos."
+
+msgid "Conversation View"
+msgstr "Vista de conversaciones"
+
+msgid "Conversations"
+msgstr "Conversaciones"
+
+#, c-format
+msgid "Copied %d message to %s"
+msgid_plural "Copied %d messages to %s"
+msgstr[0] "%d mensaje copiado en %s"
+msgstr[1] "%d mensajes copiados en %s"
+
+msgid "Copy"
+msgstr "Copiar"
+
+msgid "Copy Link"
+msgstr "Copiar enlace"
+
+msgid "Copy To…"
+msgstr "Copiar a…"
+
+msgid "Copy to"
+msgstr "Copiar a"
+
+msgid "Couldn't open the microphone"
+msgstr "No se ha podido abrir el micrófono"
+
+msgid "Couldn't show this PDF."
+msgstr "No se ha podido mostrar este PDF."
+
+msgid "Couldn't show this image."
+msgstr "No se ha podido mostrar esta imagen."
+
+msgid "Create"
+msgstr "Crear"
+
+msgid "Create Rule from Message…"
+msgstr "Crear regla a partir del mensaje…"
+
+msgid "Create Rule…"
+msgstr "Crear regla…"
+
+msgid "Create one to move, flag, categorize or forward messages automatically"
+msgstr "Crea una para mover, marcar, categorizar o reenviar mensajes automáticamente"
+
+msgid "Creates a rule for this sender"
+msgstr "Crea una regla para este remitente"
+
+msgid "Cut"
+msgstr "Cortar"
+
+msgid "Daily Summary"
+msgstr "Resumen del día"
+
+msgid "Dark Messages"
+msgstr "Mensajes oscuros"
+
+msgid "Date"
+msgstr "Fecha"
+
+#, c-format
+msgid "Date: %s"
+msgstr "Fecha: %s"
+
+msgid "Deal With Later"
+msgstr "Para más tarde"
+
+msgid "Dear {{Name}},"
+msgstr "Hola, {{Name}}:"
+
+msgid "Decline"
+msgstr "Rechazar"
+
+msgid "Declined"
+msgstr "Rechazado"
+
+msgid "Decrease Indent"
+msgstr "Reducir sangría"
+
+msgid "Delete"
+msgstr "Eliminar"
+
+#, c-format
+msgid "Delete %s"
+msgstr "Eliminar %s"
+
+#, c-format
+msgid "Delete %s?"
+msgstr "¿Eliminar %s?"
+
+msgid "Delete Folder"
+msgstr "Eliminar carpeta"
+
+msgid "Delete Forever"
+msgstr "Eliminar para siempre"
+
+msgid "Delete all of them"
+msgstr "Eliminar todos"
+
+msgid "Delete those older than 10 days"
+msgstr "Eliminar los que tengan más de 10 días"
+
+#, c-format
+msgid "Deleted %d message forever"
+msgid_plural "Deleted %d messages forever"
+msgstr[0] "%d mensaje eliminado para siempre"
+msgstr[1] "%d mensajes eliminados para siempre"
+
+msgid "Deleted Items"
+msgstr "Elementos eliminados"
+
+msgid "Dictate"
+msgstr "Dictar"
+
+#, c-format
+msgid "Dictation could not start: %s"
+msgstr "No se ha podido iniciar el dictado: %s"
+
+#, c-format
+msgid "Dictation failed: %s"
+msgstr "El dictado ha fallado: %s"
+
+msgid "Discard"
+msgstr "Descartar"
+
+msgid "Discard Message?"
+msgstr "¿Descartar el mensaje?"
+
+msgid "Discard the message"
+msgstr "Descartar el mensaje"
+
+msgid "Discards the draft."
+msgstr "Descarta el borrador."
+
+msgid "Do This"
+msgstr "Hacer esto"
+
+msgid "Do This for New Messages Too"
+msgstr "Hacerlo también con los mensajes nuevos"
+
+msgid "Done"
+msgstr "Listo"
+
+#, c-format
+msgid "Download failed: offline or no reply from the server. %s"
+msgstr "La descarga ha fallado: sin conexión o el servidor no responde. %s"
+
+#, c-format
+msgid "Draft saved in %s"
+msgstr "Borrador guardado en %s"
+
+msgid "Drafts"
+msgstr "Borradores"
+
+msgid "Due Follow-ups"
+msgstr "Seguimientos pendientes"
+
+msgid "Due Today"
+msgstr "Vence hoy"
+
+msgid "Edit"
+msgstr "Editar"
+
+#, c-format
+msgid "Edit %s"
+msgstr "Editar %s"
+
+msgid "Edit Draft"
+msgstr "Editar borrador"
+
+msgid "Edit Rule"
+msgstr "Editar regla"
+
+msgid "Edit as New Message"
+msgstr "Editar como mensaje nuevo"
+
+msgid "Email Address"
+msgstr "Dirección de correo"
+
+msgid "Email Message (.eml)"
+msgstr "Mensaje de correo (.eml)"
+
+msgid "Email Messages"
+msgstr "Mensajes de correo"
+
+msgid "Email address"
+msgstr "Dirección de correo"
+
+msgid "Empty"
+msgstr "Vacío"
+
+#, c-format
+msgid "Empty %s?"
+msgstr "¿Vaciar %s?"
+
+msgid "Empty Folder"
+msgstr "Carpeta vacía"
+
+msgid "Empty Folder…"
+msgstr "Vaciar carpeta…"
+
+msgid "Encrypt"
+msgstr "Cifrar"
+
+msgid "Encrypt When Possible"
+msgstr "Cifrar cuando sea posible"
+
+msgid "Encrypt: only the recipients can read it"
+msgstr "Cifrar: solo los destinatarios pueden leerlo"
+
+msgid "Encrypted"
+msgstr "Cifrado"
+
+#, c-format
+msgid "Encrypted and signed by %s (%s). The signature is valid."
+msgstr "Cifrado y firmado por %s (%s). La firma es válida."
+
+msgid "Event"
+msgstr "Evento"
+
+msgid "Every Message"
+msgstr "Todos los mensajes"
+
+msgid "Every message in this folder is deleted forever."
+msgstr "Todos los mensajes de esta carpeta se eliminan para siempre."
+
+msgid "Exchange"
+msgstr "Exchange"
+
+msgid "Export Folder"
+msgstr "Exportar carpeta"
+
+msgid "Export Folder…"
+msgstr "Exportar carpeta…"
+
+msgid "Export to Outlook Data File"
+msgstr "Exportar a un archivo de datos de Outlook"
+
+msgid "Export to Outlook Data File…"
+msgstr "Exportar a un archivo de datos de Outlook…"
+
+#, c-format
+msgid "Exported %d message"
+msgid_plural "Exported %d messages"
+msgstr[0] "%d mensaje exportado"
+msgstr[1] "%d mensajes exportados"
+
+#, c-format
+msgid "Exported %d message to an Outlook data file"
+msgid_plural "Exported %d messages to an Outlook data file"
+msgstr[0] "%d mensaje exportado a un archivo de datos de Outlook"
+msgstr[1] "%d mensajes exportados a un archivo de datos de Outlook"
+
+msgid "Exporting…"
+msgstr "Exportando…"
+
+msgid "Export…"
+msgstr "Exportar…"
+
+msgid "Favorites"
+msgstr "Favoritos"
+
+msgid "File"
+msgstr "Archivo"
+
+msgid "File from Online Account…"
+msgstr "Archivo de una cuenta en línea…"
+
+msgid "Find"
+msgstr "Buscar"
+
+msgid "Find a message by sender, subject or words"
+msgstr "Encuentra un mensaje por remitente, asunto o palabras"
+
+msgid "Flag"
+msgstr "Marcar"
+
+msgid "Flagged"
+msgstr "Marcado"
+
+msgid "Flagged First"
+msgstr "Marcados primero"
+
+msgid "Flagged for Follow Up"
+msgstr "Marcado para seguimiento"
+
+#, c-format
+msgid "Flagged for follow-up by %s"
+msgstr "Marcado para seguimiento antes del %s"
+
+msgid "Focused"
+msgstr "Prioritarios"
+
+msgid "Focused Inbox"
+msgstr "Bandeja de entrada prioritaria"
+
+msgid "Folder"
+msgstr "Carpeta"
+
+#, c-format
+msgid "Folder %s created"
+msgstr "Carpeta %s creada"
+
+msgid "Folder Pane"
+msgstr "Panel de carpetas"
+
+msgid "Folder, category or address when needed"
+msgstr "Carpeta, categoría o dirección cuando haga falta"
+
+msgid "Follow Up"
+msgstr "Seguimiento"
+
+msgid "Follow Up By"
+msgstr "Seguimiento antes de"
+
+#, c-format
+msgid "Follow Up by %s"
+msgstr "Seguimiento antes del %s"
+
+#, c-format
+msgid "Follow up: %s"
+msgstr "Seguimiento: %s"
+
+msgid "Font"
+msgstr "Fuente"
+
+msgid "For Exchange servers that do not accept plain passwords"
+msgstr "Para servidores Exchange que no aceptan contraseñas sin cifrar"
+
+msgid "For New Messages"
+msgstr "Para mensajes nuevos"
+
+msgid "For Replies and Forwards"
+msgstr "Para respuestas y reenvíos"
+
+msgid "Format Text"
+msgstr "Dar formato al texto"
+
+msgid "Forward"
+msgstr "Adelante"
+
+msgid "Forward as Attachment"
+msgstr "Reenviar como adjunto"
+
+msgid "Forward to"
+msgstr "Reenviar a"
+
+msgid "Forwarded message"
+msgstr "Mensaje reenviado"
+
+msgid "Forwarded message attached."
+msgstr "Mensaje reenviado adjunto."
+
+msgid "Found automatically when you sign in"
+msgstr "Se encuentra automáticamente al iniciar sesión"
+
+msgid "From"
+msgstr "Desde"
+
+#, c-format
+msgid "From %s"
+msgstr "De %s"
+
+#, c-format
+msgid "From: %s"
+msgstr "De: %s"
+
+msgid "GNU General Public License, version 3 only"
+msgstr "Licencia Pública General de GNU, solo versión 3"
+
+msgid "Gentler on servers that limit how fast you send"
+msgstr "Más suave con los servidores que limitan la velocidad de envío"
+
+msgid "Getting Your Mail"
+msgstr "Recibiendo tu correo"
+
+msgid "Getting folders…"
+msgstr "Obteniendo las carpetas…"
+
+msgid "Go Online"
+msgstr "Conectarse"
+
+msgid "Go back to your incoming mail"
+msgstr "Volver al correo entrante"
+
+msgid "Green Category"
+msgstr "Categoría verde"
+
+#, c-format
+msgid "Group: %s"
+msgstr "Grupo: %s"
+
+msgid "Has Attachments"
+msgstr "Tiene adjuntos"
+
+msgid "Heading 1"
+msgstr "Título 1"
+
+msgid "Heading 2"
+msgstr "Título 2"
+
+msgid "Heading 3"
+msgstr "Título 3"
+
+msgid "Help"
+msgstr "Ayuda"
+
+msgid "High Importance"
+msgstr "Importancia alta"
+
+msgid "High importance"
+msgstr "Importancia alta"
+
+msgid "Highlight"
+msgstr "Resaltar"
+
+msgid "Home"
+msgstr "Inicio"
+
+msgid "Horizontal Line"
+msgstr "Línea horizontal"
+
+msgid "Huge"
+msgstr "Enorme"
+
+msgid "IMAP"
+msgstr "IMAP"
+
+msgid "IMAP, POP, Exchange or JMAP with your email address and password"
+msgstr "IMAP, POP, Exchange o JMAP con tu dirección de correo y tu contraseña"
+
+msgid "Ignore"
+msgstr "Ignorar"
+
+msgid "Ignore Conversation"
+msgstr "Ignorar conversación"
+
+msgid "Images from the web are blocked to protect your privacy."
+msgstr "Las imágenes de la web están bloqueadas para proteger tu privacidad."
+
+msgid "Import Mail"
+msgstr "Importar correo"
+
+msgid "Import Mail…"
+msgstr "Importar correo…"
+
+msgid "Import a Certificate or Key"
+msgstr "Importar un certificado o una clave"
+
+msgid "Import a Certificate or Key…"
+msgstr "Importar un certificado o una clave…"
+
+msgid "Importance"
+msgstr "Importancia"
+
+msgid "Imported"
+msgstr "Importadas"
+
+#, c-format
+msgid "Imported %d message into On This Computer"
+msgid_plural "Imported %d messages into On This Computer"
+msgstr[0] "%d mensaje importado en En este ordenador"
+msgstr[1] "%d mensajes importados en En este ordenador"
+
+#, c-format
+msgid "Imported %s"
+msgstr "%s importado"
+
+msgid "Importing…"
+msgstr "Importando…"
+
+msgid "Inbox"
+msgstr "Entrada"
+
+msgid "Incoming Mail"
+msgstr "Correo entrante"
+
+msgid "Incoming Mail (IMAP)"
+msgstr "Correo entrante (IMAP)"
+
+msgid "Incoming Mail (POP)"
+msgstr "Correo entrante (POP)"
+
+msgid "Increase Indent"
+msgstr "Aumentar sangría"
+
+msgid "Insert"
+msgstr "Insertar"
+
+msgid "Insert Link"
+msgstr "Insertar enlace"
+
+msgid "Insert Picture"
+msgstr "Insertar imagen"
+
+msgid "Insert Table"
+msgstr "Insertar tabla"
+
+msgid "Insert a Quick Part"
+msgstr "Insertar un bloque de texto"
+
+msgid "Insert a signature"
+msgstr "Insertar una firma"
+
+msgid "Insert a template"
+msgstr "Insertar una plantilla"
+
+msgid "Invalid Microsoft Graph address"
+msgstr "Dirección de Microsoft Graph no válida"
+
+msgid "Invalid Microsoft Graph path"
+msgstr "Ruta de Microsoft Graph no válida"
+
+msgid "Invalid Microsoft Graph redirect"
+msgstr "Redirección de Microsoft Graph no válida"
+
+#, c-format
+msgid "Invalid address: %s"
+msgstr "Dirección no válida: %s"
+
+#, c-format
+msgid "Invitation sent to %s"
+msgstr "Invitación enviada a %s"
+
+msgid "Invite More People…"
+msgstr "Invitar a más personas…"
+
+#, c-format
+msgid "It is in %s."
+msgstr "Está en %s."
+
+msgid "Italic"
+msgstr "Cursiva"
+
+msgid "JMAP"
+msgstr "JMAP"
+
+msgid "Junk"
+msgstr "No deseado"
+
+msgid "Justify"
+msgstr "Justificar"
+
+msgid "Keep only the latest, delete the rest"
+msgstr "Conservar solo el último y eliminar el resto"
+
+msgid "Large"
+msgstr "Grande"
+
+msgid "Larger"
+msgstr "Más grande"
+
+msgid "Larger Than"
+msgstr "Mayor que"
+
+#, c-format
+msgid "Last attempt failed: %s"
+msgstr "El último intento ha fallado: %s"
+
+msgid "Later Today"
+msgstr "Hoy más tarde"
+
+msgid "Leave Messages on the Server"
+msgstr "Dejar los mensajes en el servidor"
+
+msgid "Lettere is saving a draft. Move it when the draft is saved."
+msgstr "Lettere está guardando un borrador. Muévelo cuando el borrador esté guardado."
+
+msgid "Lettere is sending a message. Move it when the message has been sent."
+msgstr "Lettere está enviando un mensaje. Muévelo cuando el mensaje se haya enviado."
+
+msgid "Lettere is working offline"
+msgstr "Lettere está trabajando sin conexión"
+
+msgid "Link"
+msgstr "Enlace"
+
+msgid "Load Images"
+msgstr "Cargar imágenes"
+
+msgid "Loading Message"
+msgstr "Cargando el mensaje"
+
+#, c-format
+msgid "Looking up the settings for %s…"
+msgstr "Buscando la configuración de %s…"
+
+msgid "Low Importance"
+msgstr "Importancia baja"
+
+msgid "Low importance"
+msgstr "Importancia baja"
+
+msgid "Mail Files"
+msgstr "Archivos de correo"
+
+msgid "Mail Merge"
+msgstr "Combinar correspondencia"
+
+msgid "Mail Merge…"
+msgstr "Combinar correspondencia…"
+
+#, c-format
+msgid "Mail kept on this computer for this account: %s"
+msgstr "Correo guardado en este ordenador para esta cuenta: %s"
+
+msgid "Mailbox (.mbox)"
+msgstr "Buzón (.mbox)"
+
+msgid "Mailing List"
+msgstr "Lista de correo"
+
+msgid "Manage Categories…"
+msgstr "Gestionar categorías…"
+
+msgid "Manage Quick Steps…"
+msgstr "Gestionar pasos rápidos…"
+
+msgid "Manage Rules…"
+msgstr "Gestionar reglas…"
+
+msgid "Managed in Settings, Online Accounts"
+msgstr "Se gestiona en Configuración, Cuentas en línea"
+
+msgid "Mark All as Read"
+msgstr "Marcar todo como leído"
+
+msgid "Mark Complete"
+msgstr "Marcar como completado"
+
+msgid "Mark as Read"
+msgstr "Marcar como leído"
+
+msgid "Mark as Read or Unread"
+msgstr "Marcar como leído o no leído"
+
+msgid "Mark as Unread"
+msgstr "Marcar como no leído"
+
+#, c-format
+msgid "Marked %d message as read"
+msgid_plural "Marked %d messages as read"
+msgstr[0] "%d mensaje marcado como leído"
+msgstr[1] "%d mensajes marcados como leídos"
+
+msgid "Match Every Condition"
+msgstr "Cumplir todas las condiciones"
+
+msgid "Mentions Me"
+msgstr "Me menciona"
+
+msgid "Message"
+msgstr "Mensaje"
+
+msgid "Message Not Available"
+msgstr "Mensaje no disponible"
+
+msgid "Message Source"
+msgstr "Código fuente del mensaje"
+
+msgid "Message deleted on the server."
+msgstr "Mensaje eliminado en el servidor."
+
+#, c-format
+msgid "Message from %s"
+msgstr "Mensaje de %s"
+
+msgid "Message no longer shared"
+msgstr "El mensaje ya no se comparte"
+
+#, c-format
+msgid "Message received from %s"
+msgstr "Mensaje recibido de %s"
+
+msgid "Message sent"
+msgstr "Mensaje enviado"
+
+msgid "Messages"
+msgstr "Mensajes"
+
+msgid "Messages can only be moved within the same account"
+msgstr "Los mensajes solo se pueden mover dentro de la misma cuenta"
+
+msgid "Messages waiting to be sent"
+msgstr "Mensajes pendientes de envío"
+
+msgid "Messages you schedule for later wait here."
+msgstr "Los mensajes que programas para más tarde esperan aquí."
+
+msgid "Minutes"
+msgstr "Minutos"
+
+msgid "More"
+msgstr "Más"
+
+msgid "Move"
+msgstr "Mover"
+
+msgid "Move To (Ctrl+Shift+M)"
+msgstr "Mover a (Ctrl+Mayús+M)"
+
+msgid "Move To…"
+msgstr "Mover a…"
+
+msgid "Move them to the archive"
+msgstr "Moverlos al archivo"
+
+msgid "Move them to the trash"
+msgstr "Moverlos a la papelera"
+
+msgid "Move to"
+msgstr "Mover a"
+
+msgid "Move to Focused"
+msgstr "Mover a Prioritarios"
+
+msgid "Move to Junk"
+msgstr "Mover a No deseado"
+
+msgid "Move to Other"
+msgstr "Mover a Otros"
+
+#, c-format
+msgid "Moved %d message to %s"
+msgid_plural "Moved %d messages to %s"
+msgstr[0] "%d mensaje movido a %s"
+msgstr[1] "%d mensajes movidos a %s"
+
+msgid "Moved to Focused"
+msgstr "Movido a Prioritarios"
+
+msgid "Moved to Other"
+msgstr "Movido a Otros"
+
+msgid "My Quick Step"
+msgstr "Mi paso rápido"
+
+msgid "Name"
+msgstr "Nombre"
+
+msgid "New Category"
+msgstr "Categoría nueva"
+
+msgid "New Folder"
+msgstr "Nueva carpeta"
+
+#, c-format
+msgid "New Folder in %s"
+msgstr "Carpeta nueva en %s"
+
+msgid "New Folder…"
+msgstr "Nueva carpeta…"
+
+msgid "New Message"
+msgstr "Mensaje nuevo"
+
+msgid "New Message from Template"
+msgstr "Mensaje nuevo desde una plantilla"
+
+msgid "New Message from Template…"
+msgstr "Mensaje nuevo desde una plantilla…"
+
+msgid "New Password (optional)"
+msgstr "Contraseña nueva (opcional)"
+
+msgid "New Quick Step…"
+msgstr "Paso rápido nuevo…"
+
+msgid "New Rule"
+msgstr "Regla nueva"
+
+msgid "New Rule…"
+msgstr "Regla nueva…"
+
+msgid "New Signature"
+msgstr "Firma nueva"
+
+msgid "New Signature…"
+msgstr "Firma nueva…"
+
+msgid "New Subfolder…"
+msgstr "Subcarpeta nueva…"
+
+msgid "New Template"
+msgstr "Plantilla nueva"
+
+msgid "New Template…"
+msgstr "Plantilla nueva…"
+
+msgid "New Time Proposed"
+msgstr "Nueva hora propuesta"
+
+msgid "New messages from this address go straight to Junk. Messages already here are moved there too."
+msgstr "Los mensajes nuevos de esta dirección van directamente a No deseado. Los que ya están aquí también se mueven allí."
+
+msgid "Next Message"
+msgstr "Mensaje siguiente"
+
+msgid "Next Week"
+msgstr "Próxima semana"
+
+msgid "No Message Selected"
+msgstr "Ningún mensaje seleccionado"
+
+msgid "No Messages"
+msgstr "Sin mensajes"
+
+msgid "No Quick Parts yet"
+msgstr "Todavía no hay bloques de texto"
+
+msgid "No Reading Pane"
+msgstr "Sin panel de lectura"
+
+msgid "No Recipients"
+msgstr "Sin destinatarios"
+
+msgid "No Results"
+msgstr "Sin resultados"
+
+msgid "No Signature"
+msgstr "Sin firma"
+
+#, c-format
+msgid "No app can open %s"
+msgstr "Ninguna aplicación puede abrir %s"
+
+msgid "No appointments or tasks today"
+msgstr "No hay citas ni tareas hoy"
+
+msgid "No folders yet"
+msgstr "Todavía no hay carpetas"
+
+#, c-format
+msgid "No message matches “%s”. Lettere searched the mail saved on this computer and, when online, the server. Add in:all to search every folder."
+msgstr "Ningún mensaje coincide con «%s». Lettere ha buscado en el correo guardado en este ordenador y, con conexión, en el servidor. Añade in:all para buscar en todas las carpetas."
+
+msgid "No messages."
+msgstr "No hay mensajes."
+
+#, c-format
+msgid "No password is saved for %s"
+msgstr "No hay ninguna contraseña guardada para %s"
+
+#, c-format
+msgid "No recipient was accepted: %s"
+msgstr "No se ha aceptado ningún destinatario: %s"
+
+msgid "No recipients yet"
+msgstr "Todavía no hay destinatarios"
+
+msgid "No rules yet"
+msgstr "Todavía no hay reglas"
+
+msgid "No templates yet"
+msgstr "Todavía no hay plantillas"
+
+msgid "None"
+msgstr "Ninguno"
+
+msgid "Normal"
+msgstr "Normal"
+
+msgid "Normal Importance"
+msgstr "Importancia normal"
+
+msgid "Not Spam"
+msgstr "Correo deseado"
+
+#, c-format
+msgid "Not found: %s"
+msgstr "No encontrado: %s"
+
+#, c-format
+msgid "Not sent: %s"
+msgstr "Sin enviar: %s"
+
+msgid "Nothing Matches the Filter"
+msgstr "Nada coincide con el filtro"
+
+msgid "Nothing to Send"
+msgstr "Nada que enviar"
+
+msgid "Numbered List"
+msgstr "Lista numerada"
+
+msgid "Off"
+msgstr "Desactivado"
+
+msgid "Off matches any of them"
+msgstr "Desactivado, basta con una"
+
+msgid "Oldest on Top"
+msgstr "Más antiguos arriba"
+
+#, c-format
+msgid "On %s, %s wrote:"
+msgstr "El %s, %s escribió:"
+
+msgid "On This Computer"
+msgstr "En este equipo"
+
+msgid "Online Account"
+msgstr "Cuenta en línea"
+
+msgid "Online Accounts is not available"
+msgstr "Cuentas en línea no está disponible"
+
+msgid "Online File"
+msgstr "Archivo en línea"
+
+msgid "Only During This Time"
+msgstr "Solo durante este periodo"
+
+msgid "Open"
+msgstr "Abrir"
+
+#, c-format
+msgid "Open %s"
+msgstr "Abrir %s"
+
+msgid "Open Calendar"
+msgstr "Abrir Calendario"
+
+msgid "Open Draft"
+msgstr "Abrir borrador"
+
+msgid "Open Link"
+msgstr "Abrir enlace"
+
+msgid "Open Message File"
+msgstr "Abrir archivo de mensaje"
+
+msgid "Open Message File…"
+msgstr "Abrir archivo de mensaje…"
+
+msgid "Open Settings"
+msgstr "Abrir Ajustes"
+
+msgid "Open Shared Mailbox"
+msgstr "Abrir buzón compartido"
+
+msgid "Open Shared Mailbox…"
+msgstr "Abrir buzón compartido…"
+
+msgid "Open With App"
+msgstr "Abrir con una aplicación"
+
+msgid "Open a Message File"
+msgstr "Abrir un archivo de mensaje"
+
+msgid "Open in Calendar"
+msgstr "Abrir en Calendario"
+
+msgid "Open in Lettere"
+msgstr "Abrir en Lettere"
+
+msgid "Open in New Window"
+msgstr "Abrir en una ventana nueva"
+
+msgid "OpenPGP Key"
+msgstr "Clave OpenPGP"
+
+#, c-format
+msgid "Opened %d folder of %s"
+msgid_plural "Opened %d folders of %s"
+msgstr[0] "%d carpeta de %s abierta"
+msgstr[1] "%d carpetas de %s abiertas"
+
+msgid "Options"
+msgstr "Opciones"
+
+msgid "Orange Category"
+msgstr "Categoría naranja"
+
+#, c-format
+msgid "Organizer: %s"
+msgstr "Organiza: %s"
+
+msgid "Other"
+msgstr "Otro"
+
+msgid "Other Addresses You Send From"
+msgstr "Otras direcciones desde las que envías"
+
+msgid "Other Color…"
+msgstr "Otro color…"
+
+msgid "Outbox"
+msgstr "Bandeja de salida"
+
+msgid "Outgoing Mail (SMTP)"
+msgstr "Correo saliente (SMTP)"
+
+msgid "Outlook 2013 cache files (.ost with 4 KB pages) are not supported; export a .pst from Outlook instead"
+msgstr "Los archivos de caché de Outlook 2013 (.ost con páginas de 4 KB) no son compatibles; exporta un .pst desde Outlook"
+
+msgid "Outlook Data File (.pst)"
+msgstr "Archivo de datos de Outlook (.pst)"
+
+msgid "Outlook Message (.msg)"
+msgstr "Mensaje de Outlook (.msg)"
+
+msgid "POP"
+msgstr "POP"
+
+msgid "Paragraph"
+msgstr "Párrafo"
+
+msgid "Paragraph Style"
+msgstr "Estilo de párrafo"
+
+msgid "Password"
+msgstr "Contraseña"
+
+msgid "Paste"
+msgstr "Pegar"
+
+msgid "Pasted Image.png"
+msgstr "Imagen pegada.png"
+
+msgid "Picture"
+msgstr "Imagen"
+
+msgid "Pictures"
+msgstr "Imágenes"
+
+msgid "Pin"
+msgstr "Fijar"
+
+msgid "Pinned"
+msgstr "Fijadas"
+
+msgid "Pinned to the top"
+msgstr "Fijado arriba"
+
+msgid "Plain Text"
+msgstr "Texto sin formato"
+
+msgid "Plain Text: send without formatting"
+msgstr "Texto sin formato: enviar sin formato"
+
+msgid "Plain text"
+msgstr "Texto sin formato"
+
+msgid "Port"
+msgstr "Puerto"
+
+msgid "Preview"
+msgstr "Vista previa"
+
+#, c-format
+msgid "Preview for %s: %s"
+msgstr "Vista previa para %s: %s"
+
+msgid "Previous Message"
+msgstr "Mensaje anterior"
+
+msgid "Print"
+msgstr "Imprimir"
+
+msgid "Print Conversation…"
+msgstr "Imprimir conversación…"
+
+msgid "Print…"
+msgstr "Imprimir…"
+
+msgid "Propose New Time"
+msgstr "Proponer otra hora"
+
+msgid "Propose New Time…"
+msgstr "Proponer otra hora…"
+
+msgid "Purple Category"
+msgstr "Categoría morada"
+
+msgid "Quick Part"
+msgstr "Bloque de texto"
+
+#, c-format
+msgid "Quick Part “%s” saved"
+msgstr "Bloque de texto «%s» guardado"
+
+msgid "Quick Step"
+msgstr "Paso rápido"
+
+msgid "Quick Steps"
+msgstr "Pasos rápidos"
+
+msgid "Quick Steps…"
+msgstr "Pasos rápidos…"
+
+#, c-format
+msgid "Quick step “%s” done"
+msgstr "Paso rápido «%s» completado"
+
+msgid "Quit"
+msgstr "Salir"
+
+msgid "Quote"
+msgstr "Cita"
+
+msgid "Read"
+msgstr "Leer"
+
+msgid "Read Aloud"
+msgstr "Leer en voz alta"
+
+msgid "Read Receipt"
+msgstr "Confirmación de lectura"
+
+msgid "Read and write email from all your accounts, even offline"
+msgstr "Lee y escribe correos de todas tus cuentas, incluso sin conexión"
+
+msgid "Read and write email with any IMAP and SMTP account, online or offline."
+msgstr "Lee y escribe correos con cualquier cuenta IMAP y SMTP, con o sin conexión."
+
+msgid "Read receipt requested"
+msgstr "Confirmación de lectura solicitada"
+
+msgid "Read:"
+msgstr "Leído:"
+
+msgid "Reading Pane"
+msgstr "Panel de lectura"
+
+msgid "Reading Pane Below"
+msgstr "Panel de lectura abajo"
+
+msgid "Reading Pane on the Right"
+msgstr "Panel de lectura a la derecha"
+
+#, c-format
+msgid "Reading aloud needs a speech engine (%s)"
+msgstr "Para leer en voz alta hace falta un motor de voz (%s)"
+
+msgid "Reading the message aloud"
+msgstr "Leyendo el mensaje en voz alta"
+
+msgid "Recipients"
+msgstr "Destinatarios"
+
+msgid "Red Category"
+msgstr "Categoría roja"
+
+msgid "Redirect"
+msgstr "Redirigir"
+
+msgid "Redirect To"
+msgstr "Redirigir a"
+
+msgid "Redirect to"
+msgstr "Redirigir a"
+
+msgid "Redirect…"
+msgstr "Redirigir…"
+
+msgid "Redo"
+msgstr "Rehacer"
+
+msgid "Remove"
+msgstr "Quitar"
+
+#, c-format
+msgid "Remove %s"
+msgstr "Quitar %s"
+
+msgid "Remove Account"
+msgstr "Quitar cuenta"
+
+msgid "Remove Account?"
+msgstr "¿Quitar la cuenta?"
+
+msgid "Remove Action"
+msgstr "Quitar acción"
+
+msgid "Remove Condition"
+msgstr "Quitar condición"
+
+msgid "Remove Flag"
+msgstr "Quitar marca"
+
+msgid "Remove Saved Search"
+msgstr "Quitar búsqueda guardada"
+
+msgid "Remove from Calendar"
+msgstr "Quitar del calendario"
+
+msgid "Remove from Favorites"
+msgstr "Quitar de favoritos"
+
+msgid "Removed from the calendar"
+msgstr "Quitado del calendario"
+
+#, c-format
+msgid "Removes the local messages and password of %s. The server stays unchanged."
+msgstr "Quita los mensajes locales y la contraseña de %s. El servidor no cambia."
+
+msgid "Rename"
+msgstr "Cambiar nombre"
+
+msgid "Rename Folder"
+msgstr "Cambiar el nombre de la carpeta"
+
+msgid "Rename…"
+msgstr "Cambiar nombre…"
+
+msgid "Replied"
+msgstr "Respondido"
+
+msgid "Reply"
+msgstr "Responder"
+
+msgid "Reply All"
+msgstr "Responder a todos"
+
+msgid "Reply to People Outside Your Organization"
+msgstr "Responder a personas ajenas a tu organización"
+
+msgid "Reply with Template"
+msgstr "Responder con una plantilla"
+
+msgid "Request a Read Receipt"
+msgstr "Solicitar una confirmación de lectura"
+
+msgid "Retry"
+msgstr "Reintentar"
+
+msgid "Right"
+msgstr "Derecha"
+
+msgid "Rows"
+msgstr "Filas"
+
+msgid "Rule"
+msgstr "Regla"
+
+#, c-format
+msgid "Rule %d"
+msgstr "Regla %d"
+
+msgid "Rules"
+msgstr "Reglas"
+
+msgid "Rules Server (ManageSieve)"
+msgstr "Servidor de reglas (ManageSieve)"
+
+#, c-format
+msgid "Rules applied to %d message"
+msgid_plural "Rules applied to %d messages"
+msgstr[0] "Reglas aplicadas a %d mensaje"
+msgstr[1] "Reglas aplicadas a %d mensajes"
+
+msgid "Rules sort new mail as it arrives. Rules kept on the server keep working when Lettere is closed."
+msgstr "Las reglas ordenan el correo nuevo cuando llega. Las que están en el servidor funcionan también con Lettere cerrado."
+
+msgid "Rules…"
+msgstr "Reglas…"
+
+msgid "Run Rules Now"
+msgstr "Aplicar las reglas ahora"
+
+msgid "Run on the Server"
+msgstr "Ejecutar en el servidor"
+
+msgid "S/MIME Certificate"
+msgstr "Certificado S/MIME"
+
+msgid "S/MIME certificates and OpenPGP keys come from the keyrings of GnuPG."
+msgstr "Los certificados S/MIME y las claves OpenPGP vienen de los depósitos de claves de GnuPG."
+
+msgid "SSL/TLS"
+msgstr "SSL/TLS"
+
+msgid "STARTTLS"
+msgstr "STARTTLS"
+
+msgid "Save"
+msgstr "Guardar"
+
+#, c-format
+msgid "Save %s"
+msgstr "Guardar %s"
+
+msgid "Save All Attachments"
+msgstr "Guardar todos los adjuntos"
+
+msgid "Save All…"
+msgstr "Guardar todos…"
+
+msgid "Save Attachment"
+msgstr "Guardar adjunto"
+
+msgid "Save Draft"
+msgstr "Guardar borrador"
+
+msgid "Save Message"
+msgstr "Guardar mensaje"
+
+msgid "Save Message As…"
+msgstr "Guardar mensaje como…"
+
+msgid "Save Search"
+msgstr "Guardar búsqueda"
+
+msgid "Save Selection as Quick Part…"
+msgstr "Guardar la selección como bloque de texto…"
+
+msgid "Save a template first"
+msgstr "Guarda antes una plantilla"
+
+msgid "Save as File…"
+msgstr "Guardar como archivo…"
+
+msgid "Save as Quick Part"
+msgstr "Guardar como bloque de texto"
+
+msgid "Save as Template"
+msgstr "Guardar como plantilla"
+
+msgid "Save as Template…"
+msgstr "Guardar como plantilla…"
+
+msgid "Save this search as a folder"
+msgstr "Guardar esta búsqueda como carpeta"
+
+#, c-format
+msgid "Saved %d attachment"
+msgid_plural "Saved %d attachments"
+msgstr[0] "%d adjunto guardado"
+msgstr[1] "%d adjuntos guardados"
+
+#, c-format
+msgid "Saved %s"
+msgstr "%s guardado"
+
+msgid "Save…"
+msgstr "Guardar…"
+
+msgid "Schedule"
+msgstr "Programación"
+
+msgid "Scheduled"
+msgstr "Programadas"
+
+msgid "Search Mail"
+msgstr "Buscar en el correo"
+
+msgid "Search Mail, try from: or has:attachment"
+msgstr "Busca en el correo, prueba from: o has:attachment"
+
+msgid "Search Root"
+msgstr "Raíz de búsqueda"
+
+msgid "Search saved in Favorites"
+msgstr "Búsqueda guardada en Favoritos"
+
+#, c-format
+msgid "Secure connection to %s failed: %s"
+msgstr "Falló la conexión segura con %s: %s"
+
+msgid "Security"
+msgstr "Seguridad"
+
+msgid "Select All"
+msgstr "Seleccionar todo"
+
+msgid "Select the text to keep as a Quick Part first"
+msgstr "Selecciona antes el texto que quieres guardar como bloque"
+
+msgid "Send"
+msgid_plural "Send All"
+msgstr[0] "Enviar"
+msgstr[1] "Enviar"
+
+#, c-format
+msgid "Send %d Message?"
+msgid_plural "Send %d Messages?"
+msgstr[0] "¿Enviar %d mensaje?"
+msgstr[1] "¿Enviar %d mensajes?"
+
+msgid "Send / Receive"
+msgstr "Enviar / Recibir"
+
+msgid "Send At"
+msgstr "Enviar a las"
+
+msgid "Send Automatic Replies"
+msgstr "Enviar respuestas automáticas"
+
+msgid "Send From"
+msgstr "Enviar desde"
+
+msgid "Send Later"
+msgstr "Enviar más tarde"
+
+msgid "Send Later…"
+msgstr "Enviar más tarde…"
+
+msgid "Send Now"
+msgstr "Enviar ahora"
+
+msgid "Send One Every Few Seconds"
+msgstr "Enviar uno cada pocos segundos"
+
+msgid "Send Proposal"
+msgstr "Enviar propuesta"
+
+msgid "Send Receipt"
+msgstr "Enviar confirmación"
+
+msgid "Send and receive on every account"
+msgstr "Enviar y recibir en todas las cuentas"
+
+msgid "Send one personal message to each person in a list. Write {{Name}} or any column name where the value goes."
+msgstr "Envía un mensaje personal a cada persona de una lista. Escribe {{Name}} o el nombre de una columna donde va el valor."
+
+msgid "Send the message"
+msgstr "Enviar el mensaje"
+
+msgid "Send to…"
+msgstr "Enviar a…"
+
+#, c-format
+msgid "Sending in %d second"
+msgid_plural "Sending in %d seconds"
+msgstr[0] "Se envía en %d segundo"
+msgstr[1] "Se envía en %d segundos"
+
+msgid "Sending…"
+msgstr "Enviando…"
+
+#, c-format
+msgid "Sends %s"
+msgstr "Se envía: %s"
+
+#, c-format
+msgid "Sends %s from the Outbox."
+msgstr "Se envía desde la Bandeja de salida: %s."
+
+msgid "Sent"
+msgstr "Enviado"
+
+msgid "Sent from the Outbox of Lettere"
+msgstr "Enviado desde la Bandeja de salida de Lettere"
+
+#, c-format
+msgid "Sent to %s"
+msgstr "Enviado a %s"
+
+msgid "Server"
+msgstr "Servidor"
+
+msgid "Server Address (optional)"
+msgstr "Dirección del servidor (opcional)"
+
+msgid "Server and sign-in are managed in Settings."
+msgstr "El servidor y el acceso se gestionan en Configuración."
+
+msgid "Server rules are not available for this account"
+msgstr "Las reglas del servidor no están disponibles para esta cuenta"
+
+msgid "Servers"
+msgstr "Servidores"
+
+msgid "Settings"
+msgstr "Ajustes"
+
+msgid "Shared Mailboxes"
+msgstr "Buzones compartidos"
+
+msgid "Shared mailboxes are not available for this account"
+msgstr "Los buzones compartidos no están disponibles para esta cuenta"
+
+msgid "Share…"
+msgstr "Compartir…"
+
+msgid "Show"
+msgstr "Mostrar"
+
+msgid "Show All Messages"
+msgstr "Mostrar todos los mensajes"
+
+msgid "Show Original"
+msgstr "Mostrar original"
+
+msgid "Show Sidebar"
+msgstr "Mostrar barra lateral"
+
+msgid "Show at Startup"
+msgstr "Mostrar al iniciar"
+
+msgid "Show or hide quoted text"
+msgstr "Mostrar u ocultar el texto citado"
+
+msgid "Sign"
+msgstr "Firmar"
+
+msgid "Sign Every Message"
+msgstr "Firmar todos los mensajes"
+
+msgid "Sign In"
+msgstr "Iniciar sesión"
+
+#, c-format
+msgid "Sign in again in Settings to keep using %s."
+msgstr "Vuelve a iniciar sesión en Configuración para seguir usando %s."
+
+msgid "Sign in with your email address and password. Lettere looks up the server settings for you."
+msgstr "Inicia sesión con tu dirección de correo y tu contraseña. Lettere busca la configuración del servidor por ti."
+
+msgid "Sign: recipients can check the message comes from you"
+msgstr "Firmar: los destinatarios pueden comprobar que el mensaje es tuyo"
+
+msgid "Signature"
+msgstr "Firma"
+
+msgid "Signatures"
+msgstr "Firmas"
+
+msgid "Signatures…"
+msgstr "Firmas…"
+
+msgid "Signed"
+msgstr "Firmado"
+
+#, c-format
+msgid "Signed by %s (%s). Valid signature, message unaltered."
+msgstr "Firmado por %s (%s). Firma válida, mensaje sin alterar."
+
+msgid "Signing and Encryption"
+msgstr "Firma y cifrado"
+
+msgid "Size"
+msgstr "Tamaño"
+
+msgid "Small"
+msgstr "Pequeño"
+
+msgid "Smaller Than"
+msgstr "Menor que"
+
+msgid "Snooze"
+msgstr "Posponer"
+
+msgid "Snooze Until"
+msgstr "Posponer hasta"
+
+msgid "Snooze Until Tomorrow"
+msgstr "Posponer hasta mañana"
+
+msgid "Snoozed"
+msgstr "Pospuestos"
+
+msgid "Snoozed Message"
+msgstr "Mensaje pospuesto"
+
+#, c-format
+msgid "Snoozed until %s"
+msgstr "Pospuesto hasta %s"
+
+msgid "Sort By"
+msgstr "Ordenar por"
+
+#, c-format
+msgid "Source of %s"
+msgstr "Código fuente de %s"
+
+msgid "Spam"
+msgstr "No deseado"
+
+msgid "Starred"
+msgstr "Con estrella"
+
+msgid "Start"
+msgstr "Iniciar"
+
+msgid "Stop"
+msgstr "Detener"
+
+msgid "Stop Dictation"
+msgstr "Detener dictado"
+
+msgid "Stop Processing More Rules"
+msgstr "No aplicar más reglas"
+
+msgid "Stop Writing Together"
+msgstr "Dejar de escribir en grupo"
+
+msgid "Storage Used…"
+msgstr "Espacio usado…"
+
+#, c-format
+msgid "Storage for %s"
+msgstr "Espacio de %s"
+
+msgid "Strikethrough"
+msgstr "Tachado"
+
+msgid "Subject"
+msgstr "Asunto"
+
+#, c-format
+msgid "Subject: %s"
+msgstr "Asunto: %s"
+
+msgid "Sweep"
+msgstr "Limpiar"
+
+#, c-format
+msgid "Sweep %s"
+msgstr "Limpiar %s"
+
+#, c-format
+msgid "Sweep Messages from %s"
+msgstr "Limpiar los mensajes de %s"
+
+msgid "Sweep messages from this sender…"
+msgstr "Limpiar los mensajes de este remitente…"
+
+msgid "Sweep…"
+msgstr "Limpiar…"
+
+#, c-format
+msgid "Swept %d message"
+msgid_plural "Swept %d messages"
+msgstr[0] "%d mensaje limpiado"
+msgstr[1] "%d mensajes limpiados"
+
+msgid "Sync Now"
+msgstr "Sincronizar ahora"
+
+msgid "Syncing…"
+msgstr "Sincronizando…"
+
+msgid "Table"
+msgstr "Tabla"
+
+msgid "Template"
+msgstr "Plantilla"
+
+#, c-format
+msgid "Template “%s” saved"
+msgstr "Plantilla «%s» guardada"
+
+msgid "Templates"
+msgstr "Plantillas"
+
+msgid "Templates start a message with prepared text. Save one from the composer with Insert, Save as Template."
+msgstr "Las plantillas empiezan un mensaje con un texto preparado. Guarda una mientras escribes con Insertar, Guardar como plantilla."
+
+msgid "Templates…"
+msgstr "Plantillas…"
+
+msgid "Tentative"
+msgstr "Provisional"
+
+msgid "Text"
+msgstr "Texto"
+
+msgid "Text Color"
+msgstr "Color del texto"
+
+msgid "Text Size"
+msgstr "Tamaño del texto"
+
+#, c-format
+msgid "The %s signature could not be verified: %s"
+msgstr "No se ha podido verificar la firma %s: %s"
+
+msgid "The Calendar app is not installed"
+msgstr "La aplicación Calendario no está instalada"
+
+msgid "The Exchange server reported an error"
+msgstr "El servidor Exchange ha comunicado un error"
+
+msgid "The Microsoft Graph address is outside the account endpoint"
+msgstr "La dirección de Microsoft Graph no pertenece al servidor de la cuenta"
+
+msgid "The Microsoft Graph redirect could not be followed safely"
+msgstr "La redirección de Microsoft Graph no es segura y no se ha seguido"
+
+msgid "The Outlook data file has an unexpected block"
+msgstr "El archivo de datos de Outlook contiene un bloque inesperado"
+
+msgid "The Outlook data file is damaged"
+msgstr "El archivo de datos de Outlook está dañado"
+
+msgid "The Outlook data file is truncated"
+msgstr "El archivo de datos de Outlook está incompleto"
+
+msgid "The Outlook message file is damaged"
+msgstr "El archivo de mensaje de Outlook está dañado"
+
+msgid "The Settings app is not available"
+msgstr "La aplicación Configuración no está disponible"
+
+msgid "The account has no Sent folder"
+msgstr "La cuenta no tiene la carpeta Enviados"
+
+msgid "The calendar was updated"
+msgstr "El calendario se ha actualizado"
+
+#, c-format
+msgid "The certificate of %s is not trusted because %s."
+msgstr "El certificado de %s no es de confianza porque %s."
+
+#, c-format
+msgid "The certificate of %s is not trusted because %s. Trust it only if you know this server, for example your own. Fingerprint: %s"
+msgstr "El certificado de %s no es de confianza porque %s. Acéptalo solo si conoces este servidor, por ejemplo si es tuyo. Huella: %s"
+
+#, c-format
+msgid "The certificate of %s is not trusted: %s"
+msgstr "El certificado de %s no es de confianza: %s"
+
+msgid "The folder and every message in it are deleted on the server."
+msgstr "La carpeta y todos sus mensajes se eliminan del servidor."
+
+msgid "The list has no email column"
+msgstr "La lista no tiene ninguna columna de correo"
+
+msgid "The mail could not be laid out for printing"
+msgstr "No se ha podido preparar el correo para imprimirlo"
+
+#, c-format
+msgid "The message \"%s\" sent on %s was displayed."
+msgstr "El mensaje \"%s\" enviado el %s se ha mostrado."
+
+msgid "The message editor is still loading"
+msgstr "El editor de mensajes todavía se está cargando"
+
+#, c-format
+msgid "The message was not sent: %s"
+msgstr "El mensaje no se ha enviado: %s"
+
+#, c-format
+msgid "The message was redirected to %s"
+msgstr "El mensaje se ha redirigido a %s"
+
+msgid "The message will not be sent"
+msgstr "El mensaje no se enviará"
+
+msgid "The new time was accepted and sent to the attendees"
+msgstr "La nueva hora se ha aceptado y enviado a los asistentes"
+
+msgid "The organizer cancelled this event."
+msgstr "Quien organiza ha cancelado este evento."
+
+msgid "The ports must be numbers between 1 and 65535."
+msgstr "Los puertos deben ser números entre 1 y 65535."
+
+msgid "The search appears under Favorites and updates by itself."
+msgstr "La búsqueda aparece en Favoritos y se actualiza sola."
+
+msgid "The sender asked to be told when you read this message."
+msgstr "Quien lo envía pide saber cuándo lees este mensaje."
+
+#, c-format
+msgid "The server answered with an error: %s"
+msgstr "El servidor ha respondido con un error: %s"
+
+msgid "The server closed the connection"
+msgstr "El servidor ha cerrado la conexión"
+
+msgid "The server did not create the folder"
+msgstr "El servidor no ha creado la carpeta"
+
+msgid "The server did not store the message"
+msgstr "El servidor no ha guardado el mensaje"
+
+msgid "The server does not accept passwords on this connection"
+msgstr "El servidor no acepta contraseñas en esta conexión"
+
+#, c-format
+msgid "The server does not report a limit. Mail kept on this computer for this account: %s"
+msgstr "El servidor no comunica ningún límite. Correo guardado en este ordenador para esta cuenta: %s"
+
+msgid "The server gave no answer"
+msgstr "El servidor no ha respondido"
+
+#, c-format
+msgid "The server has no mailbox called %s that you can open"
+msgstr "En el servidor no hay ningún buzón llamado %s que puedas abrir"
+
+msgid "The server offers no mail account over JMAP"
+msgstr "El servidor no ofrece ninguna cuenta de correo por JMAP"
+
+msgid "The server offers no sign-in method Lettere supports"
+msgstr "El servidor no ofrece ningún método de acceso compatible con Lettere"
+
+msgid "The server refused the change"
+msgstr "El servidor ha rechazado el cambio"
+
+#, c-format
+msgid "The server refused the password for %s."
+msgstr "El servidor ha rechazado la contraseña de %s."
+
+msgid "The server refused the password. This provider needs an app password instead of your usual password."
+msgstr "El servidor ha rechazado la contraseña. Este proveedor necesita una contraseña de aplicación en lugar de la habitual."
+
+msgid "The server refused the sign-in"
+msgstr "El servidor ha rechazado el inicio de sesión"
+
+#, c-format
+msgid "The server refused the sign-in (HTTP %u)"
+msgstr "El servidor ha rechazado el inicio de sesión (HTTP %u)"
+
+#, c-format
+msgid "The server refused the user name or password (%s)."
+msgstr "El servidor ha rechazado el nombre de usuario o la contraseña (%s)."
+
+msgid "There are no templates yet. Write a message and choose Insert, Save as Template."
+msgstr "Todavía no hay plantillas. Escribe un mensaje y elige Insertar, Guardar como plantilla."
+
+#, c-format
+msgid "There is no %s folder and Lettere could not create one while offline"
+msgstr "No existe la carpeta %s y Lettere no puede crearla sin conexión"
+
+#, c-format
+msgid "There is no OpenPGP key for %s. Import their key first."
+msgstr "No hay ninguna clave OpenPGP de %s. Importa antes su clave."
+
+msgid "There is no Trash folder and Lettere could not create one while offline"
+msgstr "No existe la carpeta Papelera y Lettere no puede crearla sin conexión"
+
+msgid "There is no calendar to add the event to"
+msgstr "No hay ningún calendario al que añadir el evento"
+
+#, c-format
+msgid "There is no certificate for %s. Ask them for a signed message first."
+msgstr "No hay ningún certificado de %s. Pide antes un mensaje firmado."
+
+msgid "There is no preview for this kind of file. Open it with an app or save it."
+msgstr "No hay vista previa para este tipo de archivo. Ábrelo con una aplicación o guárdalo."
+
+#, c-format
+msgid "This Outlook data file version (%u) is not supported"
+msgstr "Esta versión del archivo de datos de Outlook (%u) no es compatible"
+
+msgid "This Week"
+msgstr "Esta semana"
+
+msgid "This Weekend"
+msgstr "Este fin de semana"
+
+msgid "This account sends mail through SMTP"
+msgstr "Esta cuenta envía el correo por SMTP"
+
+msgid "This conversation and new replies to it go to Trash"
+msgstr "Esta conversación y sus respuestas nuevas van a la Papelera"
+
+msgid "This draft expired. Open it in Lettere to send it."
+msgstr "Este borrador ha caducado. Ábrelo en Lettere para enviarlo."
+
+#, c-format
+msgid "This event is in %s."
+msgstr "Este evento está en %s."
+
+msgid "This is not an Outlook data file"
+msgstr "Esto no es un archivo de datos de Outlook"
+
+msgid "This is not an Outlook message file"
+msgstr "Esto no es un archivo de mensaje de Outlook"
+
+msgid "This list did not say how to unsubscribe"
+msgstr "Esta lista no indica cómo darse de baja"
+
+msgid "This message comes from a mailing list."
+msgstr "Este mensaje viene de una lista de correo."
+
+#, c-format
+msgid "This message is encrypted with %s and could not be decrypted: %s"
+msgstr "Este mensaje está cifrado con %s y no se ha podido descifrar: %s"
+
+#, c-format
+msgid "This message was encrypted with %s."
+msgstr "Este mensaje se cifró con %s."
+
+msgid "This message was not saved on this computer."
+msgstr "Este mensaje no se ha guardado en este ordenador."
+
+msgid "This provider needs an app password: create one in your account's security settings and use it here, or add the account in Settings, Online Accounts."
+msgstr "Este proveedor necesita una contraseña de aplicación: crea una en la configuración de seguridad de tu cuenta y úsala aquí, o añade la cuenta en Configuración, Cuentas en línea."
+
+msgid "This provider only allows signing in through the browser. Add the account in Settings, Online Accounts, and it appears in Lettere by itself."
+msgstr "Este proveedor solo permite iniciar sesión desde el navegador. Añade la cuenta en Configuración, Cuentas en línea, y aparecerá sola en Lettere."
+
+msgid "Time"
+msgstr "Hora"
+
+msgid "To"
+msgstr "Hasta"
+
+#, c-format
+msgid "To %s"
+msgstr "A %s"
+
+msgid "To or Cc"
+msgstr "Para o Cc"
+
+#, c-format
+msgid "To: %s"
+msgstr "Para: %s"
+
+msgid "Today"
+msgstr "Hoy"
+
+msgid "Today's Appointments and Tasks"
+msgstr "Citas y tareas de hoy"
+
+msgid "Together"
+msgstr "En grupo"
+
+msgid "Tomorrow"
+msgstr "Mañana"
+
+msgid "Too late, the message is already on its way"
+msgstr "Demasiado tarde, el mensaje ya está en camino"
+
+msgid "Tools"
+msgstr "Herramientas"
+
+msgid "Top of Outlook data file"
+msgstr "Inicio del archivo de datos de Outlook"
+
+msgid "Translate"
+msgstr "Traducir"
+
+msgid "Trash"
+msgstr "Papelera"
+
+msgid "Trust"
+msgstr "Confiar"
+
+msgid "Trust This Certificate"
+msgstr "Confiar en este certificado"
+
+msgid "Try Again"
+msgstr "Reintentar"
+
+msgid "Turn off Plain Text to write together"
+msgstr "Desactiva Texto sin formato para escribir en grupo"
+
+msgid "Underline"
+msgstr "Subrayado"
+
+msgid "Undo"
+msgstr "Deshacer"
+
+msgid "Unexpected reply from the mail server"
+msgstr "Respuesta inesperada del servidor de correo"
+
+msgid "Unknown Sender"
+msgstr "Remitente desconocido"
+
+msgid "Unpinned"
+msgstr "Ya no está fijado"
+
+msgid "Unread"
+msgstr "Sin leer"
+
+msgid "Unread First"
+msgstr "Sin leer primero"
+
+msgid "Unread Mail"
+msgstr "Correo sin leer"
+
+msgid "Unsubscribe"
+msgstr "Cancelar suscripción"
+
+msgid "Until"
+msgstr "Hasta"
+
+msgid "Update Calendar"
+msgstr "Actualizar calendario"
+
+msgid "Update Password"
+msgstr "Actualizar contraseña"
+
+#, c-format
+msgid "Updated: %s"
+msgstr "Actualizado: %s"
+
+msgid "Use an Online Account…"
+msgstr "Usar una cuenta en línea…"
+
+msgid "User Name"
+msgstr "Nombre de usuario"
+
+msgid "Value"
+msgstr "Valor"
+
+msgid "View"
+msgstr "Ver"
+
+msgid "View Source"
+msgstr "Ver código fuente"
+
+msgid "View a message saved as an .eml or .msg file"
+msgstr "Lee un mensaje guardado como archivo .eml o .msg"
+
+msgid "Waiting for others to join"
+msgstr "Esperando a que se unan otras personas"
+
+msgid "What to Do"
+msgstr "Qué hacer"
+
+msgid "When a Message Arrives"
+msgstr "Cuando llega un mensaje"
+
+msgid "Windows Sign-In (NTLM)"
+msgstr "Acceso de Windows (NTLM)"
+
+msgid "Work Offline"
+msgstr "Trabajar sin conexión"
+
+msgid "Working offline. Changes are sent to the server when you go back online."
+msgstr "Estás trabajando sin conexión. Los cambios se envían al servidor cuando vuelvas a conectarte."
+
+msgid "Works when Lettere is closed, where the account supports it"
+msgstr "Funciona con Lettere cerrado, si la cuenta lo admite"
+
+msgid "Write Together…"
+msgstr "Escribir en grupo…"
+
+msgid "Write this message with others"
+msgstr "Escribe este mensaje con otras personas"
+
+msgid "Write to someone"
+msgstr "Escribe a alguien"
+
+#, c-format
+msgid "Writing with %s"
+msgstr "Escribiendo con %s"
+
+msgid "Yellow Category"
+msgstr "Categoría amarilla"
+
+msgid "Yesterday"
+msgstr "Ayer"
+
+msgid "You accepted."
+msgstr "Has aceptado."
+
+msgid "You answered tentatively."
+msgstr "Has respondido que quizá."
+
+#, c-format
+msgid "You are busy then: %s"
+msgstr "A esa hora tienes: %s"
+
+msgid "You are free at this time."
+msgstr "No tienes nada a esa hora."
+
+#, c-format
+msgid "You are writing %s with %s"
+msgstr "Estás escribiendo %s con %s"
+
+msgid "You declined."
+msgstr "Has rechazado."
+
+msgid "You have not answered yet."
+msgstr "Todavía no has respondido."
+
+msgid "You were invited. Your answer goes back to the organizer."
+msgstr "Has recibido una invitación. Tu respuesta vuelve a quien organiza."
+
+msgid "You were unsubscribed from this list"
+msgstr "Se ha cancelado tu suscripción a esta lista"
+
+msgid "Your Categories"
+msgstr "Tus categorías"
+
+msgid "Your Name"
+msgstr "Tu nombre"
+
+#, c-format
+msgid "Your answer was sent to %s"
+msgstr "Tu respuesta se ha enviado a %s"
+
+msgid "Your proposal goes to the organizer, who can accept it."
+msgstr "Tu propuesta llega a quien organiza, que puede aceptarla."
+
+msgid "Zoom In"
+msgstr "Acercar"
+
+msgid "Zoom Out"
+msgstr "Alejar"
+
+#, c-format
+msgid "and %d more"
+msgid_plural "and %d more"
+msgstr[0] "y %d más"
+msgstr[1] "y %d más"
+
+msgid "contains"
+msgstr "contiene"
+
+msgid "dictation is not available in this session"
+msgstr "el dictado no está disponible en esta sesión"
+
+msgid "does not contain"
+msgstr "no contiene"
+
+msgid "ends with"
+msgstr "termina en"
+
+msgid "is"
+msgstr "es"
+
+msgid "it belongs to a different server"
+msgstr "pertenece a otro servidor"
+
+msgid "it could not be verified"
+msgstr "no se ha podido verificar"
+
+msgid "it has expired"
+msgstr "ha caducado"
+
+msgid "it is not signed by a known authority"
+msgstr "no está firmado por una autoridad conocida"
+
+msgid "it is not valid yet"
+msgstr "todavía no es válido"
+
+msgid "it uses an insecure algorithm"
+msgstr "usa un algoritmo no seguro"
+
+msgid "it was revoked"
+msgstr "ha sido revocado"
+
+msgid "matches pattern"
+msgstr "coincide con el patrón"
+
+msgid "no private key for this message"
+msgstr "falta la clave privada de este mensaje"
+
+msgid "offline"
+msgstr "sin conexión"
+
+#, c-format
+msgid "shared from %s"
+msgstr "compartido desde %s"
+
+msgid "starts with"
+msgstr "empieza por"
+
+msgid "the Translate app is not installed"
+msgstr "la aplicación Traductor no está instalada"
+
+msgid "the encrypted message is damaged"
+msgstr "el mensaje cifrado está dañado"
+
+#, c-format
+msgid "the incoming server %s"
+msgstr "el servidor de entrada %s"
+
+msgid "the message was changed after it was signed"
+msgstr "el mensaje se modificó después de firmarlo"
+
+#, c-format
+msgid "the outgoing server %s"
+msgstr "el servidor de salida %s"
+
+msgid "the signature does not match"
+msgstr "la firma no coincide"
+
+msgid "the signed message is damaged"
+msgstr "el mensaje firmado está dañado"
+
+msgid "the signer's key or certificate is missing"
+msgstr "falta la clave o el certificado del firmante"
+
+msgid "unknown signer"
+msgstr "firmante desconocido"
+
+#, c-format
+msgid "“%s” is not an email address"
+msgstr "«%s» no es una dirección de correo"

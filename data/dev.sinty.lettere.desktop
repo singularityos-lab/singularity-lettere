@@ -1,6 +1,8 @@
 [Desktop Entry]
 Name=Lettere
 Comment=Read and write email
+Comment[es]=Lee y escribe correos
+Comment[it]=Leggi e scrivi email
 Exec=singularity-lettere %U
 Icon=dev.sinty.lettere
 Terminal=false
@@ -8,6 +10,8 @@ Type=Application
 Categories=Network;Email;
 X-Sinty-FormFactors=desktop;tablet;phone
 Keywords=mail;email;imap;smtp;inbox;message;letter;
+Keywords[es]=correo;email;imap;smtp;bandeja;mensaje;carta;
+Keywords[it]=posta;mail;email;imap;smtp;messaggio;lettera;
 MimeType=message/rfc822;x-scheme-handler/mailto;
 StartupWMClass=dev.sinty.lettere
 StartupNotify=true
@@ -15,4 +19,6 @@ Actions=compose;
 
 [Desktop Action compose]
 Name=New Message
+Name[es]=Mensaje nuevo
+Name[it]=Nuovo messaggio
 Exec=singularity-lettere mailto:
