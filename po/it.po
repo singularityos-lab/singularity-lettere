@@ -312,10 +312,13 @@ msgid "Answers people who write to %s while you are away."
 msgstr "Risponde a chi scrive a %s mentre sei assente."
 
 msgid "Archive"
-msgstr "Archivio"
+msgstr "Archivia"
 
 msgid "Archive all of them"
 msgstr "Archivia tutti"
+
+msgid "Archived"
+msgstr "Archivio"
 
 msgid "Attach Files"
 msgstr "Allega file"
@@ -940,7 +943,7 @@ msgid "Format Text"
 msgstr "Formatta testo"
 
 msgid "Forward"
-msgstr "Avanti"
+msgstr "Inoltra"
 
 msgid "Forward as Attachment"
 msgstr "Inoltra come allegato"
@@ -1073,7 +1076,7 @@ msgid "Importing…"
 msgstr "Importazione…"
 
 msgid "Inbox"
-msgstr "In entrata"
+msgstr "Posta in arrivo"
 
 msgid "Incoming Mail"
 msgstr "Posta in arrivo"
@@ -1580,7 +1583,7 @@ msgid "Organizer: %s"
 msgstr "Organizza: %s"
 
 msgid "Other"
-msgstr "Altro"
+msgstr "Altra"
 
 msgid "Other Addresses You Send From"
 msgstr "Altri indirizzi da cui invii"
@@ -1700,10 +1703,10 @@ msgid "Quit"
 msgstr "Esci"
 
 msgid "Quote"
-msgstr "Citazione"
+msgstr "Cita"
 
 msgid "Read"
-msgstr "Leggi"
+msgstr "Letto"
 
 msgid "Read Aloud"
 msgstr "Leggi ad alta voce"
@@ -1940,7 +1943,7 @@ msgid "Save…"
 msgstr "Salva…"
 
 msgid "Schedule"
-msgstr "Programmazione"
+msgstr "Programma"
 
 msgid "Scheduled"
 msgstr "Programmati"
@@ -2041,7 +2044,7 @@ msgid "Sends %s from the Outbox."
 msgstr "Parte dalla Posta in uscita: %s."
 
 msgid "Sent"
-msgstr "Inviato"
+msgstr "Inviati"
 
 msgid "Sent from the Outbox of Lettere"
 msgstr "Inviato dalla Posta in uscita di Lettere"
@@ -2175,7 +2178,7 @@ msgid "Starred"
 msgstr "Con stella"
 
 msgid "Start"
-msgstr "Avvia"
+msgstr "Inizio"
 
 msgid "Stop"
 msgstr "Ferma"
@@ -2532,7 +2535,7 @@ msgid "Trash"
 msgstr "Cestino"
 
 msgid "Trust"
-msgstr "Autorizza"
+msgstr "Considera attendibile"
 
 msgid "Trust This Certificate"
 msgstr "Accetta questo certificato"

@@ -336,7 +336,7 @@ struct Folder implements cells.Handle<Folder> {
         if subject == "inbox" return i18n.TrIn("singularity-lettere", "Inbox")
         if subject == "drafts" return i18n.TrIn("singularity-lettere", "Drafts")
         if subject == "sent" return i18n.TrIn("singularity-lettere", "Sent")
-        if subject == "archive" return i18n.TrIn("singularity-lettere", "Archive")
+        if subject == "archive" return i18n.TrIn("singularity-lettere", "Archived")
         if subject == "junk" return i18n.TrIn("singularity-lettere", "Junk")
         if subject == "trash" return i18n.TrIn("singularity-lettere", "Trash")
         if subject == "snoozed" return i18n.TrIn("singularity-lettere", "Snoozed")

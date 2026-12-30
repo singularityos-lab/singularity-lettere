@@ -312,10 +312,13 @@ msgid "Answers people who write to %s while you are away."
 msgstr "Responde a quien escribe a %s mientras no estás."
 
 msgid "Archive"
-msgstr "Archivo comprimido"
+msgstr "Archivar"
 
 msgid "Archive all of them"
 msgstr "Archivar todos"
+
+msgid "Archived"
+msgstr "Archivados"
 
 msgid "Attach Files"
 msgstr "Adjuntar archivos"
@@ -940,7 +943,7 @@ msgid "Format Text"
 msgstr "Dar formato al texto"
 
 msgid "Forward"
-msgstr "Adelante"
+msgstr "Reenviar"
 
 msgid "Forward as Attachment"
 msgstr "Reenviar como adjunto"
@@ -958,7 +961,7 @@ msgid "Found automatically when you sign in"
 msgstr "Se encuentra automáticamente al iniciar sesión"
 
 msgid "From"
-msgstr "Desde"
+msgstr "De"
 
 #, c-format
 msgid "From %s"
@@ -1073,7 +1076,7 @@ msgid "Importing…"
 msgstr "Importando…"
 
 msgid "Inbox"
-msgstr "Entrada"
+msgstr "Bandeja de entrada"
 
 msgid "Incoming Mail"
 msgstr "Correo entrante"
@@ -1345,14 +1348,14 @@ msgid "New Category"
 msgstr "Categoría nueva"
 
 msgid "New Folder"
-msgstr "Nueva carpeta"
+msgstr "Carpeta nueva"
 
 #, c-format
 msgid "New Folder in %s"
 msgstr "Carpeta nueva en %s"
 
 msgid "New Folder…"
-msgstr "Nueva carpeta…"
+msgstr "Carpeta nueva…"
 
 msgid "New Message"
 msgstr "Mensaje nuevo"
@@ -1580,7 +1583,7 @@ msgid "Organizer: %s"
 msgstr "Organiza: %s"
 
 msgid "Other"
-msgstr "Otro"
+msgstr "Otros"
 
 msgid "Other Addresses You Send From"
 msgstr "Otras direcciones desde las que envías"
@@ -1700,10 +1703,10 @@ msgid "Quit"
 msgstr "Salir"
 
 msgid "Quote"
-msgstr "Cita"
+msgstr "Citar"
 
 msgid "Read"
-msgstr "Leer"
+msgstr "Leído"
 
 msgid "Read Aloud"
 msgstr "Leer en voz alta"
@@ -1940,10 +1943,10 @@ msgid "Save…"
 msgstr "Guardar…"
 
 msgid "Schedule"
-msgstr "Programación"
+msgstr "Programar"
 
 msgid "Scheduled"
-msgstr "Programadas"
+msgstr "Programados"
 
 msgid "Search Mail"
 msgstr "Buscar en el correo"
@@ -2041,7 +2044,7 @@ msgid "Sends %s from the Outbox."
 msgstr "Se envía desde la Bandeja de salida: %s."
 
 msgid "Sent"
-msgstr "Enviado"
+msgstr "Enviados"
 
 msgid "Sent from the Outbox of Lettere"
 msgstr "Enviado desde la Bandeja de salida de Lettere"
@@ -2175,7 +2178,7 @@ msgid "Starred"
 msgstr "Con estrella"
 
 msgid "Start"
-msgstr "Iniciar"
+msgstr "Inicio"
 
 msgid "Stop"
 msgstr "Detener"
@@ -2491,11 +2494,11 @@ msgid "Time"
 msgstr "Hora"
 
 msgid "To"
-msgstr "Hasta"
+msgstr "Para"
 
 #, c-format
 msgid "To %s"
-msgstr "A %s"
+msgstr "Para %s"
 
 msgid "To or Cc"
 msgstr "Para o Cc"
